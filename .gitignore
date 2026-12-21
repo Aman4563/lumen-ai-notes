@@ -8,3 +8,4 @@ npm-debug.log*
 .local/
 public/lumen-local-ca.cer
 *.srl
+.vercel
