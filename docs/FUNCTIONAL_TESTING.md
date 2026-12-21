@@ -4765,3 +4765,74 @@ scale, storage, backup-memory, `audit:ai` 647/647, ai-eval and app). The full
 "Passed only on retry" (workflow, audio, review, annotations, sync, visual,
 controls, ai-ui, phone-ai-ui, mermaid, chunks, storage-blocked, responsive
 and a11y).
+
+## Flaky browser audits on 2026-12-21: a board control hit-tested mid-transition
+
+Since `ubuntu-latest` moved from ubuntu-24.04 (Chrome 155.0.8059.39) to
+ubuntu-26.04 (Chrome 159.0.8154.58), `audit:responsive` failed both attempts
+on every CI run: PR #214's run 50808730800 and main's run 50817989285. Each
+time, `[aria-label="Plain background"]` was the only unreachable control, on
+`phone-keyboard` (390×360). The failure screenshot showed the button on screen
+and uncovered. The full audit passed on macOS with Chrome 159.0.8154.110 and
+in an Ubuntu 26.04 container with Chrome 159.0.8154.112. The `phone-keyboard`
+case alone passed in that container with Chrome for Testing 159.0.8154.59 and
+the runner's own 159.0.8154.58. In the container, every `phone-keyboard`
+surface had the same bounds as on CI.
+
+The audit emulates `prefers-reduced-motion: reduce`. The app's reduced-motion
+rule sets `transition-duration: 0.01ms !important` on every element, and the
+default `transition-property` is `all`. So every property change becomes a
+0.01 ms transition, which keeps its old value until the frame after it
+starts. Opening a compact board's page panel starts two of them:
+
+- the page bar's `z-index`, from 5 to 8 (the `:has()` rule that lifts the bar
+  holding an open panel);
+- the panel's `max-height`, from the stylesheet's 206 px to the 217 px that
+  `fit()` sets.
+
+`reach()` scrolled the control into view, waited one animation frame and
+hit-tested. When that frame was the transitions' first, the bar was still at
+z-index 5, under the board header (6). The topmost element at Plain's centre
+was then the header's Export button. The screenshot is taken after the hit
+test, once both transitions had ended, so it could not show this.
+
+Why the runner's hit test lands on that first frame every run, when the
+other environments did not, is not established. The containers ran the
+amd64 build under emulation with Node 22, so they do not separate the Chrome
+build from the runner's speed. The fix does not depend on it: the audit now
+waits for the state it reads.
+
+Run 50826318780 recorded the runner's state. It ran f770cdb, a temporary
+diagnostic that left the check unchanged and, only on a miss, logged the
+element stack, the panel and the running animations. Both attempts read the
+same:
+
+- the hit was `button.board-export-toggle`, inside `header.board-header`
+  (z-index 6);
+- the bar's computed z-index was 5, and the panel's computed `max-height` was
+  206 px against an inline 217 px;
+- `z-index on div.board-pagebar` and `max-height on #board-page-panel` were
+  among the running animations;
+- 16 ms (one frame) later, the same point hit Plain.
+
+A scratch probe (not committed) pinned that frame with a layout read in the
+same task as the scroll:
+
+- Main's audit failed 3 of 3, with Plain the only unreachable control.
+- The fixed audit passed 3 of 3.
+- With a fixed-position cover over Plain, the fixed audit still failed and
+  named `div.audit-cover`.
+- Without reduced-motion emulation, no transition starts, and the bar's
+  z-index and the panel's height are final on the first read.
+
+`reach()` now waits with `settled` (`scripts/audit_waits.mjs`, #138) until no
+transition or animation has run for three frames, and then hit-tests. The
+wait throws a named error if the page never settles. An unreachable control
+now also records what its centre hit. A learner cannot hit this: the settled
+panel paints above the header, and the transitions last one or two frames. No
+app change.
+
+Locally (macOS, Chrome 159.0.8154.110, Node 26.13.1), the full responsive
+audit passed with 500 checks and 378 controls, none unreachable. It took
+165 s against main's 141 s. `audit:a11y` (138 axe runs, 625 structural checks)
+and `audit:unit` passed.
