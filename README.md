@@ -3,6 +3,12 @@
 [![CI](https://github.com/Aman4563/lumen-ai-notes/actions/workflows/ci.yml/badge.svg)](https://github.com/Aman4563/lumen-ai-notes/actions/workflows/ci.yml)
 [![Code license: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
 [![Notes license: CC BY 4.0](https://img.shields.io/badge/notes-CC%20BY%204.0-lightgrey.svg)](LICENSES/NOTES-CC-BY-4.0.md)
+[![Live demo](https://img.shields.io/badge/live%20demo-lumen--ai--notes--ashy.vercel.app-111827?logo=vercel&logoColor=white)](https://lumen-ai-notes-ashy.vercel.app)
+
+**Try it:** [lumen-ai-notes-ashy.vercel.app](https://lumen-ai-notes-ashy.vercel.app). The hosted copy
+has the full curriculum, review, notebook and whiteboard, and the experimental
+in-browser tutor on devices with WebGPU. The Mac-local tutor needs your own server and is
+not available there.
 
 Lumen AI Notes is two things in one repository: a from-scratch AI and machine
 learning curriculum, and an iPhone-first, local-first study app for working
