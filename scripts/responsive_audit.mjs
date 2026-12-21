@@ -5,6 +5,7 @@ import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import { initialProfile, normalizeProfile } from "../src/lib/db.js";
 import { createReviewItem } from "../src/lib/review.js";
+import { settled } from "./audit_waits.mjs";
 import { auditViewportScrolling } from "./viewport_scrolling_audit.mjs";
 import { clippedValueProblems, selectValueFit } from "./select_contract.mjs";
 
@@ -85,14 +86,23 @@ try {
       await page.waitForSelector(".toast", { hidden: true, timeout: 10_000 });
       const handle = await page.waitForSelector(selector);
       await handle.evaluate((node) => node.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-      const reachable = await handle.evaluate((node) => {
+      // Hit-test the settled page. With reduced motion every property change
+      // is a 0.01ms transition that keeps its old value until the frame after
+      // it starts: opening a compact board's page panel lifts its bar from
+      // z-index 5 to 8 that way, so one frame later the board header (6) could
+      // still paint over the panel's last row (Plain background on CI's
+      // ubuntu-26.04 runner).
+      await settled(page, `Reaching ${selector} on ${device}`);
+      const { reachable, hit } = await handle.evaluate((node) => {
         const box = node.getBoundingClientRect();
         const x = box.left + box.width / 2;
         const y = box.top + box.height / 2;
-        return box.width > 0 && box.height > 0 && node.contains(document.elementFromPoint(x, y));
+        const top = document.elementFromPoint(x, y);
+        if (box.width > 0 && box.height > 0 && node.contains(top)) return { reachable: true };
+        // Name what covers the control, so a failure explains itself.
+        return { reachable: false, hit: top ? `${top.tagName.toLowerCase()}${[...top.classList].map((name) => `.${name}`).join("")}${top.getAttribute("aria-label") ? `[aria-label="${top.getAttribute("aria-label")}"]` : ""}` : null };
       });
-      controls.push({ device, selector, reachable });
+      controls.push({ device, selector, reachable, ...(reachable ? {} : { hit }) });
       if (!reachable) await page.screenshot({ path: join(artifactDirectory, `${device}-control-${controls.length}.png`) });
       if (activate && reachable) await handle.click();
       else if (activate) await handle.evaluate((node) => node.click());
