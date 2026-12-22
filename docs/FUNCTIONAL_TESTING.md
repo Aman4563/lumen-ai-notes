@@ -4836,3 +4836,28 @@ Locally (macOS, Chrome 159.0.8154.110, Node 26.13.1), the full responsive
 audit passed with 500 checks and 378 controls, none unreachable. It took
 165 s against main's 141 s. `audit:a11y` (138 axe runs, 625 structural checks)
 and `audit:unit` passed.
+
+## Bugs reproduced on 2026-12-22: diagrams cut off, enlarged and faint
+
+Chrome, 390, 768, 1024 and 1440 px, Paper and Night, all 79 lecture diagrams.
+
+- **Wide diagrams were cut off at the right edge.** A diagram keeps at least
+  72% of its natural width so its labels stay readable, and long `flowchart LR`
+  chains are up to 3,632 px wide. 56 of the 79 scrolled sideways in the 606 px
+  desktop column (74 at 390 px). A flowchart that does not fit is now drawn
+  again in a compact form (shorter label lines, or only tighter spacing where
+  those would split a word), then compact along the other axis, and again when
+  the width changes. None scroll at 768 px and wider; 24 still scroll at 390 px.
+- **Narrow diagrams were enlarged.** A 430 px floor won over Mermaid's own
+  maximum width: the transformer block diagram was drawn 1.63 times its size,
+  1,408 px tall. The floor is gone.
+- **Teaching mode's labels and arrows were faint.** It asks Mermaid for the
+  dark theme, but the diagram's frame took the app theme's Paper surface.
+  Teaching mode's diagram frames now use the Night tokens.
+
+Desktop diagrams taller than 800 px fell from 9 to 7. Teaching mode's card
+still scrolls for a tall diagram.
+
+Unit tests cover the sizing rule and the layout choice. `audit:mermaid` checks
+a narrow diagram, teaching mode's contrast and a wide flowchart across a
+resize; each check failed with its fix removed.

@@ -75,6 +75,9 @@
   --audio-bar-border: #172646;
 }
 
+/* Teaching mode draws Mermaid in its dark theme on a navy card in every app
+   theme, so its diagram frames take the Night tokens too. */
+.teach-mode .diagram-shell,
 [data-theme="dark"] {
   color-scheme: dark;
   --ink: #f3f0e8;
@@ -5447,12 +5450,13 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   -webkit-overflow-scrolling: touch;
 }
 
-/* A wide diagram keeps a readable share of its natural width (set by
-   mermaidDiagrams.js) and scrolls inside the shell instead of shrinking
-   its labels to a few pixels on a phone. */
+/* A diagram is drawn at its natural width or smaller (Mermaid's max-width).
+   A wide one keeps a readable share of that width (set by mermaidDiagrams.js)
+   and scrolls inside the shell instead of shrinking its labels to a few
+   pixels. No other floor: one above the natural width enlarges the drawing. */
 .diagram-shell .mermaid svg {
   display: block;
-  min-width: max(var(--diagram-readable-width, 0px), min(100%, 430px));
+  min-width: var(--diagram-readable-width, 0px);
   height: auto;
   margin-inline: auto;
 }

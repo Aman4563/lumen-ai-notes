@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -7,7 +8,11 @@ import {
   mermaidDefinitionNamesResource,
   mermaidErrorLocation,
   mermaidSiteConfig,
+  pickDiagramLayout,
+  readableDiagramWidth,
+  splitsWords,
   subscribeToMermaidTheme,
+  turnedFlowchart,
 } from "./mermaidDiagrams.js";
 
 test("explicit Mermaid fences and common aliases produce normalized definitions", () => {
@@ -161,4 +166,39 @@ test("a model diagram gets a site config that no directive can override", () => 
   assert.equal(model.theme, "dark");
   assert.equal(model.fontFamily, learner.fontFamily);
   assert.deepEqual(new Set(model.secure).size, model.secure.length);
+});
+
+test("a diagram is never floored above its natural width", () => {
+  const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const rule = /^\.diagram-shell \.mermaid svg \{([^}]*)\}/mu.exec(styles)?.[1] || "";
+  assert.match(rule, /min-width: var\(--diagram-readable-width, 0px\);/u);
+  assert.equal(readableDiagramWidth(1000), 720);
+  assert.ok(readableDiagramWidth(264) < 264);
+});
+
+test("a flowchart turns along the other axis, and other diagrams do not", () => {
+  assert.equal(turnedFlowchart("flowchart LR\n  A --> B"), "flowchart TB\n  A --> B");
+  assert.equal(turnedFlowchart("%% note\ngraph TD;A-->B"), "%% note\ngraph LR;A-->B");
+  assert.equal(turnedFlowchart("flowchart RL\n  A --> B"), "flowchart BT\n  A --> B");
+  assert.equal(turnedFlowchart("sequenceDiagram\n  A->>B: flowchart LR"), "");
+});
+
+test("the first layout that fits is drawn, else the narrowest of them all", () => {
+  assert.equal(pickDiagramLayout([800], 606), 0, "576px of readable width fits");
+  assert.equal(pickDiagramLayout([3600], 606), -1, "measure the next layout");
+  assert.equal(pickDiagramLayout([900, 600], 606), 1);
+  assert.equal(pickDiagramLayout([3600, 0, 630], 606), 2);
+  assert.equal(pickDiagramLayout([900, 700, 800], 314), 1, "nothing fits: scroll the least");
+  assert.equal(pickDiagramLayout([900, 0, 0], 314), 0, "a layout that is unusable is never picked");
+});
+
+test("a narrower layout that splits a label word is rejected", () => {
+  const label = (...lines) => `<text>${lines.map((line) => `<tspan class="row"><tspan>${line}</tspan></tspan>`).join("")}</text>`;
+  assert.equal(splitsWords(label("Feature/reputation lookup"), label("Feature/reputation", "lookup")), false);
+  assert.equal(splitsWords(label("Feature/reputation lookup"), label("Feature/reputati", "on lookup")), true);
+});
+
+test("flowchart spacing changes only when a layout asks for it", () => {
+  assert.equal(mermaidSiteConfig({ theme: "neutral" }).flowchart.nodeSpacing, undefined);
+  assert.equal(mermaidSiteConfig({ theme: "neutral", spacing: { nodeSpacing: 20 } }).flowchart.nodeSpacing, 20);
 });
