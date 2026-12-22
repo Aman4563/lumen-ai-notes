@@ -4948,3 +4948,24 @@ How it is checked, each failing on main first:
   hint is one 155-letter word; the `review-hint` surface runs at all 11 sizes.
 
 `npm run check` and the `review`, `a11y` and `responsive` suites pass.
+
+## Bugs reproduced on 2026-12-22: old steps pass a spent review limit (#206)
+
+With the daily review limit spent, every due learning step still entered the
+queue, also one from an earlier day. A learner who left ten failed cards last
+night saw all ten on top of the next day's limit. And a step graded past the
+limit made the hero read "21/20 reviews".
+
+- A step passes a spent limit only when its last grade was today, in the
+  learner's time zone. One carried over takes a review slot like any due
+  review, and waits for tomorrow when none is left. A card without a date for
+  its last grade waits too.
+- The hero reads "20/20 reviews · 1 past the limit". The stored counts are
+  unchanged.
+
+`src/lib/review.test.mjs` covers both rules, New York against UTC just after
+midnight, and the undated card; the queue case fails on main. Scenario C of
+`scripts/review_audit.mjs` checks the hero's text, which reads 21/20 on main,
+and still pins that a card failed on the last allowed review comes back ten
+minutes later (#149). Not covered: a carried-over step shown early with Retry
+now, within 20 minutes of its time, still passes the limit.

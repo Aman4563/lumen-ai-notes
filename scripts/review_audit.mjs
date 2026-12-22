@@ -1447,6 +1447,9 @@ try {
         .catch(() => assert.fail("rating the step Good must end the session: the waiting card has no review left today"));
       await waitForHero(limitPage, "0", "the step is done and the waiting card has no review left today");
       assert.equal(reviewsToday(await savedProfile(limitPage, (profile) => reviewsToday(profile) === 21)), 21, "the step graded past the limit must still count in today's reviews");
+      // The hero never reads more reviews than the limit; the one past it has its own count (#206).
+      const heroCounts = await limitPage.$eval(".review-hero small", (node) => node.textContent);
+      assert.ok(heroCounts.includes("20/20 reviews · 1 past the limit ·"), `the hero must read 20/20 reviews and 1 past the limit, not 21/20: ${heroCounts}`);
     } finally {
       await limitPage.close();
     }

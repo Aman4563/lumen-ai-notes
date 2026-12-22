@@ -239,6 +239,12 @@ export const learnAheadCards = (items, now = new Date(), { minutes = LEARN_AHEAD
     .sort((left, right) => Date.parse(left.dueAt) - Date.parse(right.dueAt) || String(left.id).localeCompare(String(right.id)));
 };
 
+/** The local day of a card's last grade, or "" when the card does not record one. */
+const lastGradedOn = (item, timeZone) => {
+  const gradedAt = Date.parse(item.lastReviewedAt || "");
+  return Number.isFinite(gradedAt) ? localDayKey(new Date(gradedAt), timeZone) : "";
+};
+
 /** `options.learnAheadIds`: a non-empty array of ids admits those of `learnAheadCards(items, now, { timeZone })`, appended after the due and new cards, earliest first; anything else admits none. */
 export const buildReviewQueue = (items, settings, now = new Date(), sessions = [], options = {}) => {
   const timeZone = options.timeZone || currentTimeZone();
@@ -265,15 +271,16 @@ export const buildReviewQueue = (items, settings, now = new Date(), sessions = [
   fresh.sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt) || String(left.id).localeCompare(String(right.id)));
   // A due learning step takes a review slot while one remains, in due order like any review,
   // since grading it counts as a review: the queue shows only cards the learner can still
-  // grade today. A step passes the limit only when no slot remains, so a card failed on the
-  // last allowed review still comes back after its step, not tomorrow.
+  // grade today. A step passes the limit only when no slot remains and its last grade was
+  // today, so a card failed on the last allowed review still comes back after its step, not
+  // tomorrow. One carried over from an earlier day waits like any review (#206).
   let reviewSlots = reviewRemaining;
   const reviews = [];
   for (const item of due) {
     if (reviewSlots > 0) {
       reviews.push(item);
       reviewSlots -= 1;
-    } else if (isLearningStep(item)) reviews.push(item);
+    } else if (isLearningStep(item) && lastGradedOn(item, timeZone) === todayKey) reviews.push(item);
   }
   // Learning ahead is opt-in: only steps the caller lists, and of those only the ones
   // learnAheadCards allows, so a stale or unknown id admits nothing.
@@ -282,12 +289,18 @@ export const buildReviewQueue = (items, settings, now = new Date(), sessions = [
   return [...reviews, ...fresh.slice(0, newRemaining), ...early];
 };
 
+/** Today's reviews against the daily limit: never more than the limit, with the grades past it apart (#206). */
+export const reviewLimitUse = (reviewCompleted, dailyReviewLimit) => {
+  const completed = Math.min(reviewCompleted, Number(dailyReviewLimit) || 0);
+  return { completed, pastLimit: reviewCompleted - completed };
+};
+
 /**
  * The single due count every surface shows (Home widgets, the sidebar and
  * app-icon badges, the review hero): cards actionable in today's queue — not
  * suspended, archived, or buried for today, and within the remaining daily
  * new/review limits (a learning step that is due now takes a review slot while one
- * remains, and passes the limit only when none does).
+ * remains, and passes the limit when none does only if its last grade was today).
  * It is exactly the queue that Start review opens, and it stays "due now": it
  * never passes `learnAheadIds`, so a card reachable only by learning ahead is
  * not counted.
