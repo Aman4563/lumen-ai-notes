@@ -43,7 +43,7 @@ test("10,000-card queue and statistics stay correct within the interaction budge
 
 });
 
-test("50,000-attempt analytics counts scheduled reviews in one pass and keeps streak, latency, and forecast", () => {
+test("50,000-attempt analytics counts scheduled reviews in one pass and keeps active days, latency, and forecast", () => {
   const now = new Date("2026-08-23T12:00:00.000Z");
   const cards = makeScaleCards(now);
   // #151: realistic attempts, oldest first, 1,250 a day for 40 days. Within a day, slot s grades
@@ -98,7 +98,9 @@ test("50,000-attempt analytics counts scheduled reviews in one pass and keeps st
   assert.equal(analytics.retention30, Math.round((retained30 / count30) * 100)); // 75
   assert.notEqual(analytics.retention30, Math.round((retainedAll30 / attemptsIn30) * 100), "the fixture must give a different figure than counting every attempt (main: 73)");
   assert.equal(analytics.medianLatencyMs, latencies30[Math.floor(latencies30.length / 2)]);
-  assert.equal(analytics.streak, 40);
+  // #152: the attempts fall on 40 days in a row, so both rolling windows are full.
+  assert.equal(analytics.activeDays7, 7);
+  assert.equal(analytics.activeDays30, 30);
   assert.deepEqual(analytics.forecast, [0, 2_500, 0, 0, 0, 0, 0]);
   assert.ok(elapsed < 4_000, `50,000-attempt analytics took ${Math.round(elapsed)}ms (limit: 4000ms)`);
 });

@@ -472,7 +472,10 @@ const isScheduledReview = (attempt) => attempt.sessionKind === "review" && !atte
  * - it is the card's first such attempt of the learner's local day, in array order, so a card
  *   graded on two devices before a sync counts once.
  * `scheduledReviews7` and `scheduledReviews30` are the sample sizes, and a recall figure is null
- * exactly when its sample is 0. Median answer time and the streak use every attempt.
+ * exactly when its sample is 0. Median answer time uses every attempt.
+ *
+ * `activeDays7` and `activeDays30` (#152) count the local days with any attempt among the last 7
+ * and 30, today included. They roll: a rest day takes at most one off, and nothing resets them.
  */
 export const reviewAnalytics = (attempts = [], items = [], now = new Date(), timeZone = currentTimeZone()) => {
   const nowMilliseconds = now.getTime();
@@ -517,24 +520,24 @@ export const reviewAnalytics = (attempts = [], items = [], now = new Date(), tim
     activeDays.add(day);
   }
   latencies.sort((left, right) => left - right);
-  let streak = 0;
-  for (let cursor = new Date(now), guard = 0; guard < 3650; guard += 1) {
-    const key = localDayKey(cursor, timeZone).split("@")[0];
-    if (!activeDays.has(key)) {
-      if (guard === 0) { cursor = new Date(cursor.getTime() - DAY_MS); continue; }
-      break;
-    }
-    streak += 1;
-    cursor = new Date(cursor.getTime() - DAY_MS);
+  // Local days as whole numbers, so counting back over a 23- or 25-hour day never skips or repeats one.
+  const dayNumber = (day) => {
+    const [year, month, date] = day.split("-").map(Number);
+    return Math.round(Date.UTC(year, month - 1, date) / DAY_MS);
+  };
+  const calendarDay = (date) => dayNumber(localDayKey(date, timeZone).split("@")[0]);
+  const today = calendarDay(now);
+  // Active days (#152): today and the 6 or 29 local days before it.
+  let activeDays7 = 0;
+  let activeDays30 = 0;
+  for (const day of activeDays) {
+    const daysAgo = today - dayNumber(day);
+    if (daysAgo >= 0 && daysAgo < 7) activeDays7 += 1;
+    if (daysAgo >= 0 && daysAgo < 30) activeDays30 += 1;
   }
   // Upcoming reviews bucketed by local calendar day (index 0 = the rest of
   // today), so the chart's "Today"/"Tomorrow" labels mean what they say.
   const forecast = Array(7).fill(0);
-  const calendarDay = (date) => {
-    const [year, month, day] = localDayKey(date, timeZone).split("@")[0].split("-").map(Number);
-    return Math.round(Date.UTC(year, month - 1, day) / DAY_MS);
-  };
-  const today = calendarDay(now);
   for (const item of items) {
     if (item.suspended || item.archived) continue;
     const dueAt = Date.parse(item.dueAt);
@@ -548,7 +551,8 @@ export const reviewAnalytics = (attempts = [], items = [], now = new Date(), tim
     scheduledReviews7: count7,
     scheduledReviews30: count30,
     medianLatencyMs: latencies.length ? latencies[Math.floor(latencies.length / 2)] : null,
-    streak,
+    activeDays7,
+    activeDays30,
     forecast,
     retentionTrend: trendCounts.map((count, index) => ({
       count,

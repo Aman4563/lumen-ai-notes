@@ -2959,7 +2959,8 @@ input[type="range"] {
    those break points in the lines' minimum widths, so the tile's grid or flex layout may shrink
    them and the icon keeps its size. Where every word fits, nothing moves. */
 .review-recall-tile,
-.review-recall-week { overflow-wrap: anywhere; }
+.review-recall-week,
+.review-active-days { overflow-wrap: anywhere; }
 
 .review-analytics {
   display: grid;
@@ -2969,9 +2970,13 @@ input[type="range"] {
 }
 .review-analytics > article { display: flex; min-height: 78px; align-items: center; gap: 11px; padding: 14px; border: 1px solid var(--line); border-radius: 15px; background: var(--paper); }
 .review-analytics svg { color: var(--violet); }
-/* With its count line this tile's text out-sizes the room beside the icon at 320 px and at large
-   text: the icon keeps its size and the text wraps, instead of the icon being squeezed. */
-.review-recall-week > svg { flex: none; }
+/* These tiles' text out-sizes the room beside the icon, the 7-day tile's at 320 px and at large
+   text, the active days' already at 393 px: the icon keeps its size and the text wraps, instead of
+   the icon being squeezed. */
+.review-recall-week > svg,
+.review-active-days > svg { flex: none; }
+/* On two lines, one count each: never "6 of the last 7 · 13" above "of the last 30". */
+.review-active-days strong { text-wrap: balance; }
 .review-analytics strong,
 .review-analytics span { display: block; }
 .review-analytics strong { color: var(--ink); font-size: 0.82rem; }

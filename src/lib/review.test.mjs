@@ -360,3 +360,46 @@ test("median answer time still uses every attempt in 30 days (#151)", () => {
   // 35 attempts taking 1 to 35 s: the median is the 18th, though the scheduled ten took 1 to 10 s.
   assert.equal(reviewAnalytics(attempts, [], NOW, "UTC").medianLatencyMs, 18_000);
 });
+
+// #152: rolling counts of the local days with any graded attempt: today and the 6 or 29 days before it.
+const activeDays = (attempts, now = NOW, timeZone = "UTC") => {
+  const { activeDays7, activeDays30 } = reviewAnalytics(attempts, [], now, timeZone);
+  return [activeDays7, activeDays30];
+};
+const gradedOn = (...daysAgo) => daysAgo.map((days) => graded(-days * DAY_MS, "d1", "good"));
+
+test("a rest day never zeroes the active-day counts: the issue's profile reads 6 of 7 and 13 of 30 (#152)", () => {
+  const twelveDays = gradedOn(13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2);
+  assert.deepEqual(activeDays([...twelveDays, ...gradedOn(0)]), [6, 13]); // main: undefined, and a streak of 1
+  // The same twelve days seen from the last of them on: each rest day takes at most one off either count.
+  const seen = [2, 1, 0, -1].map((daysAgo) => activeDays(twelveDays, at(-daysAgo * DAY_MS)));
+  assert.deepEqual(seen, [[7, 12], [6, 12], [5, 12], [4, 12]]);
+  assert.ok(!("streak" in reviewAnalytics(twelveDays, [], NOW, "UTC")), "no resetting count is left to show");
+});
+
+test("active days are counted once each, today and the first day of each window included (#152)", () => {
+  assert.deepEqual(activeDays([]), [0, 0]);
+  assert.deepEqual(activeDays(gradedOn(6)), [1, 1]);
+  assert.deepEqual(activeDays(gradedOn(7)), [0, 1]);
+  assert.deepEqual(activeDays(gradedOn(29)), [0, 1]);
+  assert.deepEqual(activeDays(gradedOn(30)), [0, 0]);
+  assert.deepEqual(activeDays(gradedOn(-1)), [0, 0], "a day this device has not reached yet, from a clock set ahead, is not one of the last 7");
+  // Any graded attempt makes its day active: Extra practice, a first grade and a second grade that day too.
+  assert.deepEqual(activeDays([...crunchTwenty, ...newCardFirstGrades, ...gradedOn(0, 0)]), [2, 2]);
+});
+
+test("active days are the learner's local days, across a daylight-saving change too (#152)", () => {
+  const on = (...times) => times.map((time) => graded(Date.parse(time) - NOW.getTime(), "z1", "good"));
+  // 03:00Z on the 15th is 22:00 on the 14th in New York (UTC−5).
+  const lateNight = on("2026-01-15T03:00:00.000Z", "2026-01-15T11:00:00.000Z");
+  assert.deepEqual(activeDays(lateNight, NOW, "UTC"), [1, 1]);
+  assert.deepEqual(activeDays(lateNight, NOW, "America/New_York"), [2, 2]);
+  // Sunday 8 March 2026 has 23 hours in New York. At 00:30 on the 9th, 24 hours back is already
+  // Saturday, and the last 7 days start on the 3rd.
+  const afterSpring = new Date("2026-03-09T04:30:00.000Z");
+  assert.deepEqual(activeDays(on("2026-03-08T16:00:00.000Z"), afterSpring, "America/New_York"), [1, 1], "the 23-hour Sunday must not be skipped");
+  assert.deepEqual(activeDays(on("2026-03-03T05:10:00.000Z"), afterSpring, "America/New_York"), [1, 1], "00:10 on the 3rd is the seventh day");
+  assert.deepEqual(activeDays(on("2026-03-03T04:50:00.000Z"), afterSpring, "America/New_York"), [0, 1], "23:50 on the 2nd is the eighth day");
+  // Sunday 1 November 2026 has 25 hours: 00:05 on 26 October is over 7 × 24 hours before 23:30, yet the seventh day.
+  assert.deepEqual(activeDays(on("2026-10-26T04:05:00.000Z"), new Date("2026-11-02T04:30:00.000Z"), "America/New_York"), [1, 1]);
+});
