@@ -4,7 +4,9 @@ import {
   STRUCTURED_TASKS,
   validateStructuredAiResult,
 } from "../../server/ai/contracts.mjs";
+import { learnerErrorText } from "./learnerError.js";
 import { durableLocalStorage, guardStorage } from "./safeStorage.js";
+import { storageErrorName } from "./storageFailure.js";
 
 export const PHONE_LOCAL_MODEL = Object.freeze({
   id: "Llama-3.2-1B-Instruct-q4f16_1-MLC",
@@ -704,7 +706,7 @@ export const inspectPhoneLocalAiRequestFit = (payload, { allowSearchPlanning = f
     return Object.freeze({
       fits: false,
       code: error?.code || "LOCAL_AI_INVALID_REQUEST",
-      message: error?.message || "This request is invalid for On-device Lite.",
+      message: learnerErrorText(error, "This request is invalid for On-device Lite."),
     });
   }
   const minimalRequest = { ...request, context: "", contextRanges: [], history: [] };
@@ -1097,7 +1099,7 @@ export const inspectPhoneLocalAiCapability = async ({ environment = globalThis, 
   let adapter = null;
   if (!reasons.length) {
     try { adapter = await gpu.requestAdapter({ powerPreference: "high-performance" }); }
-    catch (error) { warnings.push(`WebGPU adapter check failed: ${cleanText(error?.message, 160) || "unknown error"}`); }
+    catch (error) { warnings.push(`The WebGPU adapter check failed (${storageErrorName(error)}).`); }
     if (!adapter) reasons.push("No compatible WebGPU adapter is available.");
   }
   const bufferLimit = Number(adapter?.limits?.maxStorageBufferBindingSize) || 0;

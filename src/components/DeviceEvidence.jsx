@@ -221,7 +221,7 @@ export default function DeviceEvidence({ onNotify }) {
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utterance);
     } catch (error) {
-      finish("fail", `speak() threw: ${error.message}`);
+      finish("fail", `speak() threw ${storageErrorName(error)}.`);
     }
   };
 

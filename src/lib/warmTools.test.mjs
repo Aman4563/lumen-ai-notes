@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { BackupValidationError } from "./backup.js";
 import { isWarmToolUnavailable, loadWarmTool, WARM_TOOL_OFFLINE_MESSAGE, WARM_TOOL_STALE_MESSAGE, warmToolFailureMessage } from "./warmTools.js";
 
 const failWith = (message) => async () => { throw new TypeError(message); };
@@ -58,7 +59,7 @@ test("a loaded tool resolves, and any other failure keeps its own words", async 
   assert.equal(await loadWarmTool(async () => module, "backupTools", { load: (loader, name) => { names.push(name); return loader(); } }), module);
   assert.deepEqual(names, ["backupTools"], "the chunk name reaches chunk recovery, which clears only that chunk's marker");
   let probes = 0;
-  const error = await loadWarmTool(failWith("Backup export time is invalid"), "backupTools", { load: direct, probe: async () => { probes += 1; return true; } }).catch((caught) => caught);
+  const error = await loadWarmTool(async () => { throw new BackupValidationError("INVALID_DATE", "Backup export time is invalid"); }, "backupTools", { load: direct, probe: async () => { probes += 1; return true; } }).catch((caught) => caught);
   assert.equal(isWarmToolUnavailable(error), false);
   assert.equal(probes, 0, "an ordinary failure never probes the server");
   assert.equal(warmToolFailureMessage(error, "Backup failed: "), "Backup failed: Backup export time is invalid");

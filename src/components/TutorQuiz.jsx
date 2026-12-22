@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { Check, FileQuestion, Lightbulb, LoaderCircle, MessageCircleQuestion, NotebookPen, X } from "lucide-react";
 import { CONFIDENCE_LEVELS, normalizeQuizState, quizMissDrafts, quizSummary } from "../lib/tutorQuiz.js";
 import { withoutCitationLabels } from "../lib/tutorFollowUps.js";
+import { learnerErrorText } from "../lib/learnerError.js";
 import "../tutor-quiz.css";
 
 // The quiz and answer-check views (TFEAT-01) load when the conversation
@@ -81,7 +82,8 @@ export const QuizResult = ({
             : `${merged === 1 ? "This miss was" : "These misses were"} already in your mistake notebook, so ${merged === 1 ? "its count" : "their counts"} went up.`,
       });
     } catch (error) {
-      const reason = error instanceof Error && error.message ? ` ${error.message.replace(/\.?$/, ".")}` : "";
+      const own = learnerErrorText(error);
+      const reason = own ? ` ${own.replace(/\.?$/, ".")}` : "";
       setSaveStatus({ status: "error", message: `Your misses were not saved.${reason} Try again.` });
     }
   };

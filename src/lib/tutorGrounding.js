@@ -1,3 +1,4 @@
+import { learnerErrorText } from "./learnerError.js";
 import { isWarmToolUnavailable } from "./warmTools.js";
 
 // A deictic word must name lesson material itself: "the current state of the
@@ -18,7 +19,7 @@ export const refersToOpenLesson = (prompt) => OPEN_LESSON_REFERENCE.test(String(
  * is saved on this device, or when the server's build lacks it, its typed
  * message tells the learner what to do.
  */
-export const libraryUnavailableReason = (error) => (isWarmToolUnavailable(error) ? error.message : "");
+export const libraryUnavailableReason = (error) => (isWarmToolUnavailable(error) ? learnerErrorText(error) : "");
 
 /** A web query is allowed only when both independent gates are true. */
 export const shouldUseWebFallback = ({ learnerAllowedWeb, trace }) => (

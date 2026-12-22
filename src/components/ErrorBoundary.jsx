@@ -1,5 +1,7 @@
 import { Component } from "react";
 import { AlertTriangle, Home, RotateCcw, WifiOff } from "lucide-react";
+import { learnerErrorText } from "../lib/learnerError.js";
+import { storageErrorName } from "../lib/storageFailure.js";
 import { chunkRecovery, isStaleChunkError, probeAppServer, recentServerProbe, repairApplicationFiles } from "../lib/chunkRecovery.js";
 
 const offline = () => globalThis.navigator?.onLine === false;
@@ -74,7 +76,7 @@ export default class ErrorBoundary extends Component {
     try {
       await repairApplicationFiles();
     } catch (error) {
-      this.setState({ repairing: false, repairError: error?.message || "App files could not be repaired." });
+      this.setState({ repairing: false, repairError: learnerErrorText(error, "App files could not be repaired. Check the connection, then try again.") });
     }
   };
 
@@ -106,7 +108,7 @@ export default class ErrorBoundary extends Component {
         {status === "stale" && <button className="button primary" disabled={repairing} onClick={this.repairFiles} type="button"><RotateCcw size={17} aria-hidden="true" /> {repairing ? "Checking app files…" : "Repair app files"}</button>}
         {inline ? <>{home}{reload}</> : <>{reload}{home}</>}
       </div>}
-      <details><summary>Technical detail</summary><code>{error.message || String(error)}</code></details>
+      <details><summary>Technical detail</summary><code>{storageErrorName(error)}</code></details>
     </>;
     return inline
       ? <div className="page route-error"><section className="empty-state route-error-panel">{content}</section></div>

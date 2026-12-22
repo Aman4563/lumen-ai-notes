@@ -5,6 +5,7 @@ import {
   PHONE_LOCAL_AI_DISCLOSURE,
   PHONE_LOCAL_MODEL,
 } from "../lib/phoneLocalAi.js";
+import { learnerErrorText } from "../lib/learnerError.js";
 import "../phone-local-ai.css";
 
 const formatBytes = (value) => {
@@ -42,7 +43,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
     try { publish({ ...(await engine.inspect()), state: engine.state }); }
     catch (cause) {
       if (!mounted.current) return;
-      setError(cause?.message || "On-device AI compatibility could not be checked.");
+      setError(learnerErrorText(cause, "On-device AI compatibility could not be checked."));
       publish({ ...initialStatus, state: "error" });
     }
   }, [engine, publish]);
@@ -73,7 +74,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
         return;
       }
       try { engine.grantDownloadConsent(); }
-      catch (cause) { setError(cause.message); operationRef.current = false; setOperationState(""); return; }
+      catch (cause) { setError(learnerErrorText(cause, "Download consent could not be stored on this device.")); operationRef.current = false; setOperationState(""); return; }
     }
     publish({ ...status, state: "loading", consented: true });
     try {
@@ -84,7 +85,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
     } catch (cause) {
       if (!mounted.current) return;
       await refresh({ clearError: false });
-      setError(cause?.message || "The phone model could not be loaded.");
+      setError(learnerErrorText(cause, "The phone model could not be loaded."));
     } finally { operationRef.current = false; setOperationState(""); }
   };
 
@@ -105,7 +106,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
       await engine.unload();
       onNotify?.("On-device model released from memory. Its downloaded files remain cached.");
       await refresh();
-    } catch (cause) { await refresh({ clearError: false }); setError(cause?.message || "The model could not be released."); }
+    } catch (cause) { await refresh({ clearError: false }); setError(learnerErrorText(cause, "The model could not be released.")); }
     finally { operationRef.current = false; setOperationState(""); }
   };
 
@@ -123,7 +124,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
       await refresh();
     } catch (cause) {
       await refresh({ clearError: false });
-      setError(cause?.message || "The model cache could not be deleted.");
+      setError(learnerErrorText(cause, "The model cache could not be deleted."));
     } finally { operationRef.current = false; setOperationState(""); }
   };
 

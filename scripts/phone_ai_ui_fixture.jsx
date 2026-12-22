@@ -107,7 +107,7 @@ class AuditPhoneEngine {
       this.failNextDelete = false;
       // Hold verification until the browser has asserted the locked controls.
       await new Promise((resolve) => { this.finishDeleteVerification = resolve; });
-      throw new Error("Simulated cache deletion verification failure.");
+      throw Object.assign(new Error("Simulated cache deletion verification failure."), { code: "LOCAL_AI_CACHE_DELETE_FAILED" });
     }
     this.cached = false;
     this.consented = false;

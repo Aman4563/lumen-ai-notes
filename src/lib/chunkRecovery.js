@@ -1,3 +1,4 @@
+import { learnerError, learnerErrorText } from "./learnerError.js";
 import { durableSessionStorage } from "./safeStorage.js";
 
 const RECOVERY_STORAGE_KEY = "lumen:chunk-recovery-v1";
@@ -81,11 +82,11 @@ export const exemptFromChunkRecovery = (error) => {
 
 /**
  * Lecture bodies are on-demand chunks. Explain a failed download in plain
- * language instead of showing the browser's dynamic-import error.
+ * language, and any other failure without the browser's words.
  */
-export const lectureLoadMessage = (message) => (isStaleChunkError(message)
+export const lectureLoadMessage = (error) => (isStaleChunkError(error)
   ? "This lecture is not saved on this device yet and could not be downloaded. Reconnect to the Lumen server and try again; lectures you open once stay available offline."
-  : message);
+  : learnerErrorText(error, "The lecture source could not be loaded."));
 
 export const clearChunkRecoveryMarker = (storage = browserStorage()) => {
   try {
@@ -234,14 +235,14 @@ export const chunkRecovery = createChunkRecovery({ probe: () => probeAppServer()
 export const recoverableImport = (loader, name) => chunkRecovery.load(loader, name);
 
 const verifyApplicationShell = async ({ fetchImpl, location, now }) => {
-  if (!fetchImpl || !location) throw new Error("A network check is unavailable in this browser.");
+  if (!fetchImpl || !location) throw learnerError("REPAIR_UNAVAILABLE", "A network check is unavailable in this browser.");
   const probe = new URL(location.href);
   probe.hash = "";
   probe.searchParams.set("lumen-repair", String(now()));
   const response = await fetchImpl(probe, { cache: "no-store", credentials: "same-origin" });
-  if (!response?.ok) throw new Error(`The app server returned ${response?.status || "an error"}.`);
+  if (!response?.ok) throw learnerError("REPAIR_SERVER_ERROR", `The app server returned ${response?.status || "an error"}.`);
   const contentType = response.headers?.get?.("content-type") || "";
-  if (contentType && !contentType.includes("text/html")) throw new Error("The app server did not return the Lumen shell.");
+  if (contentType && !contentType.includes("text/html")) throw learnerError("REPAIR_SERVER_ERROR", "The app server did not return the Lumen shell.");
 };
 
 /**
@@ -257,7 +258,7 @@ export const repairApplicationFiles = async ({
   now = () => Date.now(),
 } = {}) => {
   if (navigatorObject?.onLine === false) {
-    throw new Error("Connect to the Lumen server before repairing app files. Your local work remains available.");
+    throw learnerError("REPAIR_OFFLINE", "Connect to the Lumen server before repairing app files. Your local work remains available.");
   }
 
   // Prove the shell is reachable before removing any offline app files. The

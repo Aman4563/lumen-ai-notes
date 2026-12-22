@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { chunkRecovery } from "./lib/chunkRecovery.js";
+import { learnerErrorText } from "./lib/learnerError.js";
 import "./styles.css";
 import "./responsive.css";
 
@@ -56,7 +57,7 @@ if (import.meta.env.PROD) {
       });
     }).catch((error) => {
       console.warn("Lumen service-worker registration failed", error);
-      announcePwaIssue(`Offline installation could not start: ${error?.message || "service-worker registration failed"}`);
+      announcePwaIssue(`Offline installation could not start. ${learnerErrorText(error, "Lumen works while you are connected; reload to try again.")}`);
     });
   });
 }

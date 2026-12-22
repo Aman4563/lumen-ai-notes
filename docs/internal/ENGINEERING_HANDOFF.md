@@ -1848,6 +1848,11 @@ the current sentence. The app cannot manufacture voices absent from the OS inven
   unavailable", and a failed On-device AI model measurement hides that row. A Cache Storage
   failure shows the plain copy for its kind from `src/lib/storageFailure.js`, announced once
   per visit. Only Device evidence records the error's name, never its text.
+- No screen, toast or announcement shows a browser's own error text (#204). An error written
+  for a learner carries an `UPPER_CASE` text `code` (use `learnerError()` where there is no
+  class for it); show a caught one with `learnerErrorText(error, "what failed, plainly")` from
+  `src/lib/learnerError.js`, which returns the fallback for everything else. A test in
+  `learnerError.test.mjs` scans `src/` and fails on any other use of a caught error's text.
 
 ### AI input/output
 
