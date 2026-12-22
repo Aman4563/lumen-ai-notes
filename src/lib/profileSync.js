@@ -183,6 +183,23 @@ const semanticReviewChanged = (left, right) => !equal(
   right && { type: right.type, front: right.front, back: right.back, tags: right.tags, documentId: right.documentId },
 );
 
+// Two copies of one attempt can differ without being two grades: a peer's merge
+// rewrites the snapshot and intervals, and an older build drops the rule.
+const sameReviewEvent = (left, right) => (
+  left.reviewItemId === right.reviewItemId
+  && left.reviewedAt === right.reviewedAt
+  && left.rating === right.rating
+);
+
+// Keeps the copy that knows its rule, else the smaller serialization, so every
+// device picks the same one in any merge order. Replay rebuilds the rest.
+const chooseAttemptCopy = (left, right) => {
+  const leftHasRule = normalizeScheduleRule(left.scheduleRule, 0) > 0;
+  const rightHasRule = normalizeScheduleRule(right.scheduleRule, 0) > 0;
+  if (leftHasRule !== rightHasRule) return leftHasRule ? left : right;
+  return stableString(left) <= stableString(right) ? left : right;
+};
+
 const mergeRecordCollection = (collection, baseItems, localItems, remoteItems, detectedAt) => {
   const base = new Map(baseItems.map((item) => [item.id, item]));
   const local = new Map(localItems.map((item) => [item.id, item]));
@@ -204,6 +221,10 @@ const mergeRecordCollection = (collection, baseItems, localItems, remoteItems, d
       if (localHas && remoteHas) {
         if (equal(localItem, remoteItem)) {
           records.push(localItem);
+          return;
+        }
+        if (collection === "reviewAttempts" && sameReviewEvent(localItem, remoteItem)) {
+          records.push(chooseAttemptCopy(localItem, remoteItem));
           return;
         }
         const winner = chooseWinner(localItem, remoteItem);
@@ -244,7 +265,9 @@ const mergeRecordCollection = (collection, baseItems, localItems, remoteItems, d
     const remoteChanged = !equal(remoteItem, baseItem);
     if (!localChanged) records.push(remoteItem);
     else if (!remoteChanged || equal(localItem, remoteItem)) records.push(localItem);
-    else {
+    else if (collection === "reviewAttempts" && sameReviewEvent(localItem, remoteItem)) {
+      records.push(chooseAttemptCopy(localItem, remoteItem));
+    } else {
       const winner = chooseWinner(localItem, remoteItem);
       const loser = winner === localItem ? remoteItem : localItem;
       records.push(winner);

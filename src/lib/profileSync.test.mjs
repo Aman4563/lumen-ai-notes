@@ -262,6 +262,82 @@ test("same attempt ID and timestamp collision preserves both review events deter
   assert.ok(leftFirst.syncMeta.conflicts.some((conflict) => conflict.collection === "reviewAttempts" && conflict.kind === "concurrent-create"));
 });
 
+test("attempts that collide on ID but differ in time or card stay two events (#195)", () => {
+  const card = reviewRecord("time-collision", "Time collision card");
+  const base = normalizeProfile({ ...initialProfile, reviewItems: [card] });
+  const tabA = gradeProfile(base, card.id, "good", earlier, "attempt-collision");
+  const tabB = gradeProfile(base, card.id, "good", later, "attempt-collision");
+  const merged = mergeProfileVersions(base, tabA, tabB, { now: NOW, advanceRevision: false }).profile;
+  assert.deepEqual(merged.reviewAttempts.map((attempt) => attempt.reviewedAt), [earlier, later]);
+  assert.equal(merged.reviewItems[0].reviewCount, 2);
+
+  // The same for two cards graded at the same moment.
+  const other = reviewRecord("other-card", "Other card");
+  const twoCards = normalizeProfile({ ...initialProfile, reviewItems: [card, other] });
+  const both = mergeProfileVersions(
+    twoCards,
+    gradeProfile(twoCards, card.id, "good", later, "attempt-collision"),
+    gradeProfile(twoCards, other.id, "good", later, "attempt-collision"),
+    { now: NOW, advanceRevision: false },
+  ).profile;
+  assert.deepEqual(both.reviewAttempts.map((attempt) => attempt.reviewItemId).sort(), ["other-card", "time-collision"]);
+  assert.deepEqual(both.reviewItems.map((item) => item.reviewCount), [1, 1]);
+});
+
+test("two devices that grade one card and then swap files keep one copy of each attempt (#195)", () => {
+  const card = reviewRecord("swap-review", "Swap card");
+  const base = normalizeProfile({ ...initialProfile, reviewItems: [card] });
+  const phone = gradeProfile(base, card.id, "good", later, "attempt-phone");
+  const mac = gradeProfile(base, card.id, "good", earlier, "attempt-mac");
+  const options = { now: NOW, advanceRevision: false };
+  // The Mac folds the phone's file: replay rewrites the phone attempt's snapshot, because the Mac's grade came first.
+  const macMerged = mergeProfileVersions(base, mac, phone, options).profile;
+  const rewritten = macMerged.reviewAttempts.find((attempt) => attempt.id === "attempt-phone");
+  assert.notDeepEqual(rewritten, phone.reviewAttempts[0], "the two devices now hold differing copies of one attempt");
+  // The phone folds the Mac's file from its own baseline, which has neither attempt.
+  const phoneMerged = mergeProfileVersions(base, phone, macMerged, options).profile;
+  const otherOrder = mergeProfileVersions(base, macMerged, phone, options).profile;
+  assert.deepEqual(phoneMerged.reviewAttempts.map((attempt) => attempt.id), ["attempt-mac", "attempt-phone"]);
+  assert.deepEqual(reviewMergeProjection(phoneMerged), reviewMergeProjection(otherOrder));
+  assert.deepEqual(reviewMergeProjection(phoneMerged), reviewMergeProjection(macMerged), "both devices end on the same card");
+  assert.equal(phoneMerged.reviewItems[0].reviewCount, 2);
+  assert.deepEqual(phoneMerged.syncMeta.conflicts, []);
+});
+
+test("one attempt held with and without its rule merges to one grade, under the rule, in either order (#195)", () => {
+  const gradedAt = new Date(earlier);
+  const card = { ...reviewRecord("one-attempt", "One attempt card"), intervalDays: 10, ease: 2.5, repetitions: 4, reviewCount: 4, lapses: 0, lastReviewedAt: new Date(gradedAt.getTime() - 86_400_000).toISOString(), dueAt: new Date(gradedAt.getTime() + 9 * 86_400_000).toISOString() };
+  const base = normalizeProfile({ ...initialProfile, reviewItems: [card] });
+  const graded = gradeProfile(base, card.id, "good", gradedAt.toISOString(), "attempt-shared", { scheduleRule: 2 });
+  // The peer holds the same attempt as an older build saved it: no rule, and the interval that build worked out.
+  const stripped = gradeProfile(base, card.id, "good", gradedAt.toISOString(), "attempt-shared", { scheduleRule: 1, olderBuild: true });
+  assert.deepEqual([graded.reviewItems[0].intervalDays, stripped.reviewItems[0].intervalDays], [10, 25]);
+  // The same rule-less copy where its text sorts first, so the rule decides and not the tie-break.
+  const sortsFirst = normalizeProfile({ ...stripped, reviewAttempts: stripped.reviewAttempts.map((attempt) => ({ ...attempt, nextIntervalDays: 1, nextDueAt: attempt.previousDueAt })) });
+  assert.ok(JSON.stringify(sortsFirst.reviewAttempts[0]) < JSON.stringify(graded.reviewAttempts[0]));
+  for (const [local, remote] of [[graded, stripped], [stripped, graded], [graded, sortsFirst], [sortsFirst, graded]]) {
+    const merged = mergeProfileVersions(base, local, remote, { now: NOW, advanceRevision: false }).profile;
+    assert.deepEqual(merged.reviewAttempts.map((attempt) => [attempt.id, attempt.scheduleRule]), [["attempt-shared", 2]]);
+    const { intervalDays, dueAt, reviewCount, repetitions } = merged.reviewItems[0];
+    const single = graded.reviewItems[0];
+    assert.deepEqual([intervalDays, dueAt, reviewCount, repetitions], [single.intervalDays, single.dueAt, single.reviewCount, single.repetitions]);
+    assert.equal(merged.reviewSessions[0].reviewCompleted, 1);
+    assert.deepEqual(merged.syncMeta.conflicts, []);
+  }
+});
+
+test("copies of one attempt that both changed since the common base still merge to one attempt (#195)", () => {
+  const card = reviewRecord("rewritten-review", "Rewritten card");
+  const base = gradeProfile(normalizeProfile({ ...initialProfile, reviewItems: [card] }), card.id, "good", later, "attempt-shared");
+  const rewrite = (nextIntervalDays) => normalizeProfile({ ...base, reviewAttempts: base.reviewAttempts.map((attempt) => ({ ...attempt, nextIntervalDays })) });
+  const leftFirst = mergeProfileVersions(base, rewrite(3), rewrite(5), { now: NOW, advanceRevision: false }).profile;
+  const rightFirst = mergeProfileVersions(base, rewrite(5), rewrite(3), { now: NOW, advanceRevision: false }).profile;
+  assert.equal(leftFirst.reviewAttempts.length, 1);
+  assert.deepEqual(reviewMergeProjection(leftFirst), reviewMergeProjection(rightFirst));
+  assert.deepEqual(leftFirst.reviewItems[0], base.reviewItems[0], "no grade was added, so the card stays as it was");
+  assert.deepEqual(leftFirst.syncMeta.conflicts, []);
+});
+
 test("concurrent undo and grade rebuild a coherent card and reversible attempt snapshot", () => {
   const card = reviewRecord("undo-review", "Undo card");
   const pristine = normalizeProfile({ ...initialProfile, reviewItems: [card] });
