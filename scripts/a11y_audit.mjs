@@ -34,7 +34,7 @@ const THEMES = [["paper", "Paper"], ["dark", "Night"], ["contrast", "Contrast"]]
 // in that viewport, during the phone pass. An optional `verify(page, label)`
 // records structural findings once axe has run. A state that needs cards the
 // routes' empty profile lacks (extra-practice, #148; review-retry, #149;
-// review-recall, #151) stores them in `setup` and removes them in `close`, so
+// review-recall, #151; review-hint, #153) stores them in `setup` and removes them in `close`, so
 // the route scans keep their empty deck.
 // Issue #98 adds its dialog states to this list.
 const clickText = (page, selector, text) => page.$$eval(selector, (nodes, expected) => {
@@ -57,9 +57,10 @@ const stopNarration = (page) => page.evaluate(() => document.querySelector('butt
 // stored profile also holds the theme the route scans chose, so cards go in (or
 // out) by a read-modify-write of the review cards alone, never a fixture that
 // replaces the record: `ids` are removed, then `cards` added. Taking them out is
-// by id, so a repeated close finds nothing to do.
+// by id, so a repeated close finds nothing to do. Mistakes linked to those cards
+// (review-hint, #153) go in and out with them.
 const PRACTICE_CARD_ID = "a11y-practice";
-const storeAuditCards = (page, ids, cards) => page.evaluate((removed, added) => new Promise((resolve, reject) => {
+const storeAuditCards = (page, ids, cards, mistakes = []) => page.evaluate((removed, added, addedMistakes) => new Promise((resolve, reject) => {
   const request = indexedDB.open("lumen-ai-notes", 1);
   request.onerror = () => reject(request.error);
   request.onsuccess = () => {
@@ -75,12 +76,13 @@ const storeAuditCards = (page, ids, cards) => page.evaluate((removed, added) => 
         return;
       }
       profile.reviewItems = [...(profile.reviewItems || []).filter((item) => !removed.includes(item.id)), ...added];
+      profile.mistakes = [...(profile.mistakes || []).filter((mistake) => !removed.includes(mistake.reviewItemId)), ...addedMistakes];
       store.put(profile, "profile");
     };
     transaction.oncomplete = () => { db.close(); resolve(); };
     transaction.onerror = () => { db.close(); reject(transaction.error); };
   };
-}), ids, cards);
+}), ids, cards, mistakes);
 const storePracticeCard = (page, card) => storeAuditCards(page, [PRACTICE_CARD_ID], card ? [card] : []);
 // A card in review, last reviewed a day ago and due in nine: Extra practice
 // reaches it early, which is when its notice promises an unchanged interval.
@@ -121,6 +123,25 @@ const retryCards = () => {
       lastReviewedAt: inMinutes(-1), dueAt: inMinutes(9), updatedAt: inMinutes(-1),
     }),
   ];
+};
+// The corrective review (#153): a due card linked to an open mistake with two hints. The state shows
+// the first and ends the session ungraded, so nothing is saved after the card is taken out.
+const HINT_CARD_ID = "a11y-hint";
+const hintCard = () => {
+  const stamp = (days) => new Date(Date.now() + days * 86_400_000).toISOString();
+  return {
+    id: HINT_CARD_ID, type: "basic", front: "Differentiate the log softmax.", back: "One minus the softmax on the diagonal.", tags: ["mistake"], documentId: "",
+    suspended: false, archived: false, buriedOnDay: "", intervalDays: 3, ease: 2.5, repetitions: 2, reviewCount: 2, lapses: 0,
+    lastReviewedAt: stamp(-3), dueAt: stamp(-1 / 24), createdAt: stamp(-60), updatedAt: stamp(-3),
+  };
+};
+const hintMistake = () => {
+  const seenAt = new Date(Date.now() - 86_400_000).toISOString();
+  return {
+    id: "a11y-hint-mistake", prompt: "Differentiate the log softmax.", expected: "One minus the softmax on the diagonal.", response: "", category: "formula", correction: "",
+    hints: ["chain rule first", "watch the indices"], documentId: "", reviewItemId: HINT_CARD_ID, tags: [], occurrences: 1,
+    firstSeenAt: seenAt, lastSeenAt: seenAt, correctedAt: "", updatedAt: seenAt,
+  };
 };
 // The app saves a change on a debounce, and a save that lands after a card was
 // taken out merges an edited card back in (the profile merge lets an edit win
@@ -500,6 +521,45 @@ const STATES = [
       await reloadInTheme(page, ".review-center-page");
       assert.equal(await page.$(".review-recall-target"), null, "the 30-day tile still shows a target, so the next route scans would not see Classic");
       assert.equal(await page.$(".review-deck-card"), null, "a recall audit card is still in the deck, so the next route scans would not see an empty one");
+    },
+  },
+  // A corrective review with one of the learner's two hints shown and Show hint offering the other
+  // (#153), in every theme. The card and its mistake are stored for this state only. verify: the hint
+  // and the buttons fit the layout viewport in both passes, and both Show buttons are 44 px targets.
+  {
+    name: "review-hint",
+    route: ROUTES[4],
+    setup: async (page) => {
+      await storeAuditCards(page, [HINT_CARD_ID], [hintCard()], [hintMistake()]);
+      await reloadInTheme(page, ".mistake-hints");
+      // Axe cannot measure text over the page's radial-gradient background (see
+      // extra-practice): scan it on the theme's paper colour.
+      await page.evaluate(() => { document.body.style.backgroundImage = "none"; });
+      assert.ok(await clickText(page, ".review-hero-actions button", "Start review"), "the review center offers no Start review button");
+      await page.waitForSelector(".review-session-actions");
+      assert.ok(await clickText(page, ".review-session-actions button", "Show hint (1 of 2)"), "the review session offers no Show hint button");
+    },
+    ready: ".review-hints",
+    verify: async (page, label) => {
+      // Against the layout viewport, as in extra-practice.
+      const view = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+        boxes: [...document.querySelectorAll(".review-hints, .review-session-actions button")].map((node) => {
+          const box = node.getBoundingClientRect();
+          return { text: node.textContent.trim(), left: box.left, right: box.right, width: box.width, height: box.height };
+        }),
+      }));
+      const outside = view.boxes.filter((box) => box.left < 0 || box.right > view.clientWidth).map((box) => box.text);
+      check(view.scrollWidth <= view.clientWidth && outside.length === 0, `${label}: the hint or its buttons overflow (${JSON.stringify({ scrollWidth: view.scrollWidth, clientWidth: view.clientWidth, outside })})`);
+      const show = view.boxes.filter((box) => box.text.startsWith("Show "));
+      check(show.length === 2 && show.every((box) => box.width >= 44 && box.height >= 44), `${label}: Show hint and Show answer are not both 44×44 targets (${show.map((box) => `${box.text} ${Math.round(box.width)}×${Math.round(box.height)}`).join(", ")})`);
+    },
+    close: async (page) => {
+      assert.ok(await clickText(page, ".review-session-header button", "End session"), "the review session offers no End session button");
+      await storeAuditCards(page, [HINT_CARD_ID], []);
+      await reloadInTheme(page, ".review-center-page");
+      assert.equal(await page.$(`.review-deck-card[data-card-id="${HINT_CARD_ID}"], .mistake-card`), null, "the hint card or its mistake is still stored, so the next route scans would not see an empty deck");
     },
   },
 ];

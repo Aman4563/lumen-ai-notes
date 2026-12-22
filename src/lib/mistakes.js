@@ -143,6 +143,28 @@ export const mistakeAnalytics = (mistakes = []) => {
 };
 
 /**
+ * The hints a review of this card may offer (#153): those the learner typed for the open mistake
+ * linked to it. A corrected mistake offers none, so its card is reviewed unaided.
+ */
+export const mistakeHintsForCard = (mistakes, reviewItemId) => (reviewItemId
+  && (mistakes || []).find((mistake) => mistake.reviewItemId === reviewItemId && !mistake.correctedAt && mistake.hints?.length)?.hints) || [];
+
+/** The notebook as a Markdown document, in list order. */
+export const mistakesMarkdown = (mistakes = [], now = new Date()) => {
+  const lines = ["# Mistake notebook", "", `Exported ${now.toISOString().slice(0, 10)}.`, ""];
+  for (const mistake of mistakes) {
+    const category = MISTAKE_CATEGORIES.find((entry) => entry.id === mistake.category)?.label || "Misconception";
+    lines.push(`## ${mistake.prompt}`, "", `- Category: ${category}${mistake.occurrences > 1 ? ` · seen ×${mistake.occurrences}` : ""}${mistake.correctedAt ? " · corrected" : " · open"}`);
+    if (mistake.hints?.length) lines.push(`- Hints: ${mistake.hints.join(", ")}`);
+    if (mistake.expected) lines.push(`- Expected: ${mistake.expected}`);
+    if (mistake.response) lines.push(`- Your answer: ${mistake.response}`);
+    if (mistake.correction) lines.push(`- Correction: ${mistake.correction}`);
+    lines.push("");
+  }
+  return lines.join("\n");
+};
+
+/**
  * Undo for a notebook deletion (REV-11): puts the removed record back at its
  * old position unless a record with the same id already exists (another tab
  * restored or merged it back), and keeps the collection within its bound.

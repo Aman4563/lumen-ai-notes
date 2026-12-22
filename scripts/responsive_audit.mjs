@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import { initialProfile, normalizeProfile } from "../src/lib/db.js";
+import { createMistake } from "../src/lib/mistakes.js";
 import { createReviewItem } from "../src/lib/review.js";
 import { settled } from "./audit_waits.mjs";
 import { auditViewportScrolling } from "./viewport_scrolling_audit.mjs";
@@ -22,6 +23,7 @@ const viewports = [
 const documentId = "custom/responsive-fixture";
 const longWord = "TransformerRuntimeConfiguration".repeat(5);
 const raw = `# ${longWord}\n\nA long reference: https://example.com/${longWord}\n\n## Reading on every screen\n\n${"A source paragraph that should wrap without cutting off words or controls. ".repeat(8)}\n\n| Configuration | Description |\n| --- | --- |\n| ${longWord} | ${longWord} |\n\n\`\`\`python\nconfiguration = "${longWord.repeat(2)}"\n\`\`\`\n\n$$\nf(x) = \\sum_{i=1}^{n} w_i x_i\n$$\n\n## Next section\n\nKeep navigation and study controls reachable.`;
+const dueCard = createReviewItem({ front: `Explain ${longWord}`, back: raw, documentId });
 const seededProfile = normalizeProfile({
   ...initialProfile,
   settings: { ...initialProfile.settings, theme: "paper" },
@@ -31,9 +33,11 @@ const seededProfile = normalizeProfile({
   personalNotes: { [documentId]: `A note with ${longWord}` },
   clippings: [{ id: "layout-clip", documentId, text: longWord, note: raw }],
   reviewItems: [
-    createReviewItem({ front: `Explain ${longWord}`, back: raw, documentId }),
+    dueCard,
     ...[1, 2, 3].map((index) => ({ ...createReviewItem({ front: `Readiness ${index}: ${longWord}`, back: raw, documentId: "notes/part-01-foundations/01-ai-ml-mental-model.md" }), dueAt: "2099-01-01T00:00:00.000Z" })),
   ],
+  // An open mistake on the due card: its review offers these hints (#153).
+  mistakes: [createMistake({ prompt: `Explain ${longWord}`, expected: longWord, hints: [longWord, "Watch the indices"], reviewItemId: dueCard.id })],
   aiTutorHistory: [
     { id: "layout-user", role: "user", mode: "explain", content: `Explain ${longWord}`, createdAt: new Date().toISOString() },
     { id: "layout-answer", role: "assistant", mode: "explain", content: raw, createdAt: new Date().toISOString() },
@@ -399,6 +403,12 @@ try {
     await page.keyboard.press("Escape");
     await clickText(page, ".review-hero button", "Start review");
     await inspect("review-session", ".review-session-page");
+    // Issue #153: the due card's mistake is open, so its hints come before the answer: one unbroken
+    // word that must wrap, and a third button beside Bury today and Show answer.
+    await clickText(page, ".review-session-actions button", "Show hint (1 of 2)");
+    await inspect("review-hint", ".review-session-page");
+    await reach(".review-session-actions button:nth-child(2)");
+    await reach(".review-session-actions .review-reveal");
     await clickText(page, ".review-session-page button", "Show answer");
     await inspect("review-answer", ".review-session-page");
     // Issue #149: failing the only due card swaps it for the retry panel (the

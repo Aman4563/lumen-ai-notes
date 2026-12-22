@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { exportReviewCards } from "../lib/cardInterchange.js";
 import { INTERVIEW_ANSWER_SECONDS, INTERVIEW_PREP_SECONDS, selectInterviewRound } from "../lib/interview.js";
 import { checkLabAnswer, labMistakeDraft, normalizeLabBank } from "../lib/labs.js";
-import { MISTAKE_CATEGORIES, mistakeAnalytics } from "../lib/mistakes.js";
+import { MISTAKE_CATEGORIES, mistakeAnalytics, mistakeHintsForCard, mistakesMarkdown } from "../lib/mistakes.js";
 import { mistakeTutorRequest } from "../lib/tutorBridge.js";
 import { UndoStrip, withUndoSlot } from "./UndoStrip.jsx";
 import { useCommitOnHide } from "../hooks/useCommitOnHide.js";
@@ -24,6 +24,7 @@ import {
   Flame,
   Gauge,
   History,
+  Lightbulb,
   MessageCircleQuestion,
   Pause,
   Play,
@@ -494,6 +495,8 @@ export default function ReviewCenter({
   const [removedMistake, setRemovedMistake] = useState(null);
   const mistakeSectionRef = useRef(null);
   const [revealed, setRevealed] = useState(false);
+  // How many of the current card's hints are shown (issue #153); reset wherever `revealed` is.
+  const [hintsShown, setHintsShown] = useState(0);
   const [currentId, setCurrentId] = useState("");
   const [confidence, setConfidence] = useState(3);
   const [crunch, setCrunch] = useState(false);
@@ -515,6 +518,7 @@ export default function ReviewCenter({
   const startedAt = useRef(Date.now());
   const promptRef = useRef(null);
   const answerRef = useRef(null);
+  const showAnswerRef = useRef(null);
   const retryHeadingRef = useRef(null);
   const startButtonRef = useRef(null);
   const titleRef = useRef(null);
@@ -557,16 +561,7 @@ export default function ReviewCenter({
   // cards a failed card waits on instead of the session ending (issue #149).
   const aheadCards = useMemo(() => (session && !crunch ? learnAheadCards(profile.reviewItems, queueNow, { timeZone }) : []), [crunch, profile.reviewItems, queueNow.getTime(), session, timeZone]);
   const exportMistakes = () => {
-    const lines = ["# Mistake notebook", "", `Exported ${new Date().toISOString().slice(0, 10)}.`, ""];
-    for (const mistake of mistakes) {
-      const category = MISTAKE_CATEGORIES.find((entry) => entry.id === mistake.category)?.label || "Misconception";
-      lines.push(`## ${mistake.prompt}`, "", `- Category: ${category}${mistake.occurrences > 1 ? ` · seen ×${mistake.occurrences}` : ""}${mistake.correctedAt ? " · corrected" : " · open"}`);
-      if (mistake.expected) lines.push(`- Expected: ${mistake.expected}`);
-      if (mistake.response) lines.push(`- Your answer: ${mistake.response}`);
-      if (mistake.correction) lines.push(`- Correction: ${mistake.correction}`);
-      lines.push("");
-    }
-    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const blob = new Blob([mistakesMarkdown(mistakes)], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -645,6 +640,8 @@ export default function ReviewCenter({
   const usage = useMemo(() => getTodayReviewUsage(profile.reviewSessions, queueNow, timeZone), [profile.reviewSessions, queueNow.getTime(), timeZone]);
   const documentMap = useMemo(() => new Map(documents.map((document) => [document.id, document])), [documents]);
   const current = queue.find((item) => item.id === currentId) || queue[0];
+  // The learner's own hints for this card, while the mistake linked to it is open.
+  const cardHints = session && current ? mistakeHintsForCard(mistakes, current.id) : [];
   const lastAttempt = profile.reviewAttempts.at(-1);
   const normalizedDeckQuery = deckQuery.trim().toLocaleLowerCase();
   const deckItems = useMemo(() => profile.reviewItems.filter((item) => (
@@ -714,6 +711,7 @@ export default function ReviewCenter({
     setLearnAheadIds((ids) => (ids.includes(current.id) ? ids.filter((id) => id !== current.id) : ids));
     setSessionDone((done) => done + 1);
     setRevealed(false);
+    setHintsShown(0);
     setCurrentId("");
     setConfidence(3);
     startedAt.current = Date.now();
@@ -724,6 +722,7 @@ export default function ReviewCenter({
     onBury(current.id, timeZone);
     setSessionSeen((seen) => [...seen, current.id]);
     setSessionDone((done) => done + 1);
+    setHintsShown(0);
     setCurrentId("");
   }, [current, onBury, timeZone]);
 
@@ -744,6 +743,7 @@ export default function ReviewCenter({
     // The card brought back can be the one already on screen, which the per-card reset below
     // never sees: hide its answer again and start its confidence and timer over.
     setRevealed(false);
+    setHintsShown(0);
     setConfidence(3);
     startedAt.current = Date.now();
     // A step that was shown early comes back not yet due: admit it again so it
@@ -761,6 +761,7 @@ export default function ReviewCenter({
   // while an answer is revealed leaves that answer, its focus and its timer alone.
   useEffect(() => {
     setRevealed(false);
+    setHintsShown(0);
     setConfidence(3);
     startedAt.current = Date.now();
   }, [sessionCardId]);
@@ -805,6 +806,15 @@ export default function ReviewCenter({
     pendingOutcomeRef.current = "";
     setSession(true);
     setCurrentId("");
+  };
+
+  // One more hint per press (issue #153). The status line speaks the hint itself: focus stays on the
+  // button, so nothing else would read it. The last hint takes the button away and hands its focus on.
+  const showHint = () => {
+    const shown = hintsShown + 1;
+    setHintsShown(shown);
+    setAnnouncement(`Hint ${shown} of ${cardHints.length}: ${cardHints[shown - 1]}`);
+    if (shown === cardHints.length) showAnswerRef.current?.focus();
   };
 
   // Retry now shows the waiting steps before they are due, earliest first.
@@ -947,11 +957,13 @@ export default function ReviewCenter({
                   return label;
                 })()} · {REVIEW_CARD_TYPES.find((type) => type.id === current.type)?.label || "Basic Q&A"}</span>
                 <div ref={promptRef} className="review-markdown review-question" tabIndex={-1} role="region" aria-label="Prompt" dangerouslySetInnerHTML={cardHtml(current.type === "cloze" && hasClozeMarkup(current.front) ? renderClozePrompt(current.front, revealed) : current.front, isAiCard(current))} />
+                {/* The learner's own words, as text: never Markdown. */}
+                {cardHints.length > 0 && hintsShown > 0 && <ol className="review-hints" aria-label="Your hints">{cardHints.slice(0, hintsShown).map((hint, index) => <li key={index}>{hint}</li>)}</ol>}
                 {source && <button className="review-source-link" onClick={() => onOpenSource(source.id)} type="button"><BookOpen size={15} /> {source.title}</button>}
                 {revealed && <div ref={answerRef} className="review-answer" tabIndex={-1} role="region" aria-label="Answer"><span aria-hidden="true">Answer</span><div className="review-markdown" dangerouslySetInnerHTML={cardHtml(current.back, isAiCard(current))} /></div>}
               </article>
               {!revealed ? (
-                <div className="review-session-actions"><button className="button ghost" onClick={bury} type="button"><TimerReset size={17} /> Bury today</button><button className="button primary large review-reveal" onClick={() => setRevealed(true)} type="button"><Eye size={19} /> Show answer <kbd>Space</kbd></button></div>
+                <div className="review-session-actions"><button className="button ghost" onClick={bury} type="button"><TimerReset size={17} /> Bury today</button>{hintsShown < cardHints.length && <button className="button secondary large review-hint-button" onClick={showHint} type="button"><Lightbulb size={17} /> {`Show hint (${hintsShown + 1} of ${cardHints.length})`}</button>}<button ref={showAnswerRef} className="button primary large review-reveal" onClick={() => setRevealed(true)} type="button"><Eye size={19} /> Show answer <kbd>Space</kbd></button></div>
               ) : (
                 <div className="review-rating-panel">
                   <div className="review-confidence"><span aria-hidden="true">Confidence</span><div role="group" aria-label="Retrieval confidence">{[1, 2, 3, 4, 5].map((value) => <button className={confidence === value ? "active" : ""} onClick={() => setConfidence(value)} aria-label={`Confidence ${value} of 5`} aria-pressed={confidence === value} key={value} type="button">{value}</button>)}</div></div>
@@ -1055,6 +1067,7 @@ export default function ReviewCenter({
               return <article className={`mistake-card${mistake.correctedAt ? " is-corrected" : ""}`} data-mistake-id={mistake.id} key={mistake.id}>
                 <div className="mistake-meta"><span className="mistake-category">{categoryLabel}</span>{mistake.occurrences > 1 && <span className="mistake-count">×{mistake.occurrences}</span>}{mistake.correctedAt && <span className="mistake-corrected">Corrected</span>}<span className="mistake-when">{new Date(mistake.lastSeenAt).toLocaleDateString()}</span></div>
                 <p className="mistake-prompt">{mistake.prompt}</p>
+                {mistake.hints?.length > 0 && <div className="mistake-hints"><strong>Your hints</strong><ul>{mistake.hints.map((hint, index) => <li key={index}>{hint}</li>)}</ul></div>}
                 {mistake.expected && <p className="mistake-expected"><strong>Expected:</strong> {mistake.expected}</p>}
                 <MistakeCorrectionField mistake={mistake} onEditMistake={onEditMistake} />
                 <div className="mistake-actions">

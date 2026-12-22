@@ -512,6 +512,7 @@ try {
   await manualFields[0].type("Wrote the softmax gradient with the wrong sign");
   await manualFields[1].type("The Jacobian diagonal is p_i(1 - p_i); off-diagonals are -p_i p_j.");
   await page.select(".mistake-dialog select", "formula");
+  await page.type('.mistake-dialog input[placeholder^="chain rule first"]', "chain rule first, watch the indices");
   // A background app update must not reinitialize the learner's open draft.
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
   await page.waitForSelector(".offline-dot");
@@ -535,6 +536,14 @@ try {
   await page.waitForFunction(() => [...document.querySelectorAll(".mistake-card")].some((card) => card.textContent.includes("softmax gradient") && card.textContent.includes("×2")), { timeout: 5_000 })
     .catch(() => assert.fail("a repeated manual mistake did not merge"));
 
+  // Issue #153: the hints typed in the dialog show on the notebook card, under the prompt and before
+  // Expected. Main stored them and never showed them again.
+  assert.deepEqual(await page.$$eval(".mistake-card", (cards) => {
+    const card = cards.find((node) => node.textContent.includes("softmax gradient"));
+    const list = card.querySelector(".mistake-hints");
+    return list && [list.previousElementSibling.className, [...list.querySelectorAll("li")].map((item) => item.textContent), list.nextElementSibling.className];
+  }), ["mistake-prompt", ["chain rule first", "watch the indices"], "mistake-expected"], "the notebook card must list the learner's hints between the prompt and Expected (#153)");
+
   // LEARN-005: the notebook exports to Markdown with category and occurrences.
   await clickByText(page, ".mistake-controls button", "Export");
   {
@@ -550,6 +559,7 @@ try {
     const exported = await readFile(exportPath, "utf8");
     assert.match(exported, /# Mistake notebook/);
     assert.ok(exported.includes("softmax gradient") && exported.includes("Category: Formula") && exported.includes("×2"), "the export is missing the merged mistake's details");
+    assert.ok(exported.includes("\n- Hints: chain rule first, watch the indices\n"), "the export is missing the hints the learner typed (#153)");
   }
   const deleteSoftmaxMistake = async () => {
     await page.evaluate(() => {
@@ -1757,8 +1767,166 @@ try {
   } finally {
     await recallContext.close();
   }
+
+  // Issue #153: a corrective review offers the learner's own hints one at a time before the answer,
+  // while the mistake is open. A fresh context, so the corrective card is the only card. The hints
+  // carry markup, which must show as typed.
+  const hintContext = await browser.createBrowserContext();
+  try {
+    const hintPage = await hintContext.newPage();
+    hintPage.on("pageerror", (error) => errors.push(error.message));
+    await hintPage.setViewport({ width: 393, height: 852, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await hintPage.goto(`${baseUrl}#/review`, { waitUntil: "networkidle2", timeout: 30_000 });
+    await hintPage.waitForSelector(".review-center-page", { timeout: 10_000 });
+    const hints = ["<b>chain rule</b> first", "watch the *indices*"];
+    await clickByText(hintPage, ".review-mistakes button", "Log mistake");
+    await hintPage.waitForSelector(".mistake-dialog");
+    const [promptField, expectedField] = await hintPage.$$(".mistake-dialog textarea");
+    await promptField.type("Differentiate the log softmax");
+    await expectedField.type("One minus the softmax on the diagonal.");
+    await hintPage.type('.mistake-dialog input[placeholder^="chain rule first"]', hints.join(", "));
+    await clickByText(hintPage, ".mistake-dialog button", "Log mistake");
+    await hintPage.waitForFunction(() => !document.querySelector(".mistake-dialog") && document.querySelector(".mistake-card"), { timeout: 5_000 });
+    await clickByText(hintPage, ".mistake-card button", "Schedule corrective review");
+    await hintPage.waitForFunction(() => document.querySelector(".review-hero strong")?.textContent === "1", { timeout: 5_000 });
+    // The hints on screen (in the card, after the prompt and before any answer), whether any became
+    // markup, and the buttons under the card before the answer is shown.
+    const hintView = () => hintPage.evaluate(() => {
+      const card = document.querySelector(".review-flashcard");
+      const list = card?.querySelector(".review-hints");
+      return {
+        shown: [...(list?.querySelectorAll("li") || [])].map((item) => item.textContent),
+        plain: !list?.querySelector("li *"),
+        order: [...(card?.children || [])].flatMap((node) => ["review-question", "review-hints", "review-answer"].filter((name) => node.classList.contains(name))),
+        buttons: [...document.querySelectorAll(".review-session-actions button")].map((button) => button.textContent.trim()),
+      };
+    });
+    const startCard = async (selector, label) => {
+      await clickByText(hintPage, selector, label);
+      await hintPage.waitForFunction(() => document.activeElement?.classList.contains("review-question"), { timeout: 5_000 })
+        .catch(() => assert.fail(`${label} did not open a session on the card's prompt`));
+    };
+    const endSession = async () => {
+      await clickByText(hintPage, ".review-session-header button", "End session");
+      await hintPage.waitForSelector(".review-center-page", { timeout: 5_000 });
+    };
+    const unaided = { shown: [], plain: true, order: ["review-question"], buttons: ["Bury today", "Show answer Space"] };
+    const offered = { ...unaided, buttons: ["Bury today", "Show hint (1 of 2)", "Show answer Space"] };
+    const firstShown = { shown: [hints[0]], plain: true, order: ["review-question", "review-hints"], buttons: ["Bury today", "Show hint (2 of 2)", "Show answer Space"] };
+    const focused = () => hintPage.evaluate(() => document.activeElement?.textContent.trim());
+
+    // 1. By keyboard: Tab reaches Show hint before Show answer, Enter shows one hint and keeps focus on
+    // the button, each hint is announced once, and Space still shows the answer, after one hint of two,
+    // with the hint left above it.
+    await startCard(".review-hero button", "Start review");
+    assert.deepEqual(await hintView(), offered, "a card linked to an open mistake must offer its first hint and show none (#153)");
+    await watchStatus(hintPage);
+    const stops = [];
+    for (let press = 0; press < 3; press += 1) {
+      await hintPage.keyboard.press("Tab");
+      stops.push(await focused());
+    }
+    assert.deepEqual(stops, offered.buttons, "Tab from the prompt must reach Show hint before Show answer");
+    await hintPage.keyboard.down("Shift");
+    await hintPage.keyboard.press("Tab");
+    await hintPage.keyboard.up("Shift");
+    await hintPage.keyboard.press("Enter");
+    await hintPage.waitForSelector(".review-hints", { timeout: 5_000 });
+    assert.deepEqual(await hintView(), firstShown, "the first press must show the first hint as typed, and only that one");
+    assert.equal(await focused(), "Show hint (2 of 2)", "Show hint must keep focus while a hint is left");
+    // Text the card shows must not be read a second time by a live region of its own.
+    assert.equal(await hintPage.$(".review-flashcard [aria-live], .review-flashcard [role='status']"), null, "the hints on the card must not be a second live region");
+    await hintPage.keyboard.press("Space");
+    await hintPage.waitForSelector(".review-answer", { timeout: 5_000 })
+      .catch(() => assert.fail("Space must still show the answer with a hint left"));
+    assert.deepEqual(await hintView(), { shown: [hints[0]], plain: true, order: ["review-question", "review-hints", "review-answer"], buttons: [] }, "a shown hint must stay above the answer, and no more hints be offered after it");
+    assert.deepEqual(await statusLog(hintPage), [`Hint 1 of 2: ${hints[0]}`], "the polite status line must announce the hint once");
+    await endSession();
+
+    // 2. A new session starts with no hint shown. Pressing twice shows both, takes the button away and
+    // hands focus to Show answer.
+    await startCard(".review-hero button", "Start review");
+    assert.deepEqual(await hintView(), offered, "a new session must start with no hint shown");
+    await watchStatus(hintPage);
+    await hintPage.keyboard.press("Tab");
+    await hintPage.keyboard.press("Tab");
+    await hintPage.keyboard.press("Enter");
+    await hintPage.waitForFunction(() => document.querySelectorAll(".review-hints li").length === 1, { timeout: 5_000 });
+    await hintPage.keyboard.press("Enter");
+    await hintPage.waitForFunction(() => document.querySelectorAll(".review-hints li").length === 2, { timeout: 5_000 });
+    assert.deepEqual(await hintView(), { ...firstShown, shown: hints, buttons: unaided.buttons }, "the second press must show the second hint and take the button away");
+    assert.equal(await focused(), "Show answer Space", "focus must move to Show answer when the hint button goes, not to the page");
+    assert.deepEqual(await statusLog(hintPage), hints.map((hint, index) => `Hint ${index + 1} of 2: ${hint}`), "each hint must be announced once");
+    await hintPage.keyboard.press("Enter");
+    await hintPage.waitForSelector(".review-answer", { timeout: 5_000 });
+    assert.deepEqual((await hintView()).shown, hints, "both hints must stay after the answer");
+    await endSession();
+
+    // 3. Fit and touch size with a hint shown and one left, in every theme, at 393x852, 320x568 and
+    // 360x800 with 200% text and 320x568 with 200% text.
+    await startCard(".review-hero button", "Start review");
+    await clickByText(hintPage, ".review-session-actions button", "Show hint");
+    await hintPage.waitForSelector(".review-hints", { timeout: 5_000 });
+    for (const theme of ["paper", "dark", "contrast"]) {
+      await hintPage.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+      for (const [width, height, scale] of [[393, 852, 1], [320, 568, 1], [360, 800, 2], [320, 568, 2]]) {
+        const label = `${theme} at ${width}x${height}${scale > 1 ? ` with ${scale * 100}% text` : ""}`;
+        await hintPage.setViewport({ width, height, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+        await hintPage.evaluate((size) => { document.documentElement.style.fontSize = `${size}px`; }, 16 * scale);
+        await settled(hintPage, label);
+        assert.deepEqual(await hintPage.evaluate(() => {
+          const root = document.documentElement;
+          const problems = root.scrollWidth > root.clientWidth ? [`the page is ${root.scrollWidth} px wide in ${root.clientWidth} px`] : [];
+          for (const node of document.querySelectorAll(".review-hints, .review-hints li, .review-session-actions button")) {
+            const box = node.getBoundingClientRect();
+            const name = node.textContent.trim().slice(0, 30);
+            if (box.left < 0 || box.right > root.clientWidth || node.scrollWidth > node.clientWidth + 1) problems.push(`“${name}” does not fit (${Math.round(box.left)} to ${Math.round(box.right)} px)`);
+            if (/^Show/.test(name) && node.matches("button") && (box.width < 44 || box.height < 44)) problems.push(`“${name}” is ${Math.round(box.width)}×${Math.round(box.height)} px`);
+          }
+          return problems;
+        }), [], `the hint and the buttons must fit, at 44 px or more, in ${label}`);
+      }
+    }
+    await hintPage.setViewport({ width: 393, height: 852, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await hintPage.evaluate(() => { document.documentElement.style.fontSize = ""; document.documentElement.dataset.theme = "paper"; });
+    await endSession();
+
+    // 4. Once the mistake is marked corrected its card is reviewed unaided.
+    await clickByText(hintPage, ".mistake-card button", "Mark corrected");
+    await hintPage.waitForFunction(() => !document.querySelector(".mistake-card"), { timeout: 5_000 });
+    await startCard(".review-hero button", "Start review");
+    assert.deepEqual(await hintView(), unaided, "a card whose mistake is corrected must offer no hint");
+    await endSession();
+
+    // 5. Failing the card reopens the mistake, so its hints are offered again. In Extra practice the lone
+    // failed card is asked again at once: a grade and an undo must each hide the hints already shown.
+    await startCard(".review-hero-actions button", "Crunch weak cards");
+    assert.deepEqual(await hintView(), unaided, "Extra practice must offer no hint while the mistake is corrected");
+    const waitForHidden = (why) => hintPage.waitForFunction((expected) => !document.querySelector(".review-hints") && !document.querySelector(".review-answer")
+      && [...document.querySelectorAll(".review-session-actions button")].map((button) => button.textContent.trim()).join("|") === expected, { timeout: 5_000 }, offered.buttons.join("|"))
+      .catch(async () => assert.fail(`${why}: ${JSON.stringify(await hintView())}`));
+    const fail = async () => {
+      await clickByText(hintPage, ".review-session-actions button", "Show answer");
+      await hintPage.waitForSelector(".review-answer", { timeout: 5_000 });
+      await clickByText(hintPage, ".review-rating", "Again");
+    };
+    const showFirst = async () => {
+      await clickByText(hintPage, ".review-session-actions button", "Show hint (1 of 2)");
+      await hintPage.waitForSelector(".review-hints", { timeout: 5_000 });
+    };
+    await fail();
+    await waitForHidden("failing the card must reopen its mistake and offer the first hint");
+    await showFirst();
+    await clickByText(hintPage, ".review-session-header button", "Undo");
+    await waitForHidden("undoing a grade must hide the hint shown since");
+    await showFirst();
+    await fail();
+    await waitForHidden("a card asked again must start with its hints hidden");
+  } finally {
+    await hintContext.close();
+  }
   assert.deepEqual(errors, [], `runtime errors: ${errors.join(" | ")}`);
-  console.log("Review audit passed: creation, grading, confidence, ledger limits, undo, edit, archive/restore, mistake notebook (auto-log on Again, merge on repeat, manual capture, persisted corrections, linked and unlinked corrective scheduling, corrected/category filters), duplicate-card rejection, Home due-count agreement, crunch practice leaving today's queue count intact, session progress/focus/announcement and short-phone grade reach, archive focus handoff, keyboard deck import with duplicate and malformed-file feedback, phone Daily limits strip, inert mistake dialog, in-place on-screen mistake and clipping undo (focused strips never expire), burst-typed clipping notes, corrections saved on page hide, cloze Enter-to-submit and the leave guard in a readiness check, timed interview round with miss capture, FSRS opt-in with one-time migration, honest thin-history calibration refusal, the retention-vs-workload planner, authored track rounds with rubric reveal, worksheet-lab miss capture, analytics, reload persistence, 10,000-card mobile pagination, saved AI cards rendered as untrusted text (no forged control, image fetch or app link in the deck, session, interview round or edit preview; ai-draft kept through edits), the Extra practice notice under Classic and FSRS, early Crunch grades that keep their interval and Mastered count, and a retry offered for a failed last card (a 10-minute step due to the minute, undo, Retry now showing steps early by keyboard, a step rejoining mid-session without hiding a revealed answer or restarting its timer, a step that comes due behind the retry panel presented on the clock tick without a status line, each outcome announced once, 44px session targets, and a step back past a spent daily limit that Home counts only once due), and Extra practice asking a failed card once more after the rest of the session (undo taking that back, a lone card announced and buried on its second ask, an undone second grade queueing the card once and leaving its second ask last, an undone grade hiding the answer of the card still on screen), and recall that counts scheduled reviews only (80% of 10 on the issue's fixture where all 35 attempts read 66%, a real grade counted and Extra practice not, the Adaptive target after the 30-day value following the Retention picker and the workload planner and leaving with Classic, and both tiles and the 12-week trend fitting at 393 px and 320 px, and at 200% text at 360 px, 320 px and 1024 px, in Paper, Night and Contrast) verified.");
+  console.log("Review audit passed: creation, grading, confidence, ledger limits, undo, edit, archive/restore, mistake notebook (auto-log on Again, merge on repeat, manual capture, persisted corrections, linked and unlinked corrective scheduling, corrected/category filters), duplicate-card rejection, Home due-count agreement, crunch practice leaving today's queue count intact, session progress/focus/announcement and short-phone grade reach, archive focus handoff, keyboard deck import with duplicate and malformed-file feedback, phone Daily limits strip, inert mistake dialog, in-place on-screen mistake and clipping undo (focused strips never expire), burst-typed clipping notes, corrections saved on page hide, cloze Enter-to-submit and the leave guard in a readiness check, timed interview round with miss capture, FSRS opt-in with one-time migration, honest thin-history calibration refusal, the retention-vs-workload planner, authored track rounds with rubric reveal, worksheet-lab miss capture, analytics, reload persistence, 10,000-card mobile pagination, saved AI cards rendered as untrusted text (no forged control, image fetch or app link in the deck, session, interview round or edit preview; ai-draft kept through edits), the Extra practice notice under Classic and FSRS, early Crunch grades that keep their interval and Mastered count, and a retry offered for a failed last card (a 10-minute step due to the minute, undo, Retry now showing steps early by keyboard, a step rejoining mid-session without hiding a revealed answer or restarting its timer, a step that comes due behind the retry panel presented on the clock tick without a status line, each outcome announced once, 44px session targets, and a step back past a spent daily limit that Home counts only once due), and Extra practice asking a failed card once more after the rest of the session (undo taking that back, a lone card announced and buried on its second ask, an undone second grade queueing the card once and leaving its second ask last, an undone grade hiding the answer of the card still on screen), and recall that counts scheduled reviews only (80% of 10 on the issue's fixture where all 35 attempts read 66%, a real grade counted and Extra practice not, the Adaptive target after the 30-day value following the Retention picker and the workload planner and leaving with Classic, and both tiles and the 12-week trend fitting at 393 px and 320 px, and at 200% text at 360 px, 320 px and 1024 px, in Paper, Night and Contrast), and the hints typed for a mistake (on its notebook card and in the export, and in its corrective review one at a time, by keyboard, announced once each, kept above the answer, gone once the mistake is corrected and back when it reopens) verified.");
 } finally {
   if (browser) await browser.close();
   await rm(profileDirectory, { recursive: true, force: true });
