@@ -4861,3 +4861,40 @@ still scrolls for a tall diagram.
 Unit tests cover the sizing rule and the layout choice. `audit:mermaid` checks
 a narrow diagram, teaching mode's contrast and a wide flowchart across a
 resize; each check failed with its fix removed.
+
+## Bugs reproduced on 2026-12-22: mistake hints are never shown or exported (#153)
+
+On main (c43c9f5), logging a mistake with the hints "chain rule first, watch
+the indices" stored both. The notebook card, the Markdown export and the
+corrective review never showed them.
+
+- **Notebook.** The card lists "Your hints" between the prompt and Expected.
+- **Export.** Each entry with hints has a "- Hints: …" line. The other lines
+  are the same as before.
+- **Review session.** A card linked to an open mistake with hints has a "Show
+  hint (1 of 2)" button between Bury today and Show answer. Each press shows
+  one more hint below the prompt, as plain text, and the status line speaks it
+  ("Hint 1 of 2: chain rule first"). Shown hints stay above the answer. After
+  the last hint the button goes and focus moves to Show answer. Once the
+  mistake is corrected the card offers no hint, until failing it reopens the
+  mistake.
+- **Space** shows the answer from anywhere on the card, the hint button
+  included, as it already did on Bury today. Enter presses the hint button.
+
+How it is checked, each failing on main first:
+
+- `src/lib/mistakes.test.mjs`: the whole exported document, and which mistake
+  offers a card its hints. On main the file does not load: neither export
+  exists.
+- `scripts/review_audit.mjs`: the hints of the logged mistake on its card and
+  in the downloaded export; then, in a fresh profile, a corrective review by
+  keyboard, what the status line says, 44 px buttons and the fit in every
+  theme at 393×852 and 320×568, and at 200% text at 360×800 and 320×568. A
+  corrected mistake's card has no button, and a grade and an undo each hide
+  the hints shown.
+- `scripts/a11y_audit.mjs`: the `review-hint` state, one hint shown and one
+  left, runs axe in every theme at 393×852 and 1280×800.
+- `scripts/responsive_audit.mjs`: the due card has an open mistake whose first
+  hint is one 155-letter word; the `review-hint` surface runs at all 11 sizes.
+
+`npm run check` and the `review`, `a11y` and `responsive` suites pass.
