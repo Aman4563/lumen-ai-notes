@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { masteryByPart } from "./mastery.js";
-import { actionableReviewCount, buildReviewQueue, createReviewItem, emptyReviewSession, formatInterval, gradeReviewItem, isLearningStep, LEARN_AHEAD_MINUTES, learnAheadCards, localDayKey, previewReviewIntervals, recordReviewUsage, REVIEW_SCHEDULE_RULE, restoreReviewItemFromAttempt, reviewAnalytics, reviewStats, reviewLimitUse } from "./review.js";
+import { actionableReviewCount, buildReviewQueue, createReviewItem, emptyReviewSession, formatInterval, gradeReviewItem, isLearningStep, LEARN_AHEAD_MINUTES, learnAheadCards, localDayKey, previewReviewIntervals, recordReviewUsage, REVIEW_SCHEDULE_RULE, restoreReviewItemFromAttempt, reviewAnalytics, reviewStats, reviewLimitUse, waitingStepsCopy } from "./review.js";
 
 const DAY_MS = 86_400_000;
 const NOW = new Date("2026-01-15T12:00:00.000Z");
@@ -230,6 +230,21 @@ test("grades past the daily review limit are counted apart from it (#206)", () =
   assert.deepEqual(reviewLimitUse(20, 20), { completed: 20, pastLimit: 0 });
   assert.deepEqual(reviewLimitUse(21, 20), { completed: 20, pastLimit: 1 });
   assert.deepEqual(reviewLimitUse(3, 0), { completed: 0, pastLimit: 3 }, "a limit lowered during the day never reads more than itself");
+});
+
+test("only a card whose latest grade was Again is called a card to retry (#207)", () => {
+  const cards = [stepCard("failed", MINUTE_MS), stepCard("recalled", 2 * MINUTE_MS), stepCard("hard", 3 * MINUTE_MS)];
+  const rated = (reviewItemId, rating) => ({ id: `${reviewItemId}-${rating}`, reviewItemId, rating, reviewedAt: iso(0) });
+  const attempts = [rated("failed", "good"), rated("recalled", "again"), rated("failed", "again"), rated("recalled", "good"), rated("hard", "hard")];
+  const copy = (...ids) => waitingStepsCopy(cards.filter((card) => ids.includes(card.id)), attempts);
+  assert.deepEqual(copy("failed"), { count: "1 card to retry", label: "to retry" });
+  assert.deepEqual(copy("recalled"), { count: "1 card coming back", label: "coming back" }); // main: "1 card to retry"
+  assert.deepEqual(copy("recalled", "hard"), { count: "2 cards coming back", label: "coming back" });
+  assert.deepEqual(copy("failed", "recalled"), { count: "1 card to retry, 1 coming back", label: "coming back" });
+  assert.deepEqual(copy("failed", "recalled", "hard"), { count: "1 card to retry, 2 coming back", label: "coming back" });
+  assert.deepEqual(waitingStepsCopy([cards[0], stepCard("failed-too", 0)], [...attempts, rated("failed-too", "again")]), { count: "2 cards to retry", label: "to retry" });
+  // Its attempts were trimmed or never stored: nothing says the learner failed it.
+  assert.deepEqual(waitingStepsCopy([stepCard("unknown", MINUTE_MS)], []), { count: "1 card coming back", label: "coming back" });
 });
 
 test("every card the daily queue shows can be graded today: a due step takes a review slot while one remains (#149)", () => {

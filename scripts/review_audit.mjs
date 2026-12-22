@@ -133,7 +133,7 @@ const seedRelearn = async (page, { cards, reviewSettings = {}, reviewCompletedTo
           id, type: "basic", front, back: `The answer to ${id}.`, tags: [],
           documentId: "notes/part-05-supervised-learning/01-linear-regression.md",
           suspended: false, archived: false, buriedOnDay: "", intervalDays, ease, repetitions, reviewCount, lapses,
-          lastReviewedAt: stamp(-reviewedAgoMs), dueAt: stamp(dueInMs), createdAt: stamp(-60 * 86_400_000), updatedAt: stamp(-reviewedAgoMs),
+          lastReviewedAt: reviewCount ? stamp(-reviewedAgoMs) : "", dueAt: stamp(dueInMs), createdAt: stamp(-60 * 86_400_000), updatedAt: stamp(-reviewedAgoMs),
         }));
         profile.reviewAttempts = [];
         profile.mistakes = [];
@@ -1452,6 +1452,33 @@ try {
       assert.ok(heroCounts.includes("20/20 reviews · 1 past the limit ·"), `the hero must read 20/20 reviews and 1 past the limit, not 21/20: ${heroCounts}`);
     } finally {
       await limitPage.close();
+    }
+
+    // Scenario C2 (#207): under Adaptive a new card rated Good waits out a learning step too. The
+    // learner recalled it, so it is coming back; only a card rated Again is one to retry.
+    const newCard = (id, front) => ({ id, front, intervalDays: 0, repetitions: 0, reviewCount: 0, reviewedAgoMs: 0, dueInMs: -HOUR });
+    const recalled = newCard("step-recalled", "Step recalled: what does a kernel measure?");
+    const failed = newCard("step-failed", "Step failed: what does pooling throw away?");
+    for (const [seeded, grades, title, label] of [
+      [[recalled], ["3"], "1 card coming back · due in 10 min", "coming back"],
+      [[failed], ["1"], "1 card to retry · due in 10 min", "to retry"],
+      // New cards made at the same moment come in ID order: "step-failed" first.
+      [[failed, recalled], ["1", "3"], "1 card to retry, 1 coming back · next due in 10 min", "coming back"],
+    ]) {
+      const adaptivePage = await relearnPage();
+      try {
+        await seedRelearn(adaptivePage, { cards: seeded, reviewSettings: { scheduler: "fsrs" } });
+        await watchStatus(adaptivePage);
+        await clickByText(adaptivePage, ".review-hero button", "Start review");
+        for (const [index, card] of seeded.entries()) await revealAndRate(adaptivePage, card, grades[index]);
+        await retryShown(adaptivePage, `Adaptive, grading ${seeded.map((card) => card.id).join(" and ")}`);
+        assert.equal(await adaptivePage.$eval("#review-retry-title", (node) => node.textContent), title);
+        assert.deepEqual(await sessionHeader(adaptivePage), [String(seeded.length), label]);
+        const announced = (await statusLog(adaptivePage)).at(-1);
+        assert.ok(announced.endsWith(` ${title.split(" · ")[0]}.`), `the outcome must be announced with the same words: ${announced}`);
+      } finally {
+        await adaptivePage.close();
+      }
     }
 
     // Scenario D: in Extra practice a card's first Again asks it once more, after the rest of
