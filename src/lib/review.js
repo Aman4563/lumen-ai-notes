@@ -599,6 +599,16 @@ export const formatInterval = (days) => {
   return `${Math.round(days / 365)} yr`;
 };
 
+// formatInterval's short units, written out for a screen reader.
+const SPOKEN_UNITS = { min: "minute", hr: "hour", mo: "month", yr: "year" };
+
+/** A rating button's accessible name: the grade and the interval the button shows (#198). */
+export const ratingButtonName = (label, days) => {
+  const [count, unit] = formatInterval(days).split(" ");
+  const spoken = SPOKEN_UNITS[unit] ? `${SPOKEN_UNITS[unit]}${count === "1" ? "" : "s"}` : unit;
+  return `${label}, next review in ${count} ${spoken}`;
+};
+
 export const formatLatency = (milliseconds) => {
   if (milliseconds === null || milliseconds === undefined) return "—";
   const seconds = Math.max(0, milliseconds) / 1_000;

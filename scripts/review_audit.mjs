@@ -1481,6 +1481,34 @@ try {
       }
     }
 
+    // Scenario C3 (#198): each rating button's computed name says the interval it shows, in Classic
+    // and Adaptive, in a normal review and in Extra practice. What it shows stays as it was.
+    const units = { min: "minutes", hr: "hours", day: "day", days: "days", mo: "months", yr: "years" };
+    for (const scheduler of ["sm2", "fsrs"]) {
+      for (const [mode, selector, label] of [["a normal review", ".review-hero button", "Start review"], ["Extra practice", ".review-hero-actions button", "Crunch weak cards"]]) {
+        const where = `${scheduler}, ${mode}`;
+        const namesPage = await relearnPage();
+        try {
+          await seedRelearn(namesPage, { cards: [dueCard("named", "Named: what does a rating schedule?", -HOUR)], reviewSettings: { scheduler } });
+          await clickByText(namesPage, selector, label);
+          await namesPage.waitForSelector(".review-reveal", { timeout: 5_000 });
+          await clickByText(namesPage, ".review-session-actions button", "Show answer");
+          await namesPage.waitForFunction(() => document.querySelectorAll(".review-rating").length === 4, { timeout: 5_000 });
+          const shown = await namesPage.$$eval(".review-rating", (buttons) => buttons.map((button) => [button.querySelector("strong").textContent, button.querySelector("span").textContent]));
+          assert.deepEqual(shown.map(([rating, interval]) => `${rating} ${interval.replace(/^\d+ \w+/, "…")}`), ["Again … · 1", "Hard … · 2", "Good … · 3", "Easy … · 4"], `${where}: the buttons must still show the grade, the interval and its key`);
+          const names = [];
+          const collectNames = (node) => { if (node?.role === "button") names.push(node.name); node?.children?.forEach(collectNames); };
+          collectNames(await namesPage.accessibility.snapshot({ root: await namesPage.$(".review-ratings"), interestingOnly: false }));
+          assert.deepEqual(names, shown.map(([rating, interval]) => {
+            const [count, unit] = interval.split(" ");
+            return `${rating}, next review in ${count} ${count === "1" ? units[unit].replace(/s$/, "") : units[unit]}`;
+          }), `${where}: each rating button's name must say the interval it shows`);
+        } finally {
+          await namesPage.close();
+        }
+      }
+    }
+
     // Scenario D: in Extra practice a card's first Again asks it once more, after the rest of
     // the session, and its second grade ends that. Undo takes the first Again back, so the
     // card is never queued twice and still returns once when it fails again. The cards are
