@@ -146,8 +146,20 @@ const ResourceFixture = () => (
   </main>
 );
 
+// Sizing. The margins are wide so that no font's metrics decide the outcome:
+// the short chain fits a desktop as written and never a phone, and the long
+// one fits 600 px only after it is laid out again.
+const chain = (length) => fence(`flowchart LR\n  ${Array.from({ length }, (_, index) => `N${index}[Pipeline stage ${index + 1}]`).join(" --> ")}`);
+const SizingFixture = () => (
+  <main>
+    <h1>Diagram sizing</h1>
+    <Surface label="Short chain" className="short-surface" markdown={chain(4)} />
+    <div style={{ maxWidth: 600 }}><Surface label="Long chain" className="long-surface" markdown={chain(12)} /></div>
+  </main>
+);
+
 window.__MERMAID_XSS__ = false;
 const mode = new URLSearchParams(window.location.search).get("mode");
-const fixtures = { deferred: DeferredFixture, links: LinkFixture, resources: ResourceFixture };
+const fixtures = { deferred: DeferredFixture, links: LinkFixture, resources: ResourceFixture, sizing: SizingFixture };
 const Fixture = fixtures[mode] || CompleteFixture;
 createRoot(document.getElementById("root")).render(<Fixture />);

@@ -88,6 +88,11 @@ const LOCKED_CONFIG_KEYS = Object.freeze([
   "architecture", "block", "packet", "pie", "quadrantChart", "xyChart", "sankey", "radar",
 ]);
 
+// Flowchart settings for a diagram too wide for its place. Shorter label lines
+// narrow it further, but can split a long word (see splitsWords).
+const TIGHT_SPACING = Object.freeze({ nodeSpacing: 12, rankSpacing: 30, padding: 8 });
+const SHORT_LINES = Object.freeze({ ...TIGHT_SPACING, wrappingWidth: 150 });
+
 /**
  * Site configuration for one render. A diagram can override site settings
  * with an `%%{init: …}%%` directive or a frontmatter `config:` block, and
@@ -97,7 +102,7 @@ const LOCKED_CONFIG_KEYS = Object.freeze([
  * htmlLabels back on (an HTML label's <img> loads while Mermaid measures it).
  * Learner diagrams keep Mermaid's defaults.
  */
-export const mermaidSiteConfig = ({ theme, modelAuthored = false, defaultConfig } = {}) => ({
+export const mermaidSiteConfig = ({ theme, modelAuthored = false, defaultConfig, spacing } = {}) => ({
   startOnLoad: false,
   securityLevel: "strict",
   suppressErrorRendering: true,
@@ -107,7 +112,7 @@ export const mermaidSiteConfig = ({ theme, modelAuthored = false, defaultConfig 
   maxTextSize: MAX_DEFINITION_CHARACTERS,
   maxEdges: 300,
   logLevel: "fatal",
-  flowchart: { htmlLabels: false, useMaxWidth: true },
+  flowchart: { htmlLabels: false, useMaxWidth: true, ...spacing },
   sequence: { useMaxWidth: true },
   ...(modelAuthored ? { secure: [...new Set([...LOCKED_CONFIG_KEYS, ...Object.keys(defaultConfig || {})])] } : {}),
 });
@@ -358,6 +363,15 @@ const safeSvgElement = (svgText) => {
       }
     });
   });
+  // Mermaid puts each line of a wrapped label in its own row, with no space
+  // between them, so the text would read "Developmentdecisions". The space is
+  // given no width to leave the drawing as it was laid out.
+  parsed.querySelectorAll("tspan.text-outer-tspan + tspan.text-outer-tspan").forEach((row) => {
+    const space = parsed.createElementNS(row.namespaceURI, "tspan");
+    space.setAttribute("style", "font-size:0");
+    space.textContent = " ";
+    row.before(space);
+  });
   return document.importNode(parsed.documentElement, true);
 };
 
@@ -467,16 +481,119 @@ const showDiagramFailure = (node, definition, error, kind = "syntax") => {
 };
 
 // Mermaid draws 16px labels. Below this fit scale (about 11.5px on screen)
-// a phone-width diagram stops being legible, so it keeps this share of its
-// natural width and the shell scrolls horizontally instead.
+// they stop being legible, so a diagram never shrinks past this share of its
+// natural width. It is never drawn larger than its natural width either.
 const READABLE_DIAGRAM_SCALE = 0.72;
+
+export const readableDiagramWidth = (naturalWidth) => Math.round((Number(naturalWidth) || 0) * READABLE_DIAGRAM_SCALE);
+
+const TURNED_DIRECTIONS = { LR: "TB", RL: "BT", TB: "LR", TD: "LR", BT: "RL" };
+const FLOWCHART_HEADER = /^([ \t]*(?:flowchart|graph)[ \t]+)(TB|TD|BT|RL|LR)\b/mu;
+
+/** The same flowchart drawn along the other axis, or "" for other diagrams. */
+export const turnedFlowchart = (definition) => {
+  const source = String(definition ?? "");
+  if (!FLOWCHART_HEADER.test(source)) return "";
+  return source.replace(FLOWCHART_HEADER, (_match, header, direction) => `${header}${TURNED_DIRECTIONS[direction]}`);
+};
+
+// A flowchart too wide for its place is drawn again, in this order: compact,
+// then compact along the other axis. Each extra drawing costs as much as the
+// first, so the list is short.
+const DIAGRAM_LAYOUTS = Object.freeze([
+  Object.freeze({ turned: false, compact: false }),
+  Object.freeze({ turned: false, compact: true }),
+  Object.freeze({ turned: true, compact: true }),
+]);
+// Compact spacing rarely saves more than this share of a drawing's width.
+const MOST_COMPACTION = 0.6;
+
+/**
+ * Which layout to show, given the natural widths measured so far in
+ * DIAGRAM_LAYOUTS order: the first that fits at a readable size, or once all
+ * are measured the narrowest, which scrolls the least. -1 asks for the next
+ * measurement. A width of 0 marks a layout that could not be drawn.
+ */
+export const pickDiagramLayout = (widths, availableWidth) => {
+  const fits = widths.findIndex((width) => width > 0 && readableDiagramWidth(width) <= availableWidth);
+  if (fits >= 0) return fits;
+  if (widths.length < DIAGRAM_LAYOUTS.length) return -1;
+  return Math.max(0, widths.indexOf(Math.min(...widths.filter((width) => width > 0))));
+};
+
+const labelWords = (svgText) => Array.from(svgText.matchAll(/>([^<>]+)<\/tspan>/gu), (match) => match[1].trim().split(/\s+/u)).flat().filter(Boolean);
+
+/** True when a drawing breaks a label word that the authored one kept whole. */
+export const splitsWords = (authoredSvg, svg) => {
+  const words = new Set(labelWords(authoredSvg));
+  return labelWords(svg).some((word) => !words.has(word));
+};
+
+const naturalWidthOf = (svgText) => Number(/<svg\b[^>]*?\sviewBox="\s*\S+\s+\S+\s+([\d.]+)/u.exec(svgText)?.[1]) || 0;
+
+// The width a drawing can take inside its node: 0 while the node is hidden.
+const availableDiagramWidth = (node) => {
+  const style = globalThis.getComputedStyle?.(node);
+  return Math.max(0, (node.clientWidth || 0) - (Number.parseFloat(style?.paddingLeft) || 0) - (Number.parseFloat(style?.paddingRight) || 0));
+};
+
+/** True when a resize has changed which layout a drawn flowchart needs. */
+export const diagramNeedsRefit = (node) => {
+  const widths = node.dataset.diagramWidths?.split(",").map(Number);
+  const availableWidth = availableDiagramWidth(node);
+  if (!widths || !availableWidth || node.dataset.diagramStatus !== "rendered") return false;
+  return pickDiagramLayout(widths, availableWidth) !== Number(node.dataset.diagramLayout);
+};
+
+// Short label lines save the most width. Where they would split a word, only
+// the spacing is tightened. "" when the drawing fails: the authored one scrolls.
+const drawCompact = async (mermaid, definition, config, authoredSvg) => {
+  for (const spacing of [SHORT_LINES, TIGHT_SPACING]) {
+    try {
+      mermaid.initialize(mermaidSiteConfig({ ...config, spacing }));
+      const { svg } = await mermaid.render(makeRenderId(), definition);
+      if (!splitsWords(authoredSvg, svg)) return svg;
+    } catch {
+      return "";
+    }
+  }
+  return "";
+};
+
+// Draws a diagram, trying other flowchart layouts only when it does not fit.
+const drawDiagram = async (mermaid, node, definition, config) => {
+  delete node.dataset.diagramWidths;
+  delete node.dataset.diagramLayout;
+  const availableWidth = availableDiagramWidth(node);
+  const turned = turnedFlowchart(definition);
+  mermaid.initialize(mermaidSiteConfig(config));
+  const { svg } = await mermaid.render(makeRenderId(), definition);
+  if (!turned || !availableWidth) {
+    // A hidden flowchart is measured when a resize gives it a width.
+    if (turned) Object.assign(node.dataset, { diagramWidths: String(naturalWidthOf(svg)), diagramLayout: "0" });
+    return svg;
+  }
+  const drawings = [svg];
+  const widths = [naturalWidthOf(svg)];
+  let choice = pickDiagramLayout(widths, availableWidth);
+  while (choice < 0) {
+    const layout = DIAGRAM_LAYOUTS[widths.length];
+    const hopeless = !layout.turned && readableDiagramWidth(widths[0] * MOST_COMPACTION) > availableWidth;
+    const drawing = hopeless ? "" : await drawCompact(mermaid, layout.turned ? turned : definition, config, svg);
+    drawings.push(drawing);
+    widths.push(naturalWidthOf(drawing));
+    choice = pickDiagramLayout(widths, availableWidth);
+  }
+  Object.assign(node.dataset, { diagramWidths: widths.join(","), diagramLayout: String(choice) });
+  return drawings[choice];
+};
 
 const showRenderedDiagram = (node, svgText, definition = "") => {
   if (!node?.isConnected) return false;
   const svg = safeSvgElement(svgText);
   if (!svg) return false;
   const naturalWidth = Number(svg.viewBox?.baseVal?.width) || Number.parseFloat(svg.getAttribute("viewBox")?.split(/[\s,]+/u)[2]) || 0;
-  if (naturalWidth > 0) svg.style.setProperty("--diagram-readable-width", `${Math.round(naturalWidth * READABLE_DIAGRAM_SCALE)}px`);
+  if (naturalWidth > 0) svg.style.setProperty("--diagram-readable-width", `${readableDiagramWidth(naturalWidth)}px`);
   node.replaceChildren(svg);
   node.dataset.diagramRenderCount = String((Number(node.dataset.diagramRenderCount) || 0) + 1);
   node.dataset.diagramStatus = "rendered";
@@ -517,7 +634,6 @@ export const renderMermaidDiagrams = (root, {
     if (abortRequested(signal)) return { rendered: 0, failed: 0, skipped: nodes.length };
 
     const renderTheme = theme || currentMermaidTheme();
-    let configuredFor = null;
 
     let rendered = 0;
     let failed = 0;
@@ -541,15 +657,11 @@ export const renderMermaidDiagrams = (root, {
         failed += 1;
         continue;
       }
-      if (configuredFor !== modelAuthored) {
-        mermaid.initialize(mermaidSiteConfig({ theme: renderTheme, modelAuthored, defaultConfig: mermaid.mermaidAPI?.defaultConfig }));
-        configuredFor = modelAuthored;
-      }
       // Restore the original definition before each render. This is essential
       // after a theme change: textContent of the existing SVG is not Mermaid.
       node.textContent = definition;
       try {
-        const { svg } = await mermaid.render(makeRenderId(), definition);
+        const svg = await drawDiagram(mermaid, node, definition, { theme: renderTheme, modelAuthored, defaultConfig: mermaid.mermaidAPI?.defaultConfig });
         if (abortRequested(signal) || !root.isConnected || !node.isConnected) {
           skipped += 1;
           continue;

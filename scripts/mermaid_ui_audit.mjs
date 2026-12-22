@@ -208,6 +208,66 @@ try {
   assert.equal(themed.failures, 1, "theme rerender converted valid diagrams into failures");
   assert.equal(await page.evaluate(() => window.__MERMAID_XSS__), false, "theme rerender executed author input");
 
+  await page.close();
+
+  // Sizing, on the real reader and teaching mode: a narrow diagram is not
+  // enlarged, a wide flowchart is laid out to fit and laid out again when the
+  // window changes, and teaching mode's labels sit on its own dark surface.
+  const sizing = await browser.newPage();
+  attachDiagnostics(sizing, "sizing");
+  await sizing.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
+  await sizing.setViewport({ width: 1440, height: 900 });
+  const drawn = (scope) => sizing.evaluate((selector) => {
+    const shell = document.querySelector(`${selector} .diagram-shell`);
+    const svg = shell.querySelector("svg");
+    const node = shell.querySelector(".mermaid");
+    const label = svg.querySelector("text tspan") || svg.querySelector("text");
+    return {
+      scale: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
+      overflow: Math.max(node.scrollWidth - node.clientWidth, shell.scrollWidth - shell.clientWidth),
+      viewBox: svg.getAttribute("viewBox"),
+      ink: getComputedStyle(label).fill,
+      surface: getComputedStyle(shell).backgroundColor,
+    };
+  }, scope);
+  const open = async (documentId) => {
+    await sizing.goto(`${baseUrl}/#/read/${encodeURIComponent(documentId)}`, { waitUntil: "networkidle2", timeout: 30_000 });
+    await sizing.waitForSelector('.reader-layout .diagram-shell[data-diagram-status="rendered"] svg', { timeout: 30_000 });
+  };
+
+  await open("notes/part-08-nlp-transformers-llms/02-transformers.md");
+  const narrow = await drawn(".reader-layout");
+  assert.ok(narrow.scale <= 1.01, `a narrow diagram was enlarged ${narrow.scale.toFixed(2)} times`);
+  await sizing.evaluate(() => [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Teach").click());
+  await sizing.waitForSelector(".teach-mode");
+  await sizing.keyboard.press("ArrowRight");
+  await sizing.waitForSelector('.teach-mode .diagram-shell[data-diagram-status="rendered"] svg', { timeout: 30_000 });
+  const taught = await drawn(".teach-mode");
+  const luminance = (colour) => colour.match(/[\d.]+/gu).slice(0, 3).map((value) => value / 255)
+    .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const [light, dark] = [luminance(taught.ink), luminance(taught.surface)].sort((a, b) => b - a);
+  assert.ok((light + 0.05) / (dark + 0.05) >= 4.5, `teaching mode draws ${taught.ink} labels on ${taught.surface}`);
+
+  await sizing.goto(`${baseUrl}/__mermaid-audit?mode=sizing`, { waitUntil: "networkidle2", timeout: 30_000 });
+  await sizing.waitForFunction(() => document.querySelectorAll('.diagram-shell[data-diagram-status="rendered"] svg').length === 2, { timeout: 30_000 });
+  const long = await drawn(".long-surface");
+  assert.ok(long.overflow <= 1, `a long flowchart is cut off by ${long.overflow}px`);
+  assert.ok(long.scale >= 0.71, `a long flowchart shrank to ${long.scale.toFixed(2)} of its natural size`);
+  const shortAt = async (width, wide) => {
+    await sizing.setViewport({ width, height: 900 });
+    await sizing.waitForFunction((expected) => {
+      const box = document.querySelector('.short-surface .diagram-shell[data-diagram-status="rendered"] svg')?.viewBox.baseVal;
+      return box && (box.width > box.height) === expected;
+    }, { timeout: 30_000 }, wide);
+    return drawn(".short-surface");
+  };
+  const desktop = await shortAt(1440, true);
+  const phone = await shortAt(393, false);
+  assert.ok(phone.overflow <= 1 && phone.scale >= 0.71, "a flowchart was not laid out again for a phone");
+  const widened = await shortAt(1440, true);
+  assert.equal(widened.viewBox, desktop.viewBox, "widening the window did not restore the authored layout");
+
   assert.deepEqual(runtimeErrors, [], `Mermaid browser errors: ${runtimeErrors.join(" | ")}`);
   console.log(`Mermaid UI audit passed. Deferred load requests: ${mermaidRuntimeRequests(deferredRequests).length}; valid diagrams: ${initial.rendered}; safe diagnostics: ${initial.failures}; theme rerenders: ${initial.counts.length}; model diagrams naming an address shown as code: ${resourceReport.addressCode + resourceReport.savedCode}, remote requests: ${trackerRequests.length}.`);
 } finally {

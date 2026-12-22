@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { renderMermaidDiagrams, subscribeToMermaidTheme } from "./mermaidDiagrams.js";
+import { diagramNeedsRefit, renderMermaidDiagrams, subscribeToMermaidTheme } from "./mermaidDiagrams.js";
 
 /** React lifecycle adapter for reader and tutor Markdown surfaces. */
 export const useMermaidDiagrams = (rootRef, {
@@ -40,8 +40,22 @@ export const useMermaidDiagrams = (rootRef, {
       if (root?.isConnected && root.querySelector('.diagram-shell > .mermaid[data-diagram-status="pending"]')) render();
     });
     const unsubscribe = theme ? () => {} : subscribeToMermaidTheme(render);
+    // Rotating a phone or resizing the window can change which direction a
+    // flowchart fits in. Only the diagrams that need it are drawn again.
+    let width = root?.clientWidth;
+    const resizes = root && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => {
+        if (root.clientWidth === width) return;
+        width = root.clientWidth;
+        root.querySelectorAll(".diagram-shell > .mermaid").forEach((node) => {
+          if (diagramNeedsRefit(node)) void renderMermaidDiagrams(node.parentElement, { signal: controller.signal, theme });
+        });
+      })
+      : null;
+    resizes?.observe(root);
     return () => {
       unsubscribe();
+      resizes?.disconnect();
       observer?.disconnect();
       controller?.abort();
     };
