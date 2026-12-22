@@ -14,6 +14,7 @@ import {
   BookOpen,
   Brain,
   BrainCircuit,
+  CalendarCheck,
   CalendarClock,
   CheckCircle2,
   Clock3,
@@ -1012,7 +1013,8 @@ export default function ReviewCenter({
         <div className="review-stat-grid"><article><CalendarClock size={20} /><strong>{stats.due}</strong><span>Due now</span></article><article><RotateCcw size={20} /><strong>{stats.learning}</strong><span>Learning</span></article><article><CheckCircle2 size={20} /><strong>{stats.mastered}</strong><span>Mastered</span></article><article className="review-recall-tile"><Brain size={20} /><strong>{analytics.retention30 === null ? "—" : `${analytics.retention30}%`}</strong><span>30-day recall</span><span className="review-recall-count">{scheduledReviewsLabel(analytics.scheduledReviews30)}</span>{adaptive && <span className="review-recall-target">{`Target ${targetRetention}%`}</span>}</article></div>
       </section>
       <section className="review-analytics" aria-label="Review analytics">
-        <article><Flame size={18} /><div><strong>{analytics.streak} day{analytics.streak === 1 ? "" : "s"}</strong><span>Current streak</span></div></article>
+        {/* Rolling counts (#152): a rest day takes at most one off and nothing resets (PLAN-002). Screen readers get one sentence in place of the two short lines. */}
+        <article className="review-active-days"><CalendarCheck size={18} /><div><p className="visually-hidden">{`Active review days: ${analytics.activeDays7} of the last 7, ${analytics.activeDays30} of the last 30`}</p><div aria-hidden="true"><strong>{`${analytics.activeDays7} of the last 7 · ${analytics.activeDays30} of the last 30`}</strong><span>Active days</span></div></div></article>
         <article className="review-recall-week"><Gauge size={18} /><div><strong>{analytics.retention7 === null ? "—" : `${analytics.retention7}%`}</strong><span>7-day recall</span><span className="review-recall-count">{scheduledReviewsLabel(analytics.scheduledReviews7)}</span></div></article>
         <article><History size={18} /><div><strong>{formatLatency(analytics.medianLatencyMs)}</strong><span>Median answer time</span></div></article>
         <article className="review-forecast"><div><strong>Next 7 days</strong><span>{forecastTotal ? `${forecastTotal} review${forecastTotal === 1 ? "" : "s"} scheduled` : "Nothing scheduled yet"}</span></div>{forecastTotal ? <div className="forecast-chart" role="img" aria-label={`Seven-day review forecast: ${analytics.forecast.map((value, index) => `${forecastLabel(index)} ${value}`).join(", ")}`}><div className="forecast-bars">{analytics.forecast.map((value, index) => <span key={index} className={value ? "" : "is-empty"} style={{ height: `${value ? Math.max(10, (value / forecastMax) * 100) : 0}%` }} title={`${forecastLabel(index)}: ${value} review${value === 1 ? "" : "s"}`} />)}</div><div className="forecast-ticks" aria-hidden="true">{analytics.forecast.map((_, index) => <span className={index === 0 ? "is-today" : undefined} key={index}>{forecastTick(index)}</span>)}</div></div> : <p className="forecast-empty">Graded cards appear here once their next reviews are scheduled.</p>}</article>

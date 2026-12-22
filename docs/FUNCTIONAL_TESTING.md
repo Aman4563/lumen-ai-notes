@@ -4862,6 +4862,56 @@ Unit tests cover the sizing rule and the layout choice. `audit:mermaid` checks
 a narrow diagram, teaching mode's contrast and a wide flowchart across a
 resize; each check failed with its fix removed.
 
+## Bug reproduced on 2026-12-22: one review counted twice after a sync (#195)
+
+Two devices grade the same card between syncs, then each imports the other's
+file. The first import replays both grades in time order and rewrites the later
+attempt's intervals and undo snapshot. The second device still holds that
+attempt as it was first saved, and its baseline has neither, so the merge took
+the two copies for two attempts that share an ID. It kept both, the second as
+`sync-conflict-…`, and replayed the grade twice.
+
+Copies of an attempt with the same ID, card, time and grade are now one event.
+The merge keeps the copy that knows its schedule rule, and otherwise the one
+whose text sorts first, so every device picks the same one. Attempts that share
+an ID but differ in card, time or grade are still both kept.
+
+Unit tests in `profileSync.test.mjs` cover the file swap, a copy without its
+rule, copies that both changed since the baseline, and the collisions. A
+duplicate already saved by an earlier sync is not removed: it has its own ID.
+
+## Bugs reproduced on 2026-12-22: the streak tile resets after one rest day (#152)
+
+With reviews on 12 days in a row, a rest day yesterday and a review today, the
+Review center on main (c43c9f5) showed a flame, "1 day" and "Current streak".
+Before today's review it showed 0. PLAN-002 rules out punitive streak loss.
+
+- The tile now reads "6 of the last 7 · 13 of the last 30" and "Active days",
+  with a calendar icon. A screen reader gets "Active review days: 6 of the last
+  7, 13 of the last 30" in place of the two lines.
+- `reviewAnalytics` returns `activeDays7` and `activeDays30` in place of
+  `streak`. A day counts once when it has any graded attempt, Extra practice
+  included. The windows are today and the 6 or 29 local days before it.
+- Days are counted on the calendar. The old loop stepped back 24 hours at a
+  time, which skips the 23-hour day just after midnight and repeats the
+  25-hour day just before it.
+
+How it is checked, each failing on main first:
+
+- `src/lib/review.test.mjs`: the learner above, both window edges, one count
+  per day, New York against UTC, and both daylight-saving changes.
+- `src/lib/review.scale.test.mjs`: 40 days in a row read 7 and 30. This line
+  asserted `streak === 40` and changed on purpose.
+- `scripts/unit_audit.mjs`: the trend fixture's days read 3 and 5.
+- `scripts/review_audit.mjs`: the tile on the learner above, no flame or streak
+  in the section, the spoken sentence, a review today adding a day once, and
+  the fit with the #151 tiles at every size and theme.
+- `scripts/recall_fit.mjs` now measures this tile as well, so `audit:a11y`'s
+  `review-recall` state covers it. It skips `.visually-hidden` text, which is
+  clipped on purpose.
+
+`npm run check` and the `review`, `a11y` and `responsive` suites pass. Each window edge, the future-day guard and the local time zone were broken once in the code to see a unit test fail.
+
 ## Bugs reproduced on 2026-12-22: mistake hints are never shown or exported (#153)
 
 On main (c43c9f5), logging a mistake with the hints "chain rule first, watch

@@ -163,8 +163,10 @@ const seedRelearn = async (page, { cards, reviewSettings = {}, reviewCompletedTo
 // of three new cards (n01 to n03) and twenty Extra practice grades. Recall reads 80% of 10 where all
 // 35 attempts would read 66%. `extraCards` join the deck in seedRelearn's card shape. Under Adaptive
 // the fixture's cards carry FSRS state, as enabling it gives cards, so the workload planner has a
-// curve to show.
-const seedRecall = async (page, { theme = "paper", reviewSettings = {}, extraCards = [] } = {}) => {
+// curve to show. `practiceDaysAgo` (#152) adds an Extra practice grade of r01 on each of those UTC
+// days (0 is today), which makes the day active and which recall never counts; with `practiceOnly`
+// they are the only attempts.
+const seedRecall = async (page, { theme = "paper", reviewSettings = {}, extraCards = [], practiceDaysAgo = [], practiceOnly = false } = {}) => {
   await page.evaluate((seed) => new Promise((resolve, reject) => {
     const MINUTE = 60_000;
     const HOUR = 60 * MINUTE;
@@ -209,6 +211,11 @@ const seedRecall = async (page, { theme = "paper", reviewSettings = {}, extraCar
       // Twenty Extra practice grades from 12:40: r01 to r10 twice, Again and Good alternately.
       ...Array.from({ length: 20 }, (_, index) => attempt(`recall-extra-${index + 1}`, inReview[index % 10], index % 2 ? "good" : "again", 40 + index, { previousIntervalDays: 3, sessionKind: "crunch", crunch: true })),
     ];
+    // At 12:00 on its day; today's a minute ago, but never before today's midnight (12 h past `noon`).
+    const practice = seed.practiceDaysAgo.map((daysAgo) => attempt(`recall-practice-${daysAgo}`, inReview[0], "good",
+      daysAgo ? (1 - daysAgo) * 1_440 : Math.max(720, Math.min(1_440, (base - noon) / MINUTE - 1)), { previousIntervalDays: 3, sessionKind: "crunch", crunch: true }));
+    // Oldest first, as the app stores them.
+    const stored = [...(seed.practiceOnly ? [] : attempts), ...practice].sort((left, right) => Date.parse(left.reviewedAt) - Date.parse(right.reviewedAt));
     const request = indexedDB.open("lumen-ai-notes", 1);
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -220,7 +227,7 @@ const seedRecall = async (page, { theme = "paper", reviewSettings = {}, extraCar
       get.onsuccess = () => {
         const profile = get.result && typeof get.result === "object" ? get.result : {};
         profile.reviewItems = cards;
-        profile.reviewAttempts = attempts;
+        profile.reviewAttempts = stored;
         profile.mistakes = [];
         profile.reviewSessions = [];
         profile.settings = { ...profile.settings, theme: seed.theme };
@@ -230,7 +237,7 @@ const seedRecall = async (page, { theme = "paper", reviewSettings = {}, extraCar
       transaction.oncomplete = () => { db.close(); resolve(); };
       transaction.onerror = () => { db.close(); reject(transaction.error); };
     };
-  }), { theme, reviewSettings, extraCards });
+  }), { theme, reviewSettings, extraCards, practiceDaysAgo, practiceOnly });
   await page.reload({ waitUntil: "networkidle2", timeout: 30_000 });
   await page.waitForSelector(".review-center-page", { timeout: 10_000 });
   const themed = await waitForTheme(page, theme);
@@ -1677,6 +1684,8 @@ try {
     // A tile's value and count line, and the target line the 30-day tile adds under Adaptive (null when absent).
     const tileReading = (selector) => recallPage.$eval(selector, (tile) => [tile.querySelector("strong").textContent, tile.querySelector(".review-recall-count")?.textContent]);
     const targetReading = () => recallPage.$eval(".review-recall-tile", (tile) => tile.querySelector(".review-recall-target")?.textContent ?? null);
+    // The active-days tile (#152): its counts and its name, as a sighted learner reads them.
+    const activeDaysReading = () => recallPage.$$eval(".review-active-days strong, .review-active-days span", (nodes) => nodes.map((node) => node.textContent));
     const waitForTile = (selector, [value, count], why) => recallPage.waitForFunction((tileSelector, expected) => {
       const tile = document.querySelector(tileSelector);
       return tile?.querySelector("strong")?.textContent === expected[0] && tile.querySelector(".review-recall-count")?.textContent === expected[1];
@@ -1698,6 +1707,7 @@ try {
     }));
     assert.ok(trend.label.includes("scheduled reviews") && trend.label.endsWith("80% of 10 scheduled reviews"), `the trend's label must say what it counts and end with this week's 80% of 10: ${trend.label}`);
     assert.equal(trend.lastBar, "This week: 80% recalled over 10 scheduled reviews", "the trend's last bar must name this week's sample");
+    assert.deepEqual(await activeDaysReading(), ["1 of the last 7 · 1 of the last 30", "Active days"], "the fixture's 35 attempts are one active day (#152)");
 
     // 2. A real grade counts; Extra practice does not. Good on r11 is the 11th scheduled review (9 of 11
     // are not Again). Crunch weak cards then grades one more card, which changes nothing the tile reads.
@@ -1722,6 +1732,7 @@ try {
     assert.deepEqual(await tileReading(".review-recall-week"), ["82%", "11 scheduled reviews"], "an Extra practice grade must not change the 7-day tile");
     const graded = await savedProfile(recallPage, (profile) => profile.reviewAttempts?.length === 37);
     assert.equal(graded.reviewAttempts.length, 37, "the fixture's 35 attempts and the two new grades must be stored");
+    assert.deepEqual(await activeDaysReading(), ["2 of the last 7 · 2 of the last 30", "Active days"], "grading today must add today to the active days, once (#152)");
 
     // 3. Adaptive: the 30-day tile reads value, name, count and target in that order, top to bottom, none
     // of it hidden from a screen reader. The target follows the Retention picker and the workload
@@ -1745,21 +1756,37 @@ try {
     // The last change is saved before the next seed replaces the stored profile (a late save would merge into it).
     assert.equal((await savedProfile(recallPage, (profile) => profile.reviewSettings?.scheduler === "sm2")).reviewSettings?.scheduler, "sm2", "the switch back to Classic was never saved, so a late save could merge into the next seed");
 
-    // 4. Fit: both tiles and the trend stay inside their boxes, their icons keep their size, and the page
-    // stays inside its viewport, with the Adaptive target, in every theme, at 393x852, 320x568 and
-    // 360x800 (200% text on the last) and at 200% text on 320x568 and 1024x768. The page is measured at
-    // every size: on main it already fits at 1024x768 with 200% text (the hero's buttons are clipped by
-    // their own card, not by the document), and at 320x568 with 200% text it fits but for the trend's
-    // chart, which this change fixes.
+    // 4. Active days (#152), on the issue's profile: a review on each of 12 days in a row, a rest day
+    // yesterday and a review today. On main the tile was a flame reading "1 day" and "Current streak".
+    await seedRecall(recallPage, { practiceDaysAgo: [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 0], practiceOnly: true });
+    const analyticsMarkup = await recallPage.$eval(".review-analytics", (section) => ({ flames: section.querySelectorAll(".lucide-flame").length, icon: section.querySelector("article > svg").getAttribute("class"), text: section.querySelector("article").textContent }));
+    assert.deepEqual(await activeDaysReading(), ["6 of the last 7 · 13 of the last 30", "Active days"], `one rest day must take one off the 7-day count, not reset it (the first tile reads “${analyticsMarkup.text}”)`);
+    assert.ok(analyticsMarkup.flames === 0 && analyticsMarkup.icon.includes("lucide-calendar-check"), `the active-days tile must show a calendar, not a flame: ${JSON.stringify(analyticsMarkup)}`);
+    assert.ok(!/streak/i.test(await recallPage.$eval(".review-center-page", (node) => node.outerHTML)), "the Review center must not mention a streak");
+    // What a screen reader meets in this section, in order: one sentence for the tile, before the 7-day recall.
+    const analyticsSection = await recallPage.$(".review-analytics");
+    const spoken = [];
+    const collectText = (node) => { if (node.role === "StaticText") spoken.push(node.name); (node.children || []).forEach(collectText); };
+    collectText(await recallPage.accessibility.snapshot({ root: analyticsSection, interestingOnly: false }));
+    assert.deepEqual(spoken.slice(0, 3), ["Active review days: 6 of the last 7, 13 of the last 30", "—", "7-day recall"], "a screen reader must meet the active days as one full sentence, first in the section");
+    assert.ok(!spoken.includes("Active days"), "the tile's visible lines must not be read a second time");
+
+    // 5. Fit: both tiles, the trend and the active days at their widest (all 30 days active, #152) stay
+    // inside their boxes, their icons keep their size, and the page stays inside its viewport, with the
+    // Adaptive target, in every theme, at 393x852, 320x568 and 360x800 (200% text on the last) and at
+    // 200% text on 320x568 and 1024x768. The page is measured at every size: on main it already fits at
+    // 1024x768 with 200% text (the hero's buttons are clipped by their own card, not by the document),
+    // and at 320x568 with 200% text it fits but for the trend's chart, which this change fixes.
     for (const theme of ["paper", "dark", "contrast"]) {
-      await seedRecall(recallPage, { theme, reviewSettings: { scheduler: "fsrs" } });
+      await seedRecall(recallPage, { theme, reviewSettings: { scheduler: "fsrs" }, practiceDaysAgo: Array.from({ length: 30 }, (_, index) => 29 - index) });
+      assert.deepEqual(await activeDaysReading(), ["7 of the last 7 · 30 of the last 30", "Active days"], `${theme}: the active days must be at their widest before the tiles are measured`);
       assert.equal(await targetReading(), "Target 90%", `${theme}: the Adaptive target must be on screen before the tiles are measured`);
       for (const [width, height, scale] of [[393, 852, 1], [320, 568, 1], [360, 800, 2], [320, 568, 2], [1024, 768, 2]]) {
         const label = `${theme} at ${width}x${height}${scale > 1 ? ` with ${scale * 100}% text` : ""}`;
         await recallPage.setViewport({ width, height, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
         await recallPage.evaluate((size) => { document.documentElement.style.fontSize = `${size}px`; }, 16 * scale);
         await settled(recallPage, label);
-        assert.deepEqual(await recallFit(recallPage), [], `the recall tiles and the 12-week trend must fit in ${label}`);
+        assert.deepEqual(await recallFit(recallPage), [], `the recall tiles, the active days and the 12-week trend must fit in ${label}`);
       }
       await recallPage.setViewport({ width: 393, height: 852, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
       await recallPage.evaluate(() => { document.documentElement.style.fontSize = ""; });
@@ -1926,7 +1953,7 @@ try {
     await hintContext.close();
   }
   assert.deepEqual(errors, [], `runtime errors: ${errors.join(" | ")}`);
-  console.log("Review audit passed: creation, grading, confidence, ledger limits, undo, edit, archive/restore, mistake notebook (auto-log on Again, merge on repeat, manual capture, persisted corrections, linked and unlinked corrective scheduling, corrected/category filters), duplicate-card rejection, Home due-count agreement, crunch practice leaving today's queue count intact, session progress/focus/announcement and short-phone grade reach, archive focus handoff, keyboard deck import with duplicate and malformed-file feedback, phone Daily limits strip, inert mistake dialog, in-place on-screen mistake and clipping undo (focused strips never expire), burst-typed clipping notes, corrections saved on page hide, cloze Enter-to-submit and the leave guard in a readiness check, timed interview round with miss capture, FSRS opt-in with one-time migration, honest thin-history calibration refusal, the retention-vs-workload planner, authored track rounds with rubric reveal, worksheet-lab miss capture, analytics, reload persistence, 10,000-card mobile pagination, saved AI cards rendered as untrusted text (no forged control, image fetch or app link in the deck, session, interview round or edit preview; ai-draft kept through edits), the Extra practice notice under Classic and FSRS, early Crunch grades that keep their interval and Mastered count, and a retry offered for a failed last card (a 10-minute step due to the minute, undo, Retry now showing steps early by keyboard, a step rejoining mid-session without hiding a revealed answer or restarting its timer, a step that comes due behind the retry panel presented on the clock tick without a status line, each outcome announced once, 44px session targets, and a step back past a spent daily limit that Home counts only once due), and Extra practice asking a failed card once more after the rest of the session (undo taking that back, a lone card announced and buried on its second ask, an undone second grade queueing the card once and leaving its second ask last, an undone grade hiding the answer of the card still on screen), and recall that counts scheduled reviews only (80% of 10 on the issue's fixture where all 35 attempts read 66%, a real grade counted and Extra practice not, the Adaptive target after the 30-day value following the Retention picker and the workload planner and leaving with Classic, and both tiles and the 12-week trend fitting at 393 px and 320 px, and at 200% text at 360 px, 320 px and 1024 px, in Paper, Night and Contrast), and the hints typed for a mistake (on its notebook card and in the export, and in its corrective review one at a time, by keyboard, announced once each, kept above the answer, gone once the mistake is corrected and back when it reopens) verified.");
+  console.log("Review audit passed: creation, grading, confidence, ledger limits, undo, edit, archive/restore, mistake notebook (auto-log on Again, merge on repeat, manual capture, persisted corrections, linked and unlinked corrective scheduling, corrected/category filters), duplicate-card rejection, Home due-count agreement, crunch practice leaving today's queue count intact, session progress/focus/announcement and short-phone grade reach, archive focus handoff, keyboard deck import with duplicate and malformed-file feedback, phone Daily limits strip, inert mistake dialog, in-place on-screen mistake and clipping undo (focused strips never expire), burst-typed clipping notes, corrections saved on page hide, cloze Enter-to-submit and the leave guard in a readiness check, timed interview round with miss capture, FSRS opt-in with one-time migration, honest thin-history calibration refusal, the retention-vs-workload planner, authored track rounds with rubric reveal, worksheet-lab miss capture, analytics, reload persistence, 10,000-card mobile pagination, saved AI cards rendered as untrusted text (no forged control, image fetch or app link in the deck, session, interview round or edit preview; ai-draft kept through edits), the Extra practice notice under Classic and FSRS, early Crunch grades that keep their interval and Mastered count, and a retry offered for a failed last card (a 10-minute step due to the minute, undo, Retry now showing steps early by keyboard, a step rejoining mid-session without hiding a revealed answer or restarting its timer, a step that comes due behind the retry panel presented on the clock tick without a status line, each outcome announced once, 44px session targets, and a step back past a spent daily limit that Home counts only once due), and Extra practice asking a failed card once more after the rest of the session (undo taking that back, a lone card announced and buried on its second ask, an undone second grade queueing the card once and leaving its second ask last, an undone grade hiding the answer of the card still on screen), and recall that counts scheduled reviews only (80% of 10 on the issue's fixture where all 35 attempts read 66%, a real grade counted and Extra practice not, the Adaptive target after the 30-day value following the Retention picker and the workload planner and leaving with Classic, and both tiles and the 12-week trend fitting at 393 px and 320 px, and at 200% text at 360 px, 320 px and 1024 px, in Paper, Night and Contrast), active review days that roll (6 of the last 7 and 13 of the last 30 after one rest day, spoken as one sentence, no flame or streak) and fit the same sizes and themes verified, and the hints typed for a mistake (on its notebook card and in the export, and in its corrective review one at a time, by keyboard, announced once each, kept above the answer, gone once the mistake is corrected and back when it reopens) verified.");
 } finally {
   if (browser) await browser.close();
   await rm(profileDirectory, { recursive: true, force: true });
