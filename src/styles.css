@@ -2959,8 +2959,7 @@ input[type="range"] {
    those break points in the lines' minimum widths, so the tile's grid or flex layout may shrink
    them and the icon keeps its size. Where every word fits, nothing moves. */
 .review-recall-tile,
-.review-recall-week,
-.review-active-days { overflow-wrap: anywhere; }
+.review-recall-week { overflow-wrap: anywhere; }
 
 .review-analytics {
   display: grid;
