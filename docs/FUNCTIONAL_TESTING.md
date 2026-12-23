@@ -4861,3 +4861,21 @@ still scrolls for a tall diagram.
 Unit tests cover the sizing rule and the layout choice. `audit:mermaid` checks
 a narrow diagram, teaching mode's contrast and a wide flowchart across a
 resize; each check failed with its fix removed.
+
+## Bug reproduced on 2026-12-22: one review counted twice after a sync (#195)
+
+Two devices grade the same card between syncs, then each imports the other's
+file. The first import replays both grades in time order and rewrites the later
+attempt's intervals and undo snapshot. The second device still holds that
+attempt as it was first saved, and its baseline has neither, so the merge took
+the two copies for two attempts that share an ID. It kept both, the second as
+`sync-conflict-…`, and replayed the grade twice.
+
+Copies of an attempt with the same ID, card, time and grade are now one event.
+The merge keeps the copy that knows its schedule rule, and otherwise the one
+whose text sorts first, so every device picks the same one. Attempts that share
+an ID but differ in card, time or grade are still both kept.
+
+Unit tests in `profileSync.test.mjs` cover the file swap, a copy without its
+rule, copies that both changed since the baseline, and the collisions. A
+duplicate already saved by an earlier sync is not removed: it has its own ID.
