@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { masteryByPart } from "./mastery.js";
-import { actionableReviewCount, buildReviewQueue, createReviewItem, emptyReviewSession, formatInterval, gradeReviewItem, isLearningStep, LEARN_AHEAD_MINUTES, learnAheadCards, localDayKey, previewReviewIntervals, recordReviewUsage, REVIEW_SCHEDULE_RULE, restoreReviewItemFromAttempt, reviewAnalytics, reviewStats, reviewLimitUse, waitingStepsCopy } from "./review.js";
+import { actionableReviewCount, buildReviewQueue, createReviewItem, emptyReviewSession, formatInterval, gradeReviewItem, isLearningStep, LEARN_AHEAD_MINUTES, learnAheadCards, localDayKey, previewReviewIntervals, recordReviewUsage, REVIEW_SCHEDULE_RULE, restoreReviewItemFromAttempt, reviewAnalytics, reviewStats, reviewLimitUse, waitingStepsCopy, ratingButtonName } from "./review.js";
 
 const DAY_MS = 86_400_000;
 const NOW = new Date("2026-01-15T12:00:00.000Z");
@@ -230,6 +230,20 @@ test("grades past the daily review limit are counted apart from it (#206)", () =
   assert.deepEqual(reviewLimitUse(20, 20), { completed: 20, pastLimit: 0 });
   assert.deepEqual(reviewLimitUse(21, 20), { completed: 20, pastLimit: 1 });
   assert.deepEqual(reviewLimitUse(3, 0), { completed: 0, pastLimit: 3 }, "a limit lowered during the day never reads more than itself");
+});
+
+test("a rating button's name says the interval it shows, with the unit written out (#198)", () => {
+  const names = [10 / 1_440, 1 / 1_440, 3 / 24, 1, 12, 60, 400, 800].map((days) => [formatInterval(days), ratingButtonName("Good", days)]);
+  assert.deepEqual(names, [
+    ["10 min", "Good, next review in 10 minutes"],
+    ["1 min", "Good, next review in 1 minute"],
+    ["3 hr", "Good, next review in 3 hours"],
+    ["1 day", "Good, next review in 1 day"],
+    ["12 days", "Good, next review in 12 days"],
+    ["2 mo", "Good, next review in 2 months"],
+    ["1 yr", "Good, next review in 1 year"],
+    ["2 yr", "Good, next review in 2 years"],
+  ]);
 });
 
 test("only a card whose latest grade was Again is called a card to retry (#207)", () => {

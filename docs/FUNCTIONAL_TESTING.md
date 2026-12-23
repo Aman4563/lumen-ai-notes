@@ -4986,3 +4986,20 @@ sets a step after Again, so nothing changes there.
 (and the reverse), and a card with no stored grade, which is not called one to
 retry. A new scenario in `scripts/review_audit.mjs` rates new Adaptive cards
 Good, Again and both, and reads the title, the header and the status line.
+
+## Bug reproduced on 2026-12-22: rating buttons do not say their interval (#198)
+
+The rating buttons show when a card comes back ("12 days · 3"), but their
+accessible names were "Rate Again" to "Rate Easy". A VoiceOver user heard the
+interval only after grading.
+
+Each name now carries it with the unit written out: "Good, next review in 12
+days", "Again, next review in 10 minutes". It is built from the text the button
+shows, so the two cannot disagree. What the buttons show is unchanged, and the
+shortcut's digit stays out of the name.
+
+`src/lib/review.test.mjs` covers every unit, singular and plural. A new
+scenario in `scripts/review_audit.mjs` compares the four computed names with
+the four buttons in Classic and Adaptive, in a normal review and in Extra
+practice. `docs/DEVICE_TESTING.md` has the VoiceOver step, not yet run on a
+device.

@@ -269,9 +269,10 @@ verdict to the device evidence report in issue #7.
    once. VoiceOver must read "Extra practice doesn’t use today’s limits. Your
    answers still reschedule cards: the rating buttons show when each card
    comes back." once, as one paragraph, without announcing the flame icon.
-2. **Grading.** Double-tap Show answer, then Good. The buttons read "Rate
-   Again", "Rate Hard", "Rate Good" and "Rate Easy". Their intervals are not
-   part of their names, which is a known gap. After the grade VoiceOver must
+2. **Grading.** Double-tap Show answer, then swipe to the rating buttons. Each
+   must read its grade and the interval it shows, with the unit in full, for
+   example "Good, next review in 12 days, button", and must not read the digit
+   of its keyboard shortcut. Double-tap Good. After the grade VoiceOver must
    announce "Rated Good: next review in …" once. Use a card whose label reads
    "Review · N days interval" and that you graded within the last day: the
    interval announced must be its N days, not a multiple of it.

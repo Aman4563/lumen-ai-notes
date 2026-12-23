@@ -58,6 +58,7 @@ import {
   previewReviewIntervals,
   REVIEW_CARD_TYPES,
   REVIEW_RATINGS,
+  ratingButtonName,
   reviewAnalytics,
   reviewLimitUse,
   reviewStats,
@@ -972,7 +973,7 @@ export default function ReviewCenter({
                 <div className="review-rating-panel">
                   <div className="review-confidence"><span aria-hidden="true">Confidence</span><div role="group" aria-label="Retrieval confidence">{[1, 2, 3, 4, 5].map((value) => <button className={confidence === value ? "active" : ""} onClick={() => setConfidence(value)} aria-label={`Confidence ${value} of 5`} aria-pressed={confidence === value} key={value} type="button">{value}</button>)}</div></div>
                   <p id="review-ratings-label">How well did you retrieve the answer?</p>
-                  <div className="review-ratings" role="group" aria-labelledby="review-ratings-label">{REVIEW_RATINGS.map((rating) => <button className={`review-rating ${rating.id}`} onClick={() => grade(rating.id)} aria-label={`Rate ${rating.label}`} key={rating.id} type="button"><strong>{rating.label}</strong><span>{formatInterval(intervals[rating.id])} · {rating.key}</span></button>)}</div>
+                  <div className="review-ratings" role="group" aria-labelledby="review-ratings-label">{REVIEW_RATINGS.map((rating) => <button className={`review-rating ${rating.id}`} onClick={() => grade(rating.id)} aria-label={ratingButtonName(rating.label, intervals[rating.id])} key={rating.id} type="button"><strong>{rating.label}</strong><span>{formatInterval(intervals[rating.id])} · {rating.key}</span></button>)}</div>
                 </div>
               )}
             </>
