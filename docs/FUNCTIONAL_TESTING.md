@@ -4969,3 +4969,20 @@ midnight, and the undated card; the queue case fails on main. Scenario C of
 and still pins that a card failed on the last allowed review comes back ten
 minutes later (#149). Not covered: a carried-over step shown early with Retry
 now, within 20 minutes of its time, still passes the limit.
+
+## Bug reproduced on 2026-12-22: a card you recalled is called one to retry (#207)
+
+With the Adaptive scheduler a new card rated Hard or Good waits out a
+10-minute learning step. When it was the session's last card, the session said
+"1 card to retry", though the learner had recalled it.
+
+"To retry" now names only cards whose latest grade was Again. The others are
+"coming back": "1 card coming back · due in 10 min", or "1 card to retry, 1
+coming back · next due in 10 min" when both wait. The session header and the
+spoken outcome use the same words. The buttons keep their names. Classic only
+sets a step after Again, so nothing changes there.
+
+`src/lib/review.test.mjs` covers the wording, a card failed and then recalled
+(and the reverse), and a card with no stored grade, which is not called one to
+retry. A new scenario in `scripts/review_audit.mjs` rates new Adaptive cards
+Good, Again and both, and reads the title, the header and the status line.

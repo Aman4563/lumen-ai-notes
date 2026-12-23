@@ -61,6 +61,7 @@ import {
   reviewAnalytics,
   reviewLimitUse,
   reviewStats,
+  waitingStepsCopy,
 } from "../lib/review";
 
 const FOCUSABLE = "button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
@@ -679,7 +680,7 @@ export default function ReviewCenter({
     if (outcome) {
       pendingOutcomeRef.current = "";
       const cards = (count) => `${count} card${count === 1 ? "" : "s"}`;
-      setAnnouncement(`${outcome} ${queue.length ? `${cards(queue.length)} left.` : retrying ? `${cards(retryCards.length)} to retry.` : "Session complete."}`);
+      setAnnouncement(`${outcome} ${queue.length ? `${cards(queue.length)} left.` : retrying ? `${waitingStepsCopy(retryCards, profile.reviewAttempts).count}.` : "Session complete."}`);
     }
     if (!queue.length && !retryCards.length) endSession();
   // Queue arrays can be recomputed when the wall clock advances even when
@@ -920,6 +921,7 @@ export default function ReviewCenter({
     const intervals = current ? previewReviewIntervals(current, { scheduler: profile.reviewSettings.scheduler, requestRetention: profile.reviewSettings.requestRetention, weights: profile.reviewSettings.fsrsWeights, now: queueNow }) : null;
     // Cards waiting to be retried are still to review: the bar never reads complete.
     const sessionTotal = sessionDone + queue.length + retryCards.length;
+    const waiting = retrying ? waitingStepsCopy(retryCards, profile.reviewAttempts) : null;
     const retryMinutes = retrying ? Math.max(1, Math.ceil((Date.parse(retryCards[0].dueAt) - queueNow.getTime()) / 60_000)) : 0;
     return (
       <div className="page review-session-page">
@@ -927,7 +929,7 @@ export default function ReviewCenter({
         <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
         <header className="review-session-header">
           <button className="button ghost" onClick={endSession} type="button"><ArrowLeft size={17} /> End session</button>
-          <div><strong>{retrying ? retryCards.length : queue.length}</strong><span>{retrying ? "to retry" : crunch ? "practice cards left" : "remaining today"}</span></div>
+          <div><strong>{retrying ? retryCards.length : queue.length}</strong><span>{retrying ? waiting.label : crunch ? "practice cards left" : "remaining today"}</span></div>
           <button className="button ghost" onClick={undo} disabled={!lastAttempt} title={!lastAttempt ? "Grade a card before using undo" : "Undo the most recent grade"} type="button"><Undo2 size={16} /> Undo</button>
         </header>
         <div className="review-stage">
@@ -938,7 +940,7 @@ export default function ReviewCenter({
             // Only steps a few minutes out are left: offer them now (issue #149).
             <section className="review-retry" aria-labelledby="review-retry-title">
               <RotateCcw size={26} />
-              <h2 ref={retryHeadingRef} id="review-retry-title" tabIndex={-1}>{retryCards.length === 1 ? `1 card to retry · due in ${retryMinutes} min` : `${retryCards.length} cards to retry · next due in ${retryMinutes} min`}</h2>
+              <h2 ref={retryHeadingRef} id="review-retry-title" tabIndex={-1}>{`${waiting.count} · ${retryCards.length === 1 ? "due" : "next due"} in ${retryMinutes} min`}</h2>
               <p>{retryCards.length === 1 ? "Retry now shows it early. If you end the session, it comes back when it is due." : "Retry now shows them early. If you end the session, they come back when they are due."}</p>
               <div className="review-session-actions">
                 <button className="button primary large" onClick={retryNow} type="button"><RotateCcw size={18} /> Retry now</button>

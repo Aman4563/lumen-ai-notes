@@ -29,7 +29,8 @@ like an ordinary app. No account or server-side database is required.
   any review. Reviews past the limit are shown apart from it, for example
   "20/20 reviews · 1 past the limit". With the Adaptive (FSRS) scheduler, a new card rated Hard or Good
   also comes back after 10 minutes, as its learning step, and is offered the
-  same way. The 7-day and 30-day recall figures and the 12-week trend count
+  same way. The session calls a card one "to retry" only when you rated it
+  Again; one you recalled is "coming back". The 7-day and 30-day recall figures and the 12-week trend count
   only scheduled reviews: the first grade you give a card in review each day,
   outside Extra practice. The two recall tiles show how many reviews they
   count, and with the Adaptive (FSRS) scheduler the 30-day tile also shows

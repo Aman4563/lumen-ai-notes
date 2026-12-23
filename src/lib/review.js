@@ -239,6 +239,23 @@ export const learnAheadCards = (items, now = new Date(), { minutes = LEARN_AHEAD
     .sort((left, right) => Date.parse(left.dueAt) - Date.parse(right.dueAt) || String(left.id).localeCompare(String(right.id)));
 };
 
+/**
+ * How a session names the steps it waits for (#207): "to retry" is for a card whose latest grade
+ * was Again. The learner recalled any other, such as a new Adaptive card rated Good, so it is
+ * coming back. `label` stands beside the number of all of them.
+ */
+export const waitingStepsCopy = (cards, attempts = []) => {
+  const waiting = new Set(cards.map((item) => item.id));
+  let retry = 0;
+  for (let index = attempts.length - 1; index >= 0 && waiting.size; index -= 1) {
+    if (waiting.delete(attempts[index].reviewItemId) && attempts[index].rating === "again") retry += 1;
+  }
+  const back = cards.length - retry;
+  const named = (count, what) => `${count} card${count === 1 ? "" : "s"} ${what}`;
+  if (!back) return { count: named(retry, "to retry"), label: "to retry" };
+  return { count: retry ? `${named(retry, "to retry")}, ${back} coming back` : named(back, "coming back"), label: "coming back" };
+};
+
 /** The local day of a card's last grade, or "" when the card does not record one. */
 const lastGradedOn = (item, timeZone) => {
   const gradedAt = Date.parse(item.lastReviewedAt || "");
