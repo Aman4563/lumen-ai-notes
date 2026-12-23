@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { masteryByPart } from "./mastery.js";
-import { actionableReviewCount, buildReviewQueue, createReviewItem, emptyReviewSession, formatInterval, gradeReviewItem, isLearningStep, LEARN_AHEAD_MINUTES, learnAheadCards, localDayKey, previewReviewIntervals, recordReviewUsage, REVIEW_SCHEDULE_RULE, restoreReviewItemFromAttempt, reviewAnalytics, reviewStats } from "./review.js";
+import { actionableReviewCount, buildReviewQueue, createReviewItem, emptyReviewSession, formatInterval, gradeReviewItem, isLearningStep, LEARN_AHEAD_MINUTES, learnAheadCards, localDayKey, previewReviewIntervals, recordReviewUsage, REVIEW_SCHEDULE_RULE, restoreReviewItemFromAttempt, reviewAnalytics, reviewStats, reviewLimitUse } from "./review.js";
 
 const DAY_MS = 86_400_000;
 const NOW = new Date("2026-01-15T12:00:00.000Z");
@@ -204,6 +204,32 @@ test("due learning steps bypass the spent daily review limit; other reviews stil
   // A step takes a review slot while one remains: sorted between two reviews, it leaves the later review no place (limit 2, nothing done today).
   const around = [probeCard({ id: "review-early", lastReviewedAt: iso(-5 * DAY_MS), intervalDays: 3, dueAt: iso(-2 * DAY_MS) }), stepCard("step-mid", -MINUTE_MS), probeCard({ id: "review-late", lastReviewedAt: iso(-3 * DAY_MS - 30_000), intervalDays: 3, dueAt: iso(-30_000) })];
   assert.deepEqual(buildReviewQueue(around, settings, NOW, todayUsage(0), { timeZone: "UTC" }).map((item) => item.id), ["review-early", "step-mid"]); // main: ["review-early", "step-mid"]
+});
+
+test("a step carried over from an earlier day waits for a review slot like any review (#206)", () => {
+  const settings = { dailyNewLimit: 0, dailyReviewLimit: 2 };
+  const failedLastNight = stepCard("last-night", -13 * 3_600_000); // failed at 22:50 the day before, due 23:00
+  const failedToday = stepCard("today", -MINUTE_MS);
+  const ids = (completed, now = NOW, timeZone = "UTC", cards = [failedLastNight, failedToday]) => (
+    buildReviewQueue(cards, settings, now, [{ ...emptyReviewSession(now, timeZone), reviewCompleted: completed }], { timeZone }).map((item) => item.id));
+  assert.deepEqual(ids(2), ["today"]); // main: ["last-night", "today"]
+  assert.deepEqual(ids(1), ["last-night", "today"], "with a slot left it is reviewed today, and today's step still passes the limit");
+  assert.deepEqual(ids(0), ["last-night", "today"]);
+  assert.equal(actionableReviewCount({ reviewItems: [failedLastNight, failedToday], reviewSettings: settings, reviewSessions: todayUsage(2) }, NOW, "UTC"), 1, "the Home count and the badge leave it out too");
+  // The day is the learner's: 05:30Z is 00:30 on the 16th in New York, and the step was last graded at 23:50 on the 15th.
+  const afterMidnight = new Date("2026-01-16T05:30:00.000Z");
+  const overMidnight = [stepCard("over-midnight", 0, { lastReviewedAt: "2026-01-16T04:50:00.000Z", dueAt: "2026-01-16T05:00:00.000Z" })];
+  assert.deepEqual(ids(2, afterMidnight, "America/New_York", overMidnight), []);
+  assert.deepEqual(ids(2, afterMidnight, "UTC", overMidnight), ["over-midnight"]);
+  // An imported card may have grades but no date for the last one: it waits, and nothing throws.
+  assert.deepEqual(ids(2, NOW, "UTC", [stepCard("undated", -MINUTE_MS, { lastReviewedAt: "" })]), []);
+});
+
+test("grades past the daily review limit are counted apart from it (#206)", () => {
+  assert.deepEqual(reviewLimitUse(12, 20), { completed: 12, pastLimit: 0 });
+  assert.deepEqual(reviewLimitUse(20, 20), { completed: 20, pastLimit: 0 });
+  assert.deepEqual(reviewLimitUse(21, 20), { completed: 20, pastLimit: 1 });
+  assert.deepEqual(reviewLimitUse(3, 0), { completed: 0, pastLimit: 3 }, "a limit lowered during the day never reads more than itself");
 });
 
 test("every card the daily queue shows can be graded today: a due step takes a review slot while one remains (#149)", () => {

@@ -23,9 +23,11 @@ like an ordinary app. No account or server-side database is required.
   cards months away. The rating buttons show when each card comes back. A card
   you fail comes back 10 minutes later. When the last card of a session is one
   you just failed, the session offers to show it again now (Retry now) instead
-  of ending. Extra practice asks a failed card once more at the end. A card in
-  its 10-minute step is never held back until tomorrow by the daily review
-  limit. With the Adaptive (FSRS) scheduler, a new card rated Hard or Good
+  of ending. Extra practice asks a failed card once more at the end. The daily
+  review limit never holds back a card in its 10-minute step on the day you
+  graded it; one left over from an earlier day counts against the limit like
+  any review. Reviews past the limit are shown apart from it, for example
+  "20/20 reviews · 1 past the limit". With the Adaptive (FSRS) scheduler, a new card rated Hard or Good
   also comes back after 10 minutes, as its learning step, and is offered the
   same way. The 7-day and 30-day recall figures and the 12-week trend count
   only scheduled reviews: the first grade you give a card in review each day,
