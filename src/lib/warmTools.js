@@ -1,3 +1,4 @@
+import { learnerErrorText } from "./learnerError.js";
 import { isStaleChunkError, probeAppServer, recentServerProbe, recoverableImport } from "./chunkRecovery.js";
 
 /**
@@ -50,8 +51,8 @@ export const loadWarmTool = async (loader, name, { load = recoverableImport, isO
   }
 };
 
-/** A toast for a failed action: the action's own prefix, then why it failed. */
-export const warmToolFailureMessage = (error, prefix = "") => `${prefix}${error?.message || String(error)}`;
+/** A toast for a failed action: the action's own prefix, then why it failed, never in the browser's words. */
+export const warmToolFailureMessage = (error, prefix = "", fallback = "Something went wrong in Lumen. Try again; if it happens again, reload Lumen.") => `${prefix}${learnerErrorText(error, fallback)}`;
 
 // A tool loads once per document; later calls reuse the module without
 // another trip through the module loader (a tutor's retrieval runs on every

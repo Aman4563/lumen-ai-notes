@@ -1806,6 +1806,40 @@ try {
   await page.waitForFunction(() => document.querySelector(".mastery-grid")?.textContent.includes("last check 100%"), { timeout: 5_000 })
     .catch(() => assert.fail("the mastery row did not surface the latest readiness score"));
 
+  // Issue #204: a browser's own error text never reaches a toast or the speech check. Both
+  // failures below throw the same planted sentence.
+  {
+    const PLANTED = "Planted browser sentence: https://internal.example/x.js";
+    const errorContext = await browser.createBrowserContext();
+    try {
+      const errorPage = await errorContext.newPage();
+      errorPage.on("pageerror", (error) => runtimeErrors.push(`raw-error page: ${error.message}`));
+      await errorPage.evaluateOnNewDocument((planted) => {
+        const realFetch = window.fetch.bind(window);
+        window.fetch = (input, init) => String(input?.url || input).includes("/api/auth/pair") ? Promise.reject(new TypeError(planted)) : realFetch(input, init);
+        Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { getVoices: () => [], cancel() {}, addEventListener() {}, removeEventListener() {}, speak() { throw new DOMException(planted, "NotAllowedError"); } } });
+      }, PLANTED);
+      await errorPage.goto(`${baseUrl}#/pair?ticket=audit-ticket`, { waitUntil: "networkidle2", timeout: 30_000 });
+      const pairing = "The pairing link did not work: the Lumen server could not be reached. Check the connection, then scan the code again.";
+      await errorPage.waitForFunction(() => document.querySelector(".toast")?.textContent.includes("pairing link"), { timeout: 5_000 })
+        .catch(() => assert.fail("a pairing link that failed must say so"));
+      const toast = await errorPage.$eval(".toast", (node) => node.innerText.replace(/\s+/g, " ").trim());
+      assert.ok(toast.includes(pairing) && !toast.includes("Planted"), `the toast must say what failed in Lumen's words, not “${toast}”`);
+      const live = await errorPage.$$eval("[aria-live]", (nodes) => nodes.map((node) => node.textContent).filter(Boolean));
+      assert.deepEqual(live, [`Error: ${pairing}`], "one live region must hold the failure, in the same words");
+
+      await errorPage.goto(`${baseUrl}#/device-evidence`, { waitUntil: "networkidle2", timeout: 30_000 });
+      await errorPage.waitForSelector(".evidence-assisted button", { timeout: 10_000 });
+      await clickByText(errorPage, ".evidence-assisted button", "Run speech check");
+      await errorPage.waitForFunction(() => document.querySelector(".evidence-assisted-verdict")?.textContent.includes("threw"), { timeout: 5_000 })
+        .catch(() => assert.fail("a speech engine that throws must be recorded"));
+      const speech = await errorPage.$eval(".evidence-assisted", (node) => node.innerText);
+      assert.ok(speech.includes("speak() threw NotAllowedError.") && !speech.includes("Planted"), `the speech check must record the error's name only, not “${speech}”`);
+    } finally {
+      await errorContext.close();
+    }
+  }
+
   // Issue #150: lecture links land on their heading. A fragment moves within
   // the lecture and leaves the hash route alone, a lecture link opens that
   // lecture at its heading, and a relative link to anything else stays in the

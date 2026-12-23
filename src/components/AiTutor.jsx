@@ -102,6 +102,7 @@ import {
 } from "../lib/tutorPractice.js";
 import { TUTOR_SPEECH_LABEL } from "../lib/speech.js";
 import { useMermaidDiagrams } from "../lib/useMermaidDiagrams.js";
+import { learnerErrorText } from "../lib/learnerError.js";
 import { safeLocalStorage, safeSessionStorage } from "../lib/safeStorage.js";
 import "../ai-tutor.css";
 
@@ -786,7 +787,8 @@ const FlashcardResult = ({ cards, message, onCreateFlashcardDrafts, onNavigateSo
       }
       setDraftState({ status: "saved", message: `${added} flashcard draft${added === 1 ? "" : "s"} added for review${skipped ? `; ${skipped} already in Review` : ""}.` });
     } catch (error) {
-      const reason = error instanceof Error && error.message ? ` ${error.message.replace(/\.?$/, ".")}` : "";
+      const own = learnerErrorText(error);
+      const reason = own ? ` ${own.replace(/\.?$/, ".")}` : "";
       setDraftState({ status: "error", message: `The drafts could not be added.${reason} Your selection is still here; try again.` });
     }
   };
@@ -1379,7 +1381,7 @@ export default function AiTutor({
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
-        setConfigState({ status: "error", config: null, message: error instanceof AiClientError ? error.message : "The AI configuration could not be checked." });
+        setConfigState({ status: "error", config: null, message: learnerErrorText(error, "The AI configuration could not be checked.") });
       });
     return () => controller.abort();
   }, [configAttempt]);
@@ -2883,7 +2885,7 @@ export default function AiTutor({
       pendingFocusRef.current = { kind: "heading", focus: true };
       announce("This browser is paired. Checking the tutor again.");
     } catch (error) {
-      setPairingError(error instanceof AiClientError ? error.message : "Pairing failed. Try again.");
+      setPairingError(learnerErrorText(error, "Pairing failed. Try again."));
       window.setTimeout(() => pairingInputRef.current?.focus(), 0);
     } finally {
       setPairingBusy(false);

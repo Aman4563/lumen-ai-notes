@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ClipboardCheck, FileQuestion, LoaderCircle, MessageCircleQuestion, NotebookPen } from "lucide-react";
 import { scrollBehavior } from "../lib/motion.js";
 import { practiceQuestionCard } from "../lib/tutorInterview.js";
+import { learnerErrorText } from "../lib/learnerError.js";
 import { practiceGradingPrompt } from "../lib/tutorPractice.js";
 import { fitTutorRequest, tutorRequestIssue, tutorRequestLimits } from "../lib/tutorRequest.js";
 import "../tutor-practice.css";
@@ -61,7 +62,8 @@ export const RubricFeedback = ({ feedback, question, messageId, answer = "", tra
           : result?.merged ? "This question was already in your mistake notebook, so its count went up." : "Logged to your mistake notebook. It comes first in your next interview round.",
       });
     } catch (error) {
-      const reason = error instanceof Error && error.message ? ` ${error.message.replace(/\.?$/, ".")}` : "";
+      const own = learnerErrorText(error);
+      const reason = own ? ` ${own.replace(/\.?$/, ".")}` : "";
       setStatus({ status: "error", message: `This question was not logged.${reason} Try again.` });
     }
   };

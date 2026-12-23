@@ -5003,3 +5003,26 @@ scenario in `scripts/review_audit.mjs` compares the four computed names with
 the four buttons in Classic and Adaptive, in a normal review and in Extra
 practice. `docs/DEVICE_TESTING.md` has the VoiceOver step, not yet run on a
 device.
+
+## Bug reproduced on 2026-12-23: toasts and status lines show the browser's error text (#204)
+
+Toasts, dialogs and settings printed `error.message` whatever had failed. A
+learner could read "Failed to fetch dynamically imported module: https://…"
+or a TypeError's text, and the device-evidence speech check stored it.
+
+An error Lumen wrote for a learner carries a text code such as
+`WRONG_PASSWORD`; a browser's never does. `learnerErrorText()` in
+`src/lib/learnerError.js` shows the message of the first kind and, for
+anything else, a plain sentence for the action that failed. A full disk and an
+unreadable file have their own sentences. Every place that showed a caught
+error now uses it. The error screen's Technical detail and the speech check
+name the error ("TypeError"); the full error is in the browser's console.
+
+A message the Lumen server sends (a refused pairing code, a tutor error) is
+still shown as it is: the server writes it for the learner.
+
+`src/lib/learnerError.test.mjs` covers every error class, the browser's errors
+and odd values, and scans the app's source: on main it reports 16 files. A new
+scenario in `scripts/workflow_audit.mjs` plants a browser sentence in a failed
+pairing link and a failed speech check, and looks for it on the page and in
+the announcement.

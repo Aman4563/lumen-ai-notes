@@ -75,6 +75,7 @@ import {
 import { PROFILE_REPLACEMENT_EVENT } from "../lib/profileSync.js";
 import { durableLocalStorage } from "../lib/safeStorage.js";
 import { StorageBudgetError } from "../lib/storageBudget.js";
+import { learnerErrorText } from "../lib/learnerError.js";
 
 const inks = [
   { value: "#17283e", name: "Navy" },
@@ -627,7 +628,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
         if (loadedDocumentRef.current === targetDocumentId && (!sequence || sequence === saveSequenceRef.current)) {
           setSaveStatus("error");
           notify?.(error instanceof StorageBudgetError
-            ? `${error.message} This board change remains visible only in the current tab until ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "storage access recovers" : "you reduce local data"}.`
+            ? `${learnerErrorText(error)} This board change remains visible only in the current tab until ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "storage access recovers" : "you reduce local data"}.`
             : "Whiteboard changes could not be saved. Keep this tab open and retry after checking browser storage.", "error", 9000);
         }
       });

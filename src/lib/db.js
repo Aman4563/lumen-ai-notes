@@ -14,6 +14,7 @@ import {
   summarizeOwnedData,
   summarizeOwnedRecordBytes,
 } from "./storageBudget.js";
+import { learnerError } from "./learnerError.js";
 import { durableLocalStorage } from "./safeStorage.js";
 
 const DB_NAME = "lumen-ai-notes";
@@ -864,7 +865,7 @@ export const replaceAllData = async (entries) => {
       [STORAGE_BUDGET_LEDGER_KEY]: nextLedger,
       ...Object.fromEntries(Object.entries(safeEntries).map(([key, value]) => [key, makeFallbackEntry(value)])),
     };
-    if (!writeFallback(journal)) throw new Error("The imported backup could not be persisted", { cause: databaseError });
+    if (!writeFallback(journal)) throw learnerError("BACKUP_NOT_STORED", "The imported backup could not be persisted", databaseError);
     cacheBudgetLedger(nextLedger);
     return undefined;
   }

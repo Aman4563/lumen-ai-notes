@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
+import { learnerErrorText } from "../lib/learnerError.js";
 import { renderPhoneTutorInlineMarkdown } from "../lib/phoneTutorMarkdown.js";
 import { useTutorMathFor } from "../hooks/useTutorMath.js";
 import "../phone-tutor-results.css";
@@ -82,7 +83,8 @@ export const FlashcardResult = ({ cards, message, onCreateFlashcardDrafts, onNav
       if (!added && skipped) setSaveState({ status: "exists", message: "Already in Review: these cards are in your deck." });
       else setSaveState({ status: "saved", message: `${added} card${added === 1 ? "" : "s"} added to review${skipped ? `; ${skipped} already in Review` : ""}.` });
     } catch (error) {
-      setSaveState({ status: "error", message: `Cards were not saved.${error instanceof Error && error.message ? ` ${error.message.replace(/\.?$/, ".")}` : ""} Your selection is still available to retry.` });
+      const own = learnerErrorText(error);
+      setSaveState({ status: "error", message: `Cards were not saved.${own ? ` ${own.replace(/\.?$/, ".")}` : ""} Your selection is still available to retry.` });
     }
   };
   const changeSelection = (update) => {

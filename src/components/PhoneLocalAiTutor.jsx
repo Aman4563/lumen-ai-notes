@@ -47,6 +47,7 @@ import { libraryUnavailableReason, retrievalTraceCounts, shouldUseWebFallback } 
 import { ANSWER_FOLLOW_UPS, topicQuestionFor, withoutCitationLabels } from "../lib/tutorFollowUps.js";
 import { TUTOR_SPEECH_LABEL } from "../lib/speech.js";
 import { useMermaidDiagrams } from "../lib/useMermaidDiagrams.js";
+import { learnerErrorText } from "../lib/learnerError.js";
 import { useTutorMath, useTutorMathFor } from "../hooks/useTutorMath.js";
 import "../phone-local-ai-tutor.css";
 
@@ -857,7 +858,7 @@ export default function PhoneLocalAiTutor({ sources = [], insertPrompt = null, o
       const cancelled = controller.signal.aborted || error?.code === "LOCAL_AI_CANCELLED";
       clearStreaming();
       focusAnswerRef.current = false;
-      setRequestState({ status: cancelled ? "cancelled" : "error", message: cancelled ? "Generation was cancelled. No partial answer was saved." : cleanText(error?.message, 500) || "The on-device request failed." });
+      setRequestState({ status: cancelled ? "cancelled" : "error", message: cancelled ? "Generation was cancelled. No partial answer was saved." : cleanText(learnerErrorText(error, "The on-device request failed."), 500) });
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null;
     }
@@ -953,7 +954,7 @@ export default function PhoneLocalAiTutor({ sources = [], insertPrompt = null, o
     } catch (error) {
       const cancelled = controller.signal.aborted || error?.code === "LOCAL_AI_CANCELLED";
       clearStreaming();
-      setRequestState({ status: cancelled ? "cancelled" : "error", message: cancelled ? "Search and generation were cancelled." : cleanText(error?.message, 500) || "The approved search failed." });
+      setRequestState({ status: cancelled ? "cancelled" : "error", message: cancelled ? "Search and generation were cancelled." : cleanText(learnerErrorText(error, "The approved search failed."), 500) });
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null;
     }

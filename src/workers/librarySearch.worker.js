@@ -76,10 +76,11 @@ self.onmessage = (event) => {
       self.postMessage({ type: "result", requestId: message.requestId, results });
     }
   } catch (error) {
+    console.error("Library search failed", error);
     self.postMessage({
       type: "error",
       requestId: typeof message.requestId === "number" ? message.requestId : null,
-      message: String(error?.message || error || "Library search failed in the worker"),
+      message: "Library search failed.",
     });
   }
 };

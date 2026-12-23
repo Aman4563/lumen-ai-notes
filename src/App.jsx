@@ -69,6 +69,7 @@ import { aiClippingIds, isAiAuthoredClipping, isAiAuthoredReviewItem, materializ
 import { lectureLoadMessage, recoverableImport } from "./lib/chunkRecovery.js";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { downloadBlob } from "./lib/download.js";
+import { learnerError, learnerErrorText } from "./lib/learnerError.js";
 // Shared by Home, the Library and the lazily loaded Notebook.
 import { DocumentCard } from "./components/DocumentCard.jsx";
 import {
@@ -1004,7 +1005,7 @@ export default function App() {
   const [compactNavigation, setCompactNavigation] = useState(() => window.matchMedia?.("(max-width: 980px)").matches || false);
   const [builtInSources, setBuiltInSources] = useState({});
   const [sourceLoadError, setSourceLoadErrorText] = useState("");
-  const setSourceLoadError = useCallback((message) => setSourceLoadErrorText(message ? lectureLoadMessage(message) : ""), []);
+  const setSourceLoadError = useCallback((error) => setSourceLoadErrorText(error ? lectureLoadMessage(error) : ""), []);
   const [phoneAiSessionHistory, setPhoneAiSessionHistory] = useState([]);
   const [readerNavigationTarget, setReaderNavigationTarget] = useState(null);
   const [routeFocusRequest, setRouteFocusRequest] = useState(null);
@@ -1148,7 +1149,7 @@ export default function App() {
           notify(`The pairing link did not work: ${body?.error?.message || `HTTP ${response.status}`}`, "error", 9000);
         }
       } catch (error) {
-        notify(`The pairing link did not work: ${error.message}`, "error", 9000);
+        notify(`The pairing link did not work: ${learnerErrorText(error, "the Lumen server could not be reached. Check the connection, then scan the code again.")}`, "error", 9000);
       }
       window.location.hash = "#/";
     })();
@@ -1158,7 +1159,7 @@ export default function App() {
     // Storage that is unavailable (blocked, not full) is not helped by
     // reducing local data; a backup keeps the change instead.
     const message = error instanceof StorageBudgetError
-      ? `${error.message} The current unsaved change remains visible in this tab; ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "export a backup" : "reduce local data"} before closing or reloading.`
+      ? `${learnerErrorText(error)} The current unsaved change remains visible in this tab; ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "export a backup" : "reduce local data"} before closing or reloading.`
       : "Changes could not be saved to this browser. Keep this tab open and retry after checking available storage.";
     if (lastPersistenceErrorRef.current === message) return;
     lastPersistenceErrorRef.current = message;
@@ -1544,7 +1545,7 @@ export default function App() {
         if (active) setBuiltInSources((current) => ({ ...current, [currentDocument.id]: source }));
       })
       .catch((error) => {
-        if (active) setSourceLoadError(error?.message || "The lecture source could not be loaded.");
+        if (active) setSourceLoadError(error);
       });
     return () => { active = false; };
   }, [builtInSources, currentDocument.id, currentDocument.source]);
@@ -1988,7 +1989,7 @@ export default function App() {
       for (const file of accepted) {
         const now = new Date().toISOString();
         if (converterFailure && needsConverters(file)) {
-          skipped.push(`${file.name} was not imported — ${converterFailure.message}`);
+          skipped.push(`${file.name} was not imported — ${learnerErrorText(converterFailure)}`);
           continue;
         }
         if (isEpubFileName(file.name)) {
@@ -2002,7 +2003,7 @@ export default function App() {
             }
             bookSummaries.push(describeEpubReport(file.name, book));
           } catch (error) {
-            bookSummaries.push(`${file.name} was not imported — ${error.message}`);
+            bookSummaries.push(`${file.name} was not imported — ${learnerErrorText(error, "it could not be read as an EPUB.")}`);
           }
           continue;
         }
@@ -2504,7 +2505,7 @@ export default function App() {
       .filter((card) => card?.front?.trim() && card?.back?.trim())
       .map((card) => materializeAiFlashcard(card, metadata))
       .slice(0, 20);
-    if (!candidates.length) throw new Error("No valid flashcards were supplied");
+    if (!candidates.length) throw learnerError("NO_VALID_CARDS", "No valid flashcards were supplied");
     // Decide what is new from the latest committed profile, outside the state
     // updater: React may defer an updater, so counts assigned inside it could
     // still read 0 here and report a failure for cards that were saved.
@@ -2524,7 +2525,7 @@ export default function App() {
     const room = Math.max(0, 10_000 - profileRef.current.reviewItems.length);
     const created = fresh.slice(0, room).map((card) => createReviewItem({ type: "basic", ...card, documentId }));
     if (!created.length) {
-      if (fresh.length) throw new Error("The review deck is full. Archive or delete cards before adding more.");
+      if (fresh.length) throw learnerError("DECK_FULL", "The review deck is full. Archive or delete cards before adding more.");
       return { added: 0, skipped };
     }
     setProfile((current) => {
@@ -2553,7 +2554,7 @@ export default function App() {
       documentId: (Array.isArray(draft?.documentIds) ? draft.documentIds : []).find((id) => allDocumentMap.has(id)) || "",
       tags: draft?.tags,
     })).filter((draft) => typeof draft.prompt === "string" && draft.prompt.trim()).reverse();
-    if (!prepared.length) throw new Error("There were no misses to save");
+    if (!prepared.length) throw learnerError("NO_MISSES", "There were no misses to save");
     const start = Date.now();
     const at = (index) => new Date(start + index);
     let preview = profileRef.current.mistakes || [];
@@ -2734,7 +2735,7 @@ export default function App() {
       }));
       notify(`${added.length} card${added.length === 1 ? "" : "s"} imported into the new queue${duplicates ? `; ${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped` : ""}${overCapacity ? `; ${overCapacity} left out because the deck is full` : ""}${parsed.invalid ? `; ${parsed.invalid} invalid entr${parsed.invalid === 1 ? "y" : "ies"} ignored` : ""}.`, duplicates || overCapacity || parsed.invalid ? "warning" : "success", 6000);
     } catch (error) {
-      notify(`Import failed: ${error?.message || "the file could not be read"}.`, "error", 6000);
+      notify(`Import failed: ${learnerErrorText(error, "the file could not be read.")}`, "error", 6000);
     }
   }, [notify]);
 
@@ -2842,7 +2843,7 @@ export default function App() {
       setProfile((current) => ({ ...current, reviewSettings: { ...current.reviewSettings, fsrsWeights: result.weights } }));
       notify(`Scheduler calibrated from ${result.predictions} spaced reviews (${result.lapses} lapses): prediction error improved ${improvement}%. New cards and future grades use your personal weights; you can reset to the published defaults any time.`, "success", 10_000);
     } catch (error) {
-      notify(`Calibration failed: ${error.message}`, "error", 6000);
+      notify(`Calibration failed: ${learnerErrorText(error, "your schedule was not changed. Try again.")}`, "error", 6000);
     }
   }, [notify]);
 
@@ -3014,7 +3015,7 @@ export default function App() {
         try {
           ({ header } = readEncryptedHeader(bytes));
         } catch (error) {
-          skipped.push(`${file.name}: ${error.message}`);
+          skipped.push(`${file.name}: ${learnerErrorText(error, "the file could not be read")}`);
           continue;
         }
         if (!config && typeof header.vaultId === "string" && header.vaultId) {
@@ -3035,7 +3036,7 @@ export default function App() {
         try {
           json = await decryptBackupFile(bytes.buffer, passphrase);
         } catch (error) {
-          skipped.push(`${file.name}: ${error.message}`);
+          skipped.push(`${file.name}: ${learnerErrorText(error, "the file could not be read")}`);
           continue;
         }
         const checked = await preflightBackup(json);
@@ -3121,7 +3122,7 @@ export default function App() {
     } catch (error) {
       if (error?.code === "WRONG_PASSWORD") {
         // Keep the stashed file and dialog so the learner can retry.
-        setEncryptedImport({ ...pending, error: error.message });
+        setEncryptedImport({ ...pending, error: learnerErrorText(error) });
         return;
       }
       setEncryptedImport(null);
@@ -3251,7 +3252,7 @@ export default function App() {
       window.location.hash = "#/home";
       window.location.reload();
     } catch (error) {
-      notify(`Reset failed: ${error.message}`, "error", 6000);
+      notify(`Reset failed: ${learnerErrorText(error, "this browser could not save the change. Try again.")}`, "error", 6000);
     }
   };
 
@@ -3306,7 +3307,7 @@ export default function App() {
           <ErrorBoundary inline resetKey={`${view}:${currentDocument.id}`} onHome={view === "home" ? undefined : () => changeView("home")}>
           {view === "home" && <Dashboard profile={profile} allDocuments={allDocuments} onOpen={openDocument} onLibrary={() => changeView("library")} onNotebook={() => changeView("notebook")} onReview={() => changeView("review")} onStartAssessment={startAssessment} onGoalsChange={(goals) => setProfile((current) => ({ ...current, goals: { ...current.goals, ...goals } }))} />}
           {view === "library" && <LibraryView profile={profile} query={query} setQuery={setQuery} selectedPart={selectedPart} setSelectedPart={setSelectedPart} allDocuments={allDocuments} customDocuments={customDocuments} onOpen={openDocument} onSettingsChange={updateSettings} />}
-          {view === "reader" && (sourceLoadError ? <div className="empty-state"><AlertTriangle size={30} /><h2>Lecture could not be opened</h2><p>{sourceLoadError}</p><button className="button secondary" onClick={() => { setSourceLoadError(""); loadDocumentSource(currentDocument.id).then((source) => setBuiltInSources((current) => ({ ...current, [currentDocument.id]: source }))).catch((error) => setSourceLoadError(error.message)); }} type="button">Retry</button></div> : currentDocument.source === "builtin" && !currentOriginalSource ? <div className="view-loading" role="status">Loading lecture on demand…</div> : <Suspense fallback={<div className="view-loading" role="status">Opening lecture…</div>}><Reader document={currentDocument} source={currentSource} originalSource={currentOriginalSource} progress={documentProgress(profile, currentDocument.id)} position={profile.readingPositions[currentDocument.id] || 0} bookmarked={profile.bookmarks.includes(currentDocument.id)} personalNote={profile.personalNotes[currentDocument.id] || ""} annotations={profile.annotations.filter((annotation) => annotation.documentId === currentDocument.id)} isDark={isDark} settings={profile.settings} speech={speech} saveStatus={saveStatus} startEditing={editRequestId === currentDocument.id} navigationTarget={readerNavigationTarget} onNavigationHandled={() => setReaderNavigationTarget(null)} onEditingStarted={() => setEditRequestId("")} onDirtyChange={setEditorDirty} onOpenDocument={openDocument} onProgress={updateProgress} onSetProgress={setDocumentProgress} onToggleBookmark={toggleBookmark} onAddClipping={addClipping} onSaveAnnotation={saveAnnotation} onAnnotationsReconciled={reconcileAnnotationOffsets} onDeleteAnnotation={deleteAnnotation} onCreateReviewFromAnnotation={openReviewDraft} onPersonalNote={setPersonalNote} onSaveEdit={saveEdit} revisions={profile.revisions.filter((revision) => revision.documentId === currentDocument.id)} onResetEdit={resetEdit} onSettingsChange={updateSettings} previousDocument={allDocuments[currentIndex - 1]} nextDocument={allDocuments[currentIndex + 1]} autoNarrate={autoNarrateDocId === currentDocument.id} onAutoNarrateHandled={() => setAutoNarrateDocId("")} onOpenBoard={() => changeView("board")} onAskAi={profile.settings.aiFeaturesEnabled !== false ? askAiAboutSelection : undefined} onNotify={notify} /></Suspense>)}
+          {view === "reader" && (sourceLoadError ? <div className="empty-state"><AlertTriangle size={30} /><h2>Lecture could not be opened</h2><p>{sourceLoadError}</p><button className="button secondary" onClick={() => { setSourceLoadError(""); loadDocumentSource(currentDocument.id).then((source) => setBuiltInSources((current) => ({ ...current, [currentDocument.id]: source }))).catch(setSourceLoadError); }} type="button">Retry</button></div> : currentDocument.source === "builtin" && !currentOriginalSource ? <div className="view-loading" role="status">Loading lecture on demand…</div> : <Suspense fallback={<div className="view-loading" role="status">Opening lecture…</div>}><Reader document={currentDocument} source={currentSource} originalSource={currentOriginalSource} progress={documentProgress(profile, currentDocument.id)} position={profile.readingPositions[currentDocument.id] || 0} bookmarked={profile.bookmarks.includes(currentDocument.id)} personalNote={profile.personalNotes[currentDocument.id] || ""} annotations={profile.annotations.filter((annotation) => annotation.documentId === currentDocument.id)} isDark={isDark} settings={profile.settings} speech={speech} saveStatus={saveStatus} startEditing={editRequestId === currentDocument.id} navigationTarget={readerNavigationTarget} onNavigationHandled={() => setReaderNavigationTarget(null)} onEditingStarted={() => setEditRequestId("")} onDirtyChange={setEditorDirty} onOpenDocument={openDocument} onProgress={updateProgress} onSetProgress={setDocumentProgress} onToggleBookmark={toggleBookmark} onAddClipping={addClipping} onSaveAnnotation={saveAnnotation} onAnnotationsReconciled={reconcileAnnotationOffsets} onDeleteAnnotation={deleteAnnotation} onCreateReviewFromAnnotation={openReviewDraft} onPersonalNote={setPersonalNote} onSaveEdit={saveEdit} revisions={profile.revisions.filter((revision) => revision.documentId === currentDocument.id)} onResetEdit={resetEdit} onSettingsChange={updateSettings} previousDocument={allDocuments[currentIndex - 1]} nextDocument={allDocuments[currentIndex + 1]} autoNarrate={autoNarrateDocId === currentDocument.id} onAutoNarrateHandled={() => setAutoNarrateDocId("")} onOpenBoard={() => changeView("board")} onAskAi={profile.settings.aiFeaturesEnabled !== false ? askAiAboutSelection : undefined} onNotify={notify} /></Suspense>)}
           {view === "device-evidence" && <Suspense fallback={<div className="view-loading" role="status">Preparing device checks…</div>}><DeviceEvidence onNotify={notify} /></Suspense>}
           {view === "notebook" && <Suspense fallback={<div className="view-loading" role="status">Opening your notebook…</div>}><NotebookView profile={profile} allDocuments={allDocuments} customDocuments={customDocuments} onOpen={openDocument} onUpload={uploadNotes} onCreate={() => setCreateOpen(true)} onDeleteCustom={deleteCustom} onDuplicateCustom={duplicateCustom} onDeleteClipping={deleteClipping} onRestoreClipping={restoreClipping} onUpdateClipping={updateClipping} onCopyClipping={copyClipping} onCreateReview={openReviewDraft} onCopyAnnotation={copyAnnotation} onExportAnnotations={exportAnnotations} onDeleteAnnotation={deleteAnnotation} onRestoreTrash={restoreTrashEntry} onDeleteTrash={deleteTrashEntry} onManageCustom={setManageDocumentId} onOpenReview={() => changeView("review")} onBatchOrganize={batchOrganizeDocuments} onBatchDelete={batchDeleteDocuments} onRunLinkAudit={runLinkAudit} collections={profile.collections} /><LazyRouteHeading /></Suspense>}
           {view === "ai" && (!aiFeaturesEnabled

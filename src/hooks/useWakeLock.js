@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { learnerErrorText } from "../lib/learnerError.js";
 
 export function useWakeLock(enabled) {
   const sentinelRef = useRef(null);
@@ -33,7 +34,7 @@ export function useWakeLock(enabled) {
       }, { once: true });
     } catch (wakeError) {
       setActive(false);
-      setError(wakeError?.message || "Screen wake lock could not be enabled");
+      setError(learnerErrorText(wakeError, "This device did not keep the screen on. A low battery or a power-saving mode can prevent it."));
     }
   }, [supported]);
 
