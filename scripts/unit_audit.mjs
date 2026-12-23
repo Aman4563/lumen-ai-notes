@@ -320,6 +320,8 @@ assert.equal(renderClozePrompt("Escaped {single} braces stay"), "Escaped {single
   assert.equal(trend[5].percent, null, "weeks without attempts stay null, not zero");
   // The review-stats shape both suites assert: recall and its sample sizes.
   assert.deepEqual([analytics.retention7, analytics.scheduledReviews7, analytics.retention30, analytics.scheduledReviews30], [50, 2, 75, 4]);
+  // Active days (#152) count every attempt's day, the first grade's included: 1, 2 and 3 days ago, then 10 and 11.
+  assert.deepEqual([analytics.activeDays7, analytics.activeDays30], [3, 5]);
   // An attempt recorded before intervals were stored normalizes to a 0-day interval and never counts.
   const legacyCard = createReviewItem({ front: "legacy recall", back: "a" }, trendNow);
   const [legacy] = normalizeProfile({ reviewItems: [legacyCard], reviewAttempts: [{ id: "legacy", reviewItemId: legacyCard.id, rating: "good", reviewedAt: new Date(trendNow.getTime() - 86_400_000).toISOString() }] }).reviewAttempts;
