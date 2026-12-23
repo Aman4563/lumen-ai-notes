@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { categoryForReviewItem, createMistake, MAX_MISTAKES, mistakeAnalytics, mistakeFingerprint, normalizeMistakes, recordMistake, reinsertRecord, updateMistake } from "./mistakes.js";
+import { categoryForReviewItem, createMistake, MAX_MISTAKES, mistakeAnalytics, mistakeFingerprint, mistakeHintsForCard, mistakesMarkdown, normalizeMistakes, recordMistake, reinsertRecord, updateMistake } from "./mistakes.js";
 
 test("repeated failures merge into one reopening mistake instead of duplicating", () => {
   const now = new Date("2026-09-01T10:00:00.000Z");
@@ -92,4 +92,47 @@ test("undo reinserts a deleted record at its old position exactly once", () => {
   assert.deepEqual(reinsertRecord(records, { id: "z" }, 99).map((entry) => entry.id), ["a", "c", "z"], "an out-of-range index appends");
   assert.equal(reinsertRecord(records, null, 0), records);
   assert.equal(reinsertRecord([{ id: "a" }, { id: "b" }], { id: "c" }, 0, 2).length, 2, "the collection bound still holds");
+});
+
+test("the Markdown export carries the hints the learner typed (#153)", () => {
+  const now = new Date("2026-09-01T10:00:00.000Z");
+  const softmax = { prompt: "Differentiate the softmax", expected: "p_i(1 - p_i) on the diagonal", category: "formula", hints: ["chain rule first", "watch the indices"] };
+  let mistakes = recordMistake([], softmax, now).mistakes;
+  mistakes = recordMistake(mistakes, { ...softmax, response: "p_i squared" }, now).mistakes;
+  mistakes = recordMistake(mistakes, { prompt: "Which split tunes hyperparameters?", expected: "" }, now).mistakes;
+  mistakes = updateMistake(mistakes, mistakes[0].id, { correctedAt: now.toISOString(), correction: "The validation split." }, now);
+  // Every line but the hints is what the export wrote before (#153).
+  assert.equal(mistakesMarkdown(mistakes, now), [
+    "# Mistake notebook",
+    "",
+    "Exported 2026-09-01.",
+    "",
+    "## Which split tunes hyperparameters?",
+    "",
+    "- Category: Misconception · corrected",
+    "- Correction: The validation split.",
+    "",
+    "## Differentiate the softmax",
+    "",
+    "- Category: Formula · seen ×2 · open",
+    "- Hints: chain rule first, watch the indices",
+    "- Expected: p_i(1 - p_i) on the diagonal",
+    "- Your answer: p_i squared",
+    "",
+  ].join("\n"));
+  assert.equal(mistakesMarkdown([], now), "# Mistake notebook\n\nExported 2026-09-01.\n");
+});
+
+test("a review card offers the hints of its open mistake only (#153)", () => {
+  const now = new Date("2026-09-01T10:00:00.000Z");
+  const { mistakes, mistake } = recordMistake([], { prompt: "a", expected: "x", hints: ["first", "second"], reviewItemId: "card-1" }, now);
+  const others = recordMistake(recordMistake(mistakes, { prompt: "b", expected: "x", hints: ["not on a card"] }, now).mistakes, { prompt: "c", expected: "x", reviewItemId: "card-2" }, now).mistakes;
+  assert.deepEqual(mistakeHintsForCard(others, "card-1"), ["first", "second"]);
+  assert.deepEqual(mistakeHintsForCard(others, "card-2"), [], "a mistake without hints offers none");
+  assert.deepEqual(mistakeHintsForCard(others, "card-3"), [], "a card with no mistake offers none");
+  assert.deepEqual(mistakeHintsForCard(others, ""), [], "a mistake with no card never matches");
+  const corrected = updateMistake(others, mistake.id, { correctedAt: now.toISOString() }, now);
+  assert.deepEqual(mistakeHintsForCard(corrected, "card-1"), [], "a corrected mistake's card is reviewed unaided");
+  const failedAgain = recordMistake(corrected, { prompt: "a", expected: "x", reviewItemId: "card-1" }, now).mistakes;
+  assert.deepEqual(mistakeHintsForCard(failedAgain, "card-1"), ["first", "second"], "failing the card reopens the mistake, and its hints come back");
 });

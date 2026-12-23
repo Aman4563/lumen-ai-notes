@@ -3109,6 +3109,9 @@ input[type="range"] {
 .review-answer p { margin: 9px 0 0; color: var(--ink-soft); font-size: 1rem; line-height: 1.72; white-space: pre-wrap; }
 .review-session-actions { display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 18px; }
 .review-session-actions .review-reveal { margin-top: 0; }
+/* With Show hint (#153) there are three buttons: more than a phone's width in one row. */
+.review-session-actions:has(.review-hint-button) { flex-wrap: wrap; }
+.review-hints { width: 100%; margin: 6px 0 14px; padding: 12px 14px 12px 2.6em; border-radius: 12px; color: var(--ink-soft); background: var(--paper-2); font-size: 0.9rem; line-height: 1.6; overflow-wrap: anywhere; text-align: left; }
 /* The retry panel takes the card's place when only steps a few minutes out are
    left (issue #149), so it is drawn like the card. */
 .review-retry { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: clamp(27px, 6vw, 58px); border: 1px solid var(--line); border-radius: 28px; color: var(--ink-soft); background: var(--paper); box-shadow: var(--shadow-md); }
@@ -7004,6 +7007,18 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   color: var(--ink-soft, #3d4c63);
   font-size: 0.84rem;
   line-height: 1.5;
+}
+
+.mistake-hints {
+  color: var(--ink-soft, #3d4c63);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.mistake-hints ul {
+  margin: 2px 0 0;
+  padding-left: 1.3em;
+  overflow-wrap: anywhere;
 }
 
 .mistake-card textarea {
