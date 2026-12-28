@@ -19,6 +19,10 @@ lectures aloud, schedules spaced review, and includes a private AI tutor that
 runs on your own Mac or, experimentally, in the phone's browser. There is no
 account, and your study data is stored on your device.
 
+![Searching the curriculum for "evaluation metrics", opening the chapter, and going through it slide by slide in teaching mode](docs/images/search-read-teach.gif)
+
+*Search the whole curriculum, open a chapter, and go through it one section at a time.*
+
 ## Features
 
 ### Read and listen
