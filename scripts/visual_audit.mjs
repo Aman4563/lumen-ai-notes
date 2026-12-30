@@ -234,6 +234,44 @@ const serverStoppedChecks = async (readerId, readerTitle) => {
   return `Read, AI Tutor, Whiteboard, Review, Device evidence, the Notebook, and Settings opened after a Home-only visit, every route screen loaded from the cache, and the Notebook and Settings opened in a launch taken offline; the repair sequence reinstalled the route screens; a visited lecture reloaded (${lectureChars} characters)`;
 };
 
+const openPage = async (width) => {
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  const phone = width < 700;
+  await page.setViewport({ width, height: phone ? 844 : 900, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone });
+  page.on("pageerror", (error) => runtimeErrors.push(`${width}px: ${error.message}`));
+  await page.goto(`${baseUrl}#/home`, { waitUntil: "networkidle2", timeout: 30_000 });
+  await page.waitForSelector(".dashboard-page");
+  return { context, page };
+};
+
+// A learner's own note gets its card text by the same rule as the lectures,
+// here with a list and a table before its first sentence.
+const ownNoteChecks = async () => {
+  const { context, page } = await openPage(390);
+  try {
+    await page.evaluate(() => { location.hash = "#/notebook"; });
+    await page.waitForSelector('.notebook-actions input[type="file"]');
+    await page.$eval('.notebook-actions input[type="file"]', (input) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["# My own note\n\n- a list item that is long enough to be taken for prose\n\n| a | table |\n|---|---|\n\nThe first sentence. And the start of ano"], "own.md", { type: "text/markdown" }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelector(".notebook-document-row")?.textContent.includes("My own note"), { timeout: 10_000 });
+    await page.evaluate(() => { location.hash = "#/library"; });
+    await page.waitForSelector(".filter-row button");
+    await page.$$eval(".filter-row button", (buttons) => buttons.find((button) => button.textContent.trim() === "My uploads").click());
+    await page.waitForFunction(() => document.querySelectorAll(".library-page .document-card").length === 1, { timeout: 5_000 });
+    const teaser = await page.$eval(".library-page .document-card p", (node) => node.textContent);
+    assert(teaser === "The first sentence.", `an uploaded note's card reads “${teaser}”`);
+  } catch (error) {
+    assert(false, `the uploaded note's card broke: ${error.message}`);
+  } finally {
+    await context.close();
+  }
+};
+
 const browser = await puppeteer.launch({
   executablePath: chromePath,
   headless: true,
@@ -403,6 +441,8 @@ try {
     assert(warmAfterCleanup.files > 0 && warmAfterCleanup.missing.length === 0, `optional offline file cleanup removed warm tools: ${warmAfterCleanup.missing.join(", ") || "no warm list"}`);
   }
   await page.$eval(".settings-close", (button) => button.click());
+
+  await ownNoteChecks();
 
   // True offline: setOfflineMode does not block service-worker fetches, so it
   // cannot prove anything about the offline cache. Each case below gets its

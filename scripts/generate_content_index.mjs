@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { describeMarkdown } from "../src/lib/contentDescription.js";
 import { contentCapabilities } from "../src/lib/search.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -56,13 +57,12 @@ const records = await Promise.all(files.map(async (path) => {
   const info = pathInfo(id);
   const title = raw.match(/^#\s+(.+)$/m)?.[1];
   const cleanTitle = title ? stripMarkdown(title) : info.filename.replace(/[-_]/g, " ");
-  const paragraph = raw.replace(/^#\s+.+$/m, "").split(/\n\s*\n/).map(stripMarkdown).find((part) => part.length > 45 && !part.startsWith("flowchart"));
   const plain = stripMarkdown(raw);
   return {
     metadata: {
       ...info,
       title: cleanTitle,
-      description: paragraph?.slice(0, 220) || "Detailed AI/ML learning notes and practical exercises.",
+      description: describeMarkdown(raw),
       minutes: Math.max(1, Math.ceil(plain.split(/\s+/).length / 210)),
       // Content-capability flags for has:code / has:formula search filters,
       // computed here because raw Markdown never ships to the client.

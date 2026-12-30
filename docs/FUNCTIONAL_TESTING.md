@@ -5026,3 +5026,18 @@ and odd values, and scans the app's source: on main it reports 16 files. A new
 scenario in `scripts/workflow_audit.mjs` plants a browser sentence in a failed
 pairing link and a failed speech check, and looks for it on the page and in
 the announcement.
+
+## A first visit, checked on 2026-12-30
+
+Opened with a new profile at 320, 390 and 1440 px, main (8b5f622) showed texts
+and titles cut off, and zeros where a new visitor has nothing to count yet.
+
+**Card texts are whole sentences.** The text under a title was the first 220
+characters of a paragraph: 75 of 143 ended in the middle of a sentence and four
+were pieces of a table. `describeMarkdown()` in `src/lib/contentDescription.js`
+now takes the first paragraph of prose and keeps whole sentences up to 160
+characters. A first sentence longer than 240 is cut at a word and ends in "…";
+four lectures have one. The index generator and a learner's own notes share the
+rule. `src/lib/contentDescription.test.mjs` covers it, runs it over all 143
+documents and compares the committed index with it. `audit:visual` uploads a
+note and reads its card. The full-text search file did not change.

@@ -1,4 +1,5 @@
 import contentIndex from "../generated/content-index.json";
+import { describeMarkdown } from "./contentDescription.js";
 import { createId } from "./id.js";
 
 const sourceLoaders = import.meta.glob("/notes/**/*.md", {
@@ -20,15 +21,6 @@ const stripMarkdown = (value) => String(value || "")
 const titleFromMarkdown = (raw, fallback) => {
   const match = String(raw || "").match(/^#\s+(.+)$/m);
   return match ? stripMarkdown(match[1]) : fallback;
-};
-
-const descriptionFromMarkdown = (raw) => {
-  const withoutTitle = String(raw || "").replace(/^#\s+.+$/m, "");
-  const paragraph = withoutTitle
-    .split(/\n\s*\n/)
-    .map((part) => stripMarkdown(part))
-    .find((part) => part.length > 45 && !part.startsWith("flowchart"));
-  return paragraph?.slice(0, 220) || "Detailed AI/ML learning notes and practical exercises.";
 };
 
 const estimateMinutes = (raw) => Math.max(1, Math.ceil(stripMarkdown(raw).split(/\s+/).length / 210));
@@ -93,7 +85,7 @@ export const makeCustomDocument = ({ id, title, raw, createdAt = new Date().toIS
     path: documentId,
     title: title || titleFromMarkdown(raw, "Untitled note"),
     raw,
-    description: descriptionFromMarkdown(raw),
+    description: describeMarkdown(raw),
     minutes: estimateMinutes(raw),
     searchText: `${title || ""} ${tags.join(" ")} ${stripMarkdown(raw)}`.toLocaleLowerCase(),
     source: "custom",
