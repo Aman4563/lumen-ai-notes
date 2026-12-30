@@ -5041,3 +5041,14 @@ four lectures have one. The index generator and a learner's own notes share the
 rule. `src/lib/contentDescription.test.mjs` covers it, runs it over all 143
 documents and compares the committed index with it. `audit:visual` uploads a
 note and reads its card. The full-text search file did not change.
+
+**A copy without an AI server says so.** On a static host the AI Tutor tab
+opened on a red line above a question box that could not answer, and asked for
+the AI configuration again every ten seconds. The host's answer (a 404, or its
+own page) now counts as "no AI server on this copy": a neutral line, a card that
+offers On-device Lite, and no repeated request. A 500 or 503, a timeout, a lost
+connection and an offline installed app stay an error with "Check again" and
+the automatic retry. The line is neutral on a server with AI switched off too.
+`src/lib/aiClient.test.mjs` covers 5 answers that mean no server and 10
+failures that don't. `LUMEN_AI_UI_CASES=no-server npm run audit:ai-ui` runs the
+browser cases alone.

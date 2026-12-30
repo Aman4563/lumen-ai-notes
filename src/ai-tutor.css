@@ -229,8 +229,8 @@
   background: color-mix(in srgb, var(--teal-soft, #e3f5f1) 68%, var(--paper, #fffdf8));
 }
 
+/* A server without AI is not a fault: --disabled keeps the neutral line above. */
 .ai-tutor__connection--error,
-.ai-tutor__connection--disabled,
 .ai-tutor__connection--insecure {
   color: var(--ai-tutor-danger);
   background: color-mix(in srgb, var(--coral-soft, #fff0e9) 72%, var(--paper, #fffdf8));
@@ -2712,8 +2712,8 @@
   .ai-tutor__mark { flex-basis: 36px; width: 36px; height: 36px; border-radius: 11px; }
   .ai-tutor__mark svg { width: 20px; height: 20px; }
   .ai-tutor__connection { min-height: 0; padding-block: 2px; font-size: 0.76rem; }
-  .ai-tutor__connection--ready { align-items: center; flex-wrap: nowrap; }
-  .ai-tutor__connection--ready > svg { margin-top: 0; }
+  .ai-tutor__connection:is(.ai-tutor__connection--ready, .ai-tutor__connection--disabled) { align-items: center; flex-wrap: nowrap; }
+  .ai-tutor__connection:is(.ai-tutor__connection--ready, .ai-tutor__connection--disabled) > svg { margin-top: 0; }
 }
 
 /* The observed end of the conversation (TFEAT-08). */

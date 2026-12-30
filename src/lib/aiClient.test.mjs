@@ -4,6 +4,7 @@ import { afterEach, test } from "node:test";
 import {
   AiClientError,
   aiRequestUtf8Bytes,
+  aiServerIsMissing,
   clearAiConfigCache,
   clipAiContext,
   getAiConfig,
@@ -112,6 +113,50 @@ test("network failures direct learners to the integrated same-origin server", as
     assert.match(error.message, /not a static preview/i);
     return true;
   });
+});
+
+const configFailure = (respond, options) => {
+  globalThis.fetch = respond;
+  return getAiConfig(options).then(() => assert.fail("the configuration check succeeded"), (error) => error);
+};
+const page = (status, contentType, body) => async () => new Response(body, { status, headers: { "Content-Type": contentType } });
+
+test("a host that answers with its own page has no AI server", async () => {
+  for (const [name, respond] of [
+    ["404 as plain text", page(404, "text/plain; charset=utf-8", "The page could not be found\n\nNOT_FOUND\n")],
+    ["404 as JSON", page(404, "application/json", JSON.stringify({ error: { code: "404", message: "The page could not be found" } }))],
+    ["404 without a body", page(404, "text/plain", "")],
+    ["the index page", page(200, "text/html; charset=utf-8", "<!doctype html><title>Lumen AI Notes</title>")],
+    ["403 as XML", page(403, "application/xml", "<Error><Code>AccessDenied</Code></Error>")],
+  ]) {
+    assert.equal(aiServerIsMissing(await configFailure(respond)), true, name);
+  }
+});
+
+test("a server that fails, or a connection that does, is not a missing server", async () => {
+  const cut = async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"ok":'));
+      controller.error(new TypeError("network error"));
+    },
+  }), { headers: { "Content-Type": "application/json" } });
+  const never = (_url, { signal }) => new Promise((_, reject) => { signal.addEventListener("abort", () => reject(signal.reason)); });
+  for (const [name, respond, options] of [
+    ["500 as JSON", async () => jsonResponse({ ok: false, error: { code: "INTERNAL_ERROR", message: "It failed." } }, { status: 500 })],
+    ["502 as a proxy's page", page(502, "text/html", "<h1>Bad gateway</h1>")],
+    ["503 as a proxy's page", page(503, "text/html", "<h1>Service unavailable</h1>")],
+    ["429 as plain text", page(429, "text/plain", "Too many requests")],
+    ["no network", async () => { throw new TypeError("Failed to fetch"); }],
+    ["a timeout", never, { timeoutMs: 1_000 }],
+    ["a connection cut in the middle", cut],
+    ["an answer that is too large", page(200, "application/json", `"${"x".repeat(4 * 1024 * 1024)}"`)],
+    ["JSON that is no configuration", async () => jsonResponse(["not", "a", "configuration"])],
+    ["a server from another build", async () => jsonResponse({ ok: true, enabled: true })],
+  ]) {
+    assert.equal(aiServerIsMissing(await configFailure(respond, options)), false, name);
+  }
+  assert.equal(aiServerIsMissing(new Error("something else")), false);
+  assert.equal(aiServerIsMissing(undefined), false);
 });
 
 test("concurrent configuration callers share one fetch while preserving caller-local abort", async () => {

@@ -272,13 +272,19 @@ const attachDiagnostics = (page, label) => {
   });
 };
 
-const installAiMocks = async (page, configFactory, { failFirstResponse = false, failFirstResponseCode = "AI_LOCAL_MODEL_ERROR", abortFirstResponse = false, pairResponder = null, responseDelayMs = 0, answerText = null, webSearchUnavailable = false, quiz = quizData, feedback = null, flashcards = flashcardData, streamFrom = null, blockLibraryRetrieval = false } = {}) => {
+const installAiMocks = async (page, configFactory, { failFirstResponse = false, failFirstResponseCode = "AI_LOCAL_MODEL_ERROR", abortFirstResponse = false, pairResponder = null, responseDelayMs = 0, answerText = null, webSearchUnavailable = false, quiz = quizData, feedback = null, flashcards = flashcardData, streamFrom = null, blockLibraryRetrieval = false, configReply = null } = {}) => {
   const calls = { config: [], respond: [], pair: [], blocked: [] };
   await page.setRequestInterception(true);
   page.on("request", (request) => {
     const url = new URL(request.url());
     if (url.pathname === "/api/ai/config") {
       calls.config.push({ method: request.method(), url: request.url(), headers: request.headers() });
+      // A host's own answer instead of the Lumen server's; null is no answer.
+      if (configReply) {
+        const reply = configReply();
+        void (reply ? request.respond(reply) : request.abort("connectionrefused"));
+        return;
+      }
       void request.respond(jsonResponse(configFactory()));
       return;
     }
@@ -617,6 +623,88 @@ const auditLibraryUnavailable = async () => {
     assert.equal(await page.evaluate(() => window.lumenLibraryDrill === true), true, "a library search tool that could not load reloaded the page");
   } finally {
     await context.close().catch(() => {});
+  }
+};
+
+// A static host serves the app and has no AI server behind it. Nothing is
+// broken there, so the tutor says so once, offers On-device Lite, never shows
+// the host's own page or error, and stops asking. A server that is there and
+// fails keeps its error and the automatic retry, and so does an installed app
+// that is offline. LUMEN_AI_UI_CASES=no-server runs only these cases.
+const NO_SERVER_HEADING = "The detailed tutor runs on your own Mac";
+const NO_SERVER_TEXT = "This hosted copy has no AI server, so it can't answer here. On-device Lite can: it runs in this browser, after a download of about 710 MB that you approve first. Lessons, notes and reviews work as usual.";
+const auditNoServer = async () => {
+  const hosts = {
+    "404 as plain text": { status: 404, contentType: "text/plain; charset=utf-8", body: "The page could not be found\n\nNOT_FOUND\n" },
+    // What such a host answers to the app, whose request asks for JSON.
+    "404 as JSON": { status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "NOT_FOUND", message: "The page could not be found" } }) },
+    "its index page": { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><title>NOT_FOUND</title><p>The page could not be found</p>" },
+  };
+  for (const [host, reply] of Object.entries(hosts)) {
+    const label = `a host that answers with ${host}`;
+    const { context, page, calls } = await newIsolatedPage(label, { mocks: { configReply: () => reply } });
+    try {
+      await page.goto(`${baseUrl}#/ai`, { waitUntil: "networkidle2", timeout: 30_000 });
+      await page.waitForSelector(".ai-tutor__connection:not(.ai-tutor__connection--checking)", { timeout: 10_000 });
+      const checks = calls.config.length;
+      const shown = await page.evaluate(() => {
+        const text = (selector) => document.querySelector(selector)?.textContent.replace(/\s+/g, " ").trim() ?? null;
+        const line = document.querySelector(".ai-tutor__connection");
+        const alarm = document.createElement("span");
+        alarm.style.color = "var(--ai-tutor-danger)";
+        line.append(alarm);
+        const red = getComputedStyle(alarm).color;
+        alarm.remove();
+        return {
+          state: line.className.match(/ai-tutor__connection--(\S+)/)?.[1],
+          status: text(".ai-tutor__connection > span"),
+          red: getComputedStyle(line).color === red,
+          warning: Boolean(line.querySelector(".lucide-triangle-alert")),
+          heading: text(".ai-tutor__setup-card h3"),
+          text: text(".ai-tutor__setup-card p"),
+          send: document.querySelector(".ai-tutor__send").disabled,
+          reason: text(".ai-tutor__disabled-reason"),
+        };
+      });
+      assert.deepEqual(shown, {
+        state: "disabled",
+        status: "No AI server on this copy.",
+        red: false,
+        warning: false,
+        heading: NO_SERVER_HEADING,
+        text: NO_SERVER_TEXT,
+        send: true,
+        reason: "Generation is unavailable because this copy has no AI server.",
+      }, `${label}: the tutor did not explain itself calmly`);
+      await new Promise((resolve) => setTimeout(resolve, 12_000));
+      assert.equal(calls.config.length, checks, `${label} was asked again within 12 seconds`);
+      assert.doesNotMatch(await page.evaluate(() => document.documentElement.outerHTML), /could not be found|NOT_FOUND/, `${label}: its reply reached the page`);
+      await clickByText(page, ".ai-tutor__setup-card button", "Use On-device Lite instead");
+      await page.waitForSelector('.ai-learning-studio[data-ai-engine="phone-local"] .phone-local-ai', { timeout: 10_000 });
+      assert.equal(calls.respond.length, 0, `${label} was sent a question`);
+    } finally {
+      await context.close().catch(() => {});
+    }
+  }
+
+  const failures = {
+    "500": jsonResponse({ ok: false, error: { code: "INTERNAL_ERROR", message: "The Lumen server failed." } }, 500),
+    "503 from a proxy": { status: 503, contentType: "text/html", body: "<!doctype html><p>Service unavailable</p>" },
+    "no answer": null,
+  };
+  for (const [failure, reply] of Object.entries(failures)) {
+    const { context, page, calls } = await newIsolatedPage(`config ${failure}`, { mocks: { configReply: () => reply } });
+    try {
+      await page.goto(`${baseUrl}#/ai`, { waitUntil: "networkidle2", timeout: 30_000 });
+      await page.waitForSelector(".ai-tutor__connection--error", { timeout: 10_000 }).catch(() => assert.fail(`a configuration check that ended in ${failure} was not an error`));
+      assert.match(await page.$eval(".ai-tutor__connection--error button", (button) => button.textContent), /Check again/, `${failure}: no way to check again`);
+      assert.equal(await page.$(".ai-tutor__setup-card"), null, `${failure}: a server that fails was called missing`);
+      const checks = calls.config.length;
+      for (const started = Date.now(); calls.config.length === checks && Date.now() - started < 16_000;) await new Promise((resolve) => setTimeout(resolve, 250));
+      assert.ok(calls.config.length > checks, `${failure}: the tutor did not check again by itself`);
+    } finally {
+      await context.close().catch(() => {});
+    }
   }
 };
 
@@ -1195,10 +1283,16 @@ try {
     args: ["--disable-background-networking", "--no-first-run", "--no-default-browser-check", "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2"],
   });
 
-  if (process.env.LUMEN_AI_UI_CASES !== "library-unavailable") await auditChatFit();
+  if (!["library-unavailable", "no-server"].includes(process.env.LUMEN_AI_UI_CASES)) await auditChatFit();
   if (process.env.LUMEN_AI_UI_CASES === "chat-fit") {
     assert.deepEqual(runtimeErrors, [], `runtime errors: ${runtimeErrors.join(" | ")}`);
     console.log("AI UI audit passed the chat window fit checks (LUMEN_AI_UI_CASES=chat-fit).");
+    throw selectedCasesOnly;
+  }
+  if (process.env.LUMEN_AI_UI_CASES !== "library-unavailable") await auditNoServer();
+  if (process.env.LUMEN_AI_UI_CASES === "no-server") {
+    assert.deepEqual(runtimeErrors, [], `runtime errors: ${runtimeErrors.join(" | ")}`);
+    console.log("AI UI audit passed the checks for a host without an AI server (LUMEN_AI_UI_CASES=no-server).");
     throw selectedCasesOnly;
   }
   await auditLibraryUnavailable();

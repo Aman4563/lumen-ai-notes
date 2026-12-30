@@ -34,6 +34,7 @@ import {
 import {
   AI_DATA_DISCLOSURE,
   AiClientError,
+  aiServerIsMissing,
   aiRequestUtf8Bytes,
   aiClient,
 } from "../lib/aiClient";
@@ -1381,6 +1382,10 @@ export default function AiTutor({
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
+        if (aiServerIsMissing(error)) {
+          setConfigState({ status: "disabled", reason: "no-server", config: null, message: "No AI server on this copy." });
+          return;
+        }
         setConfigState({ status: "error", config: null, message: learnerErrorText(error, "The AI configuration could not be checked.") });
       });
     return () => controller.abort();
@@ -2908,11 +2913,15 @@ export default function AiTutor({
   const configIcon = configState.status === "ready" ? <ShieldCheck size={16} aria-hidden="true" />
     : configState.status === "checking" ? <LoaderCircle className="ai-tutor__spin" size={16} aria-hidden="true" />
       : configState.status === "pairing" ? <LockKeyhole size={16} aria-hidden="true" />
-        : <AlertTriangle size={16} aria-hidden="true" />;
+        // Without AI on the server nothing is broken, so nothing warns.
+        : configState.status === "disabled" ? <ServerOff size={16} aria-hidden="true" />
+          : <AlertTriangle size={16} aria-hidden="true" />;
 
   // Nothing can be generated until the server is set up or this browser is
   // paired, so those states show a focused card instead of the full composer.
   const setupRequired = configState.status === "disabled" || configState.status === "pairing";
+  // A static copy of the app, with no AI server behind it to set up.
+  const noServer = configState.reason === "no-server";
   // Losing the server or its pairing closes the options sheet for good; it
   // must not reopen by itself once the tutor is available again.
   useEffect(() => {
@@ -2939,7 +2948,7 @@ export default function AiTutor({
   };
 
   const disabledReason = configState.status === "disabled"
-    ? "Generation is unavailable because AI is not set up on this server."
+    ? noServer ? "Generation is unavailable because this copy has no AI server." : "Generation is unavailable because AI is not set up on this server."
     : configState.status === "pairing"
       ? "Pair this browser with the code from the server operator to enable generation."
       : configState.status === "insecure"
@@ -3388,10 +3397,12 @@ export default function AiTutor({
         }}>
           {setupRequired && <div className="ai-tutor__setup-card">
               {configState.status === "pairing" ? <LockKeyhole size={26} aria-hidden="true" /> : <ServerOff size={26} aria-hidden="true" />}
-              <h3>{configState.status === "pairing" ? "Pair this browser to start" : "AI is not set up on this server"}</h3>
+              <h3>{configState.status === "pairing" ? "Pair this browser to start" : noServer ? "The detailed tutor runs on your own Mac" : "AI is not set up on this server"}</h3>
               <p>{configState.status === "pairing"
                 ? "This server asks for a one-time code from its operator. Enter it above; this browser remembers the pairing."
-                : "The host has not enabled the local model, so the Mac tutor cannot answer here. Your lessons, notes and reviews work as usual."}</p>
+                : noServer
+                  ? "This hosted copy has no AI server, so it can't answer here. On-device Lite can: it runs in this browser, after a download of about 710 MB that you approve first. Lessons, notes and reviews work as usual."
+                  : "The host has not enabled the local model, so the Mac tutor cannot answer here. Your lessons, notes and reviews work as usual."}</p>
               {configState.status === "disabled" && onUseOnDevice && <button className="ai-tutor__button ai-tutor__button--secondary" type="button" onClick={onUseOnDevice}><Cpu size={16} aria-hidden="true" /> Use On-device Lite instead</button>}
             </div>}
           {history.length === 0 && !activeResponse ? (setupRequired || (practiceVisible && practiceQuestion) ? null : (
