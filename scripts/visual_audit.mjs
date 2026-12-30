@@ -4,6 +4,7 @@ import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import { startApplicationServer, silentLogger } from "../server/server.mjs";
 import contentIndex from "../src/generated/content-index.json" with { type: "json" };
+import { createReviewItem } from "../src/lib/review.js";
 import { settled } from "./audit_waits.mjs";
 
 const baseUrl = process.env.LUMEN_URL || "http://127.0.0.1:4173/";
@@ -236,10 +237,12 @@ const serverStoppedChecks = async (readerId, readerTitle) => {
   return `Read, AI Tutor, Whiteboard, Review, Device evidence, the Notebook, and Settings opened after a Home-only visit, every route screen loaded from the cache, and the Notebook and Settings opened in a launch taken offline; the repair sequence reinstalled the route screens; a visited lecture reloaded (${lectureChars} characters)`;
 };
 
+// The curriculum as the index has it: every number Home shows must come from here.
 const chapters = contentIndex.filter((doc) => doc.partNumber > 0 && !doc.isIndex);
 const partPages = contentIndex.filter((doc) => doc.partNumber > 0 && doc.isIndex);
 const byTitleLength = (left, right) => right.title.length - left.title.length;
 const withoutPrefix = (title) => title.replace(/^Part \d+\s+[—-]\s+/, "");
+const minutesOf = (docs) => docs.reduce((sum, doc) => sum + doc.minutes, 0);
 
 const openPage = async (width, textSize = "") => {
   const context = await browser.createBrowserContext();
@@ -274,6 +277,88 @@ const openHomeWith = async (page, record) => {
   await page.evaluate(() => { location.hash = "#/home"; });
   await page.reload({ waitUntil: "networkidle2", timeout: 30_000 });
   await page.waitForSelector(".dashboard-page");
+};
+
+const readHome = (page) => page.evaluate(() => {
+  const root = document.querySelector(".dashboard-page");
+  const text = (node) => (node?.innerText || "").replace(/\s+/g, " ").trim();
+  const names = [...root.querySelectorAll("[aria-label], [title]")].flatMap((node) => [node.getAttribute("aria-label"), node.getAttribute("title")]).filter(Boolean);
+  const tiles = document.querySelector(".today-widgets").getBoundingClientRect();
+  const wide = document.querySelector(".today-widget--wide").getBoundingClientRect();
+  return {
+    // 0, 0% and 0/8 stand alone; 10 min and Part 20 do not count.
+    zeros: `${root.innerText} ${names.join(" ")}`.split(/\s+/).map((word) => word.replace(/^[(“"]+|[.,;:)”"]+$/g, "")).filter((word) => /^0(?:%|\/\S*)?$/.test(word)),
+    headings: [...root.querySelectorAll("h1, h2")].map(text),
+    card: text(document.querySelector(".stats-card")),
+    ring: document.querySelector(".continue-card .progress-ring")?.innerText.trim() ?? null,
+    tiles: [...document.querySelectorAll(".today-widget")].map(text),
+    tileGap: Math.round(tiles.width - wide.width),
+    rows: [...document.querySelectorAll(".mastery-row")].map((row) => ({
+      number: row.querySelector(".mastery-part").textContent,
+      title: text(row.querySelector(".mastery-copy strong")),
+      line: text(row.querySelector(".mastery-copy span")),
+      pill: text(row.querySelector(".mastery-state")),
+      text: text(row),
+      target: Math.round(row.querySelector(".mastery-copy button")?.getBoundingClientRect().height ?? 0),
+      tooltip: row.title,
+    })),
+  };
+});
+
+// Home says what is inside until there is something of the learner's to
+// count, and lists every Part once.
+const homeChecks = async () => {
+  for (const width of [390, 1440]) {
+    const { context, page } = await openPage(width);
+    const label = `Home at ${width}px`;
+    try {
+      const fresh = await readHome(page);
+      assert(fresh.zeros.length === 0, `${label}, nothing started: ${fresh.zeros.length} bare zeros (${[...new Set(fresh.zeros)].join(" ")})`);
+      assert(fresh.rows.length === partPages.length, `${label} lists ${fresh.rows.length} of ${partPages.length} Parts`);
+      assert(fresh.headings.includes(`${partPages.length} parts, in order`), `${label}: the list's heading does not count its Parts (${fresh.headings.join(" | ")})`);
+      const order = ["Learn deeply.", "Chapter 1", "Today’s plan", `${partPages.length} parts, in order`, "Curriculum map", "Study goal", "Read →"].map((start) => fresh.headings.findIndex((heading) => heading.startsWith(start)));
+      assert(order.every((position, index) => position >= 0 && (!index || position > order[index - 1])), `${label}: its sections are out of order (${fresh.headings.join(" | ")})`);
+      const inside = `What’s inside ${chapters.length} chapters in ${partPages.length} parts Reading time about ${Math.round(minutesOf(chapters) / 60)} hours Account None needed Your notes Saved on this device`;
+      assert(fresh.card.toLowerCase() === inside.toLowerCase(), `${label}: the card beside Up next reads “${fresh.card}”, not “${inside}”`);
+      assert(fresh.ring === null, `${label}: a progress ring with nothing read (${fresh.ring})`);
+      assert(fresh.tiles.length === 1 && fresh.tileGap === 0, `${label}: the reading tile should stand alone and fill its row (${fresh.tiles.join(" | ")}; ${fresh.tileGap}px free)`);
+      const rowProblems = fresh.rows.flatMap((row, index) => {
+        const own = chapters.filter((doc) => doc.partNumber === index + 1);
+        const title = withoutPrefix(partPages.find((doc) => doc.partNumber === index + 1).title);
+        const line = `${own.length} ${own.length === 1 ? "chapter" : "chapters"} · ${minutesOf(own)} min`;
+        const plain = row.text === `${String(index + 1).padStart(2, "0")} ${title} ${line}` && row.title === title && row.line === line && !row.tooltip;
+        return [...(plain ? [] : [`${JSON.stringify(row)} is not just “${title}” and “${line}”`]), ...(row.target >= 44 ? [] : [`“${row.title}” is a ${row.target}px target`])];
+      });
+      assert(rowProblems.length === 0, `${label}, nothing started: ${rowProblems.length} problems in the list of Parts: ${rowProblems.slice(0, 2).join("; ")}`);
+
+      // One finished chapter: the pulse is back, with only what is above zero.
+      const first = chapters.filter((doc) => doc.partNumber === 1);
+      await openHomeWith(page, { progress: { [first[0].id]: 1 }, recent: [first[0].id] });
+      const read = await readHome(page);
+      const percent = Math.round(100 / chapters.length);
+      assert(read.card.toLowerCase() === `study pulse 1 lecture completed overall progress ${percent}%`, `${label}, one chapter read: the card reads “${read.card}”`);
+      assert(read.ring === null, `${label}, one chapter read: the next, unopened chapter shows a ring (${read.ring})`);
+      assert(read.rows[0].line === `1/${first.length} chapters` && /reading/i.test(read.rows[0].pill) && /Finish the remaining chapters\./.test(read.rows[0].text), `${label}, one chapter read: Part 1 lost its state (${read.rows[0].text})`);
+      assert(!read.rows[1].pill, `${label}, one chapter read: Part 2 was not started and has a pill`);
+
+      // A chapter left in the middle: the ring says how far.
+      await openHomeWith(page, { progress: { [first[0].id]: 0.4 }, recent: [first[0].id] });
+      const middle = await readHome(page);
+      assert(middle.ring === "40%", `${label}, a chapter at 40%: the ring shows ${middle.ring}`);
+
+      // Cards but no reading, from a profile without mistakes or bookmarks.
+      const card = createReviewItem({ front: "What does a holdout estimate?", back: "Generalization.", documentId: chapters.find((doc) => doc.partNumber === 5).id });
+      await openHomeWith(page, { reviewItems: [card] });
+      const cards = await readHome(page);
+      assert(cards.tiles.length === 3 && /^1 due card$/.test(cards.tiles[0]) && /^0 open mistakes$/.test(cards.tiles[1]), `${label}, one card: the review tiles are not back (${cards.tiles.join(" | ")})`);
+      assert(cards.card.toLowerCase().startsWith("what’s inside"), `${label}, one card and nothing read: the pulse shows (${cards.card})`);
+      assert(/Check unlocks at 3 cards · 1\/3/.test(cards.rows[4].text), `${label}, one card: Part 5 does not say what its card counts for (${cards.rows[4].text})`);
+    } catch (error) {
+      assert(false, `${label} broke: ${error.message}`);
+    } finally {
+      await context.close();
+    }
+  }
 };
 
 // Uploads a note in the Notebook and shows its card in the Library.
@@ -424,7 +509,7 @@ try {
     width: window.innerWidth,
     rootWidth: document.documentElement.scrollWidth,
     title: document.title,
-    lectureCount: document.querySelectorAll(".part-tile").length,
+    partCount: document.querySelectorAll(".mastery-row").length,
     overflow: [...document.querySelectorAll("body *")]
       .filter((node) => {
         const style = getComputedStyle(node);
@@ -438,7 +523,7 @@ try {
       .slice(0, 12),
   }));
   assert(home.title === "Lumen AI Notes", "home title did not render");
-  assert(home.lectureCount > 0, "curriculum cards did not render");
+  assert(home.partCount === partPages.length, `Home lists ${home.partCount} of the ${partPages.length} Parts`);
   assert(home.rootWidth <= home.width + 1, `home has horizontal overflow: ${home.rootWidth}px in a ${home.width}px viewport`);
 
   const readerId = encodeURIComponent("notes/part-01-foundations/01-ai-ml-mental-model.md");
@@ -572,6 +657,7 @@ try {
   await page.$eval(".settings-close", (button) => button.click());
 
   await ownNoteChecks();
+  await homeChecks();
   await titleChecks();
 
   // True offline: setOfflineMode does not block service-worker fetches, so it

@@ -5064,3 +5064,18 @@ text leaves it no room; only a title of the learner's own that needs more than
 six lines there still ends in "…". `audit:visual` measures these titles at 320,
 390 and 1440 px, and at 320 px with 200% text, and checks that nothing scrolls
 sideways, that each stays in its row and that the whiteboard keeps room to draw.
+
+**Home fits somebody who has not started.** A new profile showed a card of
+zeros, a 0% ring, "0 due cards", "0 open mistakes" and 23 rows that listed what
+was missing, then eight of the Parts a second time. Until something is read,
+noted or bookmarked, the card beside "Up next" now says what is inside:
+chapters, Parts, reading time, no account, notes saved on this device. After
+that it is the Study pulse, with only the rows above zero. The ring appears
+above 0%, and the two review tiles once there has been a card or a mistake.
+One list of all Parts, above the curriculum map, replaces the mastery list and
+the eight tiles. A title opens its Part. A Part with progress, cards or a
+readiness check shows what it showed before. The numbers come from the content
+index (`src/lib/homeSummary.js`, with its own test). `audit:visual` looks for
+bare zeros and reads Home with nothing started, one chapter read, a chapter at
+40% and one card; `audit:controls` opens Parts from the list by touch and
+keyboard.
