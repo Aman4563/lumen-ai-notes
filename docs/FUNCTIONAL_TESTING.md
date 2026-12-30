@@ -5052,3 +5052,15 @@ the automatic retry. The line is neutral on a server with AI switched off too.
 `src/lib/aiClient.test.mjs` covers 5 answers that mean no server and 10
 failures that don't. `LUMEN_AI_UI_CASES=no-server npm run audit:ai-ui` runs the
 browser cases alone.
+
+**Titles wrap instead of being cut.** Home's list of Parts, the menu, the
+library's cards, the reader's bar, its previous and next buttons and the
+whiteboard's header ended long titles in "…": at 390 px that was every Part on
+Home. Titles now wrap and their row grows. Home's list drops "Part 1 — " beside
+the number 01. On a phone the reader's bar says "Part 1 · Chapter 1", with the
+Part's full title in the tooltip. Library descriptions show four lines instead
+of three. On a phone's whiteboard the title stands above the buttons when large
+text leaves it no room; only a title of the learner's own that needs more than
+six lines there still ends in "…". `audit:visual` measures these titles at 320,
+390 and 1440 px, and at 320 px with 200% text, and checks that nothing scrolls
+sideways, that each stays in its row and that the whiteboard keeps room to draw.

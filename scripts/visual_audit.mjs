@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import { startApplicationServer, silentLogger } from "../server/server.mjs";
+import contentIndex from "../src/generated/content-index.json" with { type: "json" };
+import { settled } from "./audit_waits.mjs";
 
 const baseUrl = process.env.LUMEN_URL || "http://127.0.0.1:4173/";
 const chromePath = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -234,15 +236,154 @@ const serverStoppedChecks = async (readerId, readerTitle) => {
   return `Read, AI Tutor, Whiteboard, Review, Device evidence, the Notebook, and Settings opened after a Home-only visit, every route screen loaded from the cache, and the Notebook and Settings opened in a launch taken offline; the repair sequence reinstalled the route screens; a visited lecture reloaded (${lectureChars} characters)`;
 };
 
-const openPage = async (width) => {
+const chapters = contentIndex.filter((doc) => doc.partNumber > 0 && !doc.isIndex);
+const partPages = contentIndex.filter((doc) => doc.partNumber > 0 && doc.isIndex);
+const byTitleLength = (left, right) => right.title.length - left.title.length;
+const withoutPrefix = (title) => title.replace(/^Part \d+\s+[—-]\s+/, "");
+
+const openPage = async (width, textSize = "") => {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   const phone = width < 700;
   await page.setViewport({ width, height: phone ? 844 : 900, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone });
   page.on("pageerror", (error) => runtimeErrors.push(`${width}px: ${error.message}`));
+  // Larger text from the first paint, as a browser's text-size setting gives.
+  if (textSize) await page.evaluateOnNewDocument((size) => {
+    const apply = () => { document.documentElement.style.fontSize = size; };
+    if (document.documentElement) apply();
+    else new MutationObserver((_, observer) => { if (document.documentElement) { observer.disconnect(); apply(); } }).observe(document, { childList: true });
+  }, textSize);
   await page.goto(`${baseUrl}#/home`, { waitUntil: "networkidle2", timeout: 30_000 });
   await page.waitForSelector(".dashboard-page");
   return { context, page };
+};
+
+// Stores exactly these study records, as an older build may have left them
+// (a missing field stays missing), and opens Home with them.
+const openHomeWith = async (page, record) => {
+  await page.evaluate((recordJson) => new Promise((resolve, reject) => {
+    const request = indexedDB.open("lumen-ai-notes", 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const transaction = request.result.transaction("study-data", "readwrite");
+      transaction.objectStore("study-data").put(JSON.parse(recordJson), "profile");
+      transaction.oncomplete = () => { request.result.close(); resolve(); };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  }), JSON.stringify(record));
+  await page.evaluate(() => { location.hash = "#/home"; });
+  await page.reload({ waitUntil: "networkidle2", timeout: 30_000 });
+  await page.waitForSelector(".dashboard-page");
+};
+
+// Uploads a note in the Notebook and shows its card in the Library.
+const openOwnNote = async (page, markdown) => {
+  await page.evaluate(() => { location.hash = "#/notebook"; });
+  await page.waitForSelector('.notebook-actions input[type="file"]');
+  await page.$eval('.notebook-actions input[type="file"]', (input, text) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([text], "own.md", { type: "text/markdown" }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, markdown);
+  await page.waitForSelector(".notebook-document-row", { timeout: 10_000 });
+  await page.evaluate(() => { location.hash = "#/library"; });
+  await page.waitForSelector(".filter-row button");
+  await page.$$eval(".filter-row button", (buttons) => buttons.find((button) => button.textContent.trim() === "My uploads").click());
+  await page.waitForFunction(() => document.querySelectorAll(".library-page .document-card").length === 1, { timeout: 5_000 });
+};
+
+// A title that cannot be read in full is no title: it wraps, whatever the width.
+const titleChecks = async () => {
+  const longestPart = [...partPages].sort(byTitleLength)[0];
+  const longestChapter = [...chapters].sort(byTitleLength)[0];
+  const beside = contentIndex[contentIndex.indexOf(longestChapter) - 1];
+  const inLongestPart = chapters.find((doc) => doc.partNumber === longestPart.partNumber);
+  const show = async (page, hash, ready) => {
+    await page.evaluate((value) => { location.hash = value; }, hash);
+    await page.waitForSelector(ready, { timeout: 15_000 });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+  for (const [width, textSize] of [[320], [320, "200%"], [390], [1440]]) {
+    const { context, page } = await openPage(width, textSize);
+    const at = `at ${width}px${textSize ? ` and ${textSize} text` : ""}`;
+    const readable = async (screen, selectors) => {
+      const problems = await page.evaluate((list) => list.flatMap(([selector, atLeast]) => {
+        const nodes = [...document.querySelectorAll(selector)].filter((node) => node.checkVisibility());
+        // Nothing to measure must never count as nothing cut.
+        if (nodes.length < atLeast) return [`${selector}: ${nodes.length} shown, ${atLeast} expected`];
+        return nodes.flatMap((node) => {
+          const name = `${selector} “${node.textContent.trim().slice(0, 60)}”`;
+          if (!node.clientWidth || !node.clientHeight) return [`${name} has no box to measure`];
+          if (node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 2) return [`${name} needs ${node.scrollWidth}×${node.scrollHeight}px and has ${node.clientWidth}×${node.clientHeight}px`];
+          const box = node.getBoundingClientRect();
+          if (box.right > innerWidth + 1 || box.left < -1) return [`${name} runs off the screen`];
+          // Readable also means that no other text of the list lies across it.
+          const row = node.closest("button, article, header, .reader-toolbar").getBoundingClientRect();
+          return box.top < row.top - 1 || box.bottom > row.bottom + 1 ? [`${name} runs out of its row`] : [];
+        });
+      }), selectors);
+      assert(problems.length === 0, `${screen} ${at} cuts ${problems.length} titles: ${problems.slice(0, 4).join("; ")}`);
+      const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert(sideways <= 1, `${screen} ${at} scrolls sideways by ${sideways}px`);
+    };
+    try {
+      await openHomeWith(page, { progress: { [longestChapter.id]: 0.4 }, recent: [longestChapter.id, longestPart.id, ...[...chapters].sort(byTitleLength).slice(1, 4).map((doc) => doc.id)] });
+      await readable("Home", [[".mastery-copy strong", partPages.length], [".document-card-copy > strong", 4], [".continue-card h2", 1], [".today-widget--wide span", 1]]);
+      if (width < 981) {
+        await page.$eval(".menu-button", (button) => button.click());
+        await page.waitForSelector(".app-sidebar.open");
+        await settled(page, `the menu ${at}`, { selector: ".app-sidebar" });
+      }
+      await readable("The menu", [[".sidebar-parts strong", partPages.length]]);
+      if (width < 981) await page.$eval(".sidebar-close", (button) => button.click());
+      await show(page, "#/library", ".library-page .document-card");
+      await readable("The library", [[".document-card-copy > strong", 20]]);
+
+      await show(page, `#/read/${encodeURIComponent(inLongestPart.id)}`, ".reader-view .markdown-body h1");
+      await readable("A chapter", [[".reader-crumb > span", 1]]);
+      const crumb = await page.$eval(".reader-crumb > span", (node) => ({ text: node.textContent, title: node.title }));
+      const expected = width < 700 ? `Part ${inLongestPart.partNumber} · Chapter ${inLongestPart.chapterNumber}` : longestPart.title;
+      assert(crumb.text === expected && crumb.title === longestPart.title, `a chapter ${at} is labelled “${crumb.text}” (${crumb.title}), not “${expected}”`);
+      await show(page, `#/read/${encodeURIComponent(beside.id)}`, ".document-pagination button.next");
+      await page.waitForFunction((title) => document.querySelector(".document-pagination button.next")?.textContent.includes(title), { timeout: 15_000 }, longestChapter.title);
+      await readable("A chapter's end", [[".document-pagination button span", 2]]);
+      if (width < 700) {
+        // Pages without a chapter number never invent one.
+        await show(page, `#/read/${encodeURIComponent(longestPart.id)}`, ".reader-view .markdown-body h1");
+        await page.waitForFunction((title) => document.querySelector(".reader-view .markdown-body h1")?.textContent.includes(title), { timeout: 15_000 }, withoutPrefix(longestPart.title));
+        assert(await page.$eval(".reader-crumb > span", (node) => node.textContent) === `Part ${longestPart.partNumber}`, "a Part's own page is not labelled with its number alone");
+        await show(page, "#/read/notes%2F00-roadmap.md", ".reader-view .markdown-body h1");
+        await page.waitForFunction(() => /Roadmap/.test(document.querySelector(".reader-view .markdown-body h1")?.textContent || ""), { timeout: 15_000 });
+        assert(await page.$eval(".reader-crumb > span", (node) => node.textContent) === "Curriculum guides", "a guide lost its label");
+      }
+      await show(page, `#/board/${encodeURIComponent(longestPart.id)}`, ".board-canvas");
+      await readable("The whiteboard", [[".board-header h1", 1]]);
+      // The least the responsive audit accepts on any screen.
+      const drawing = await page.$eval(".board-canvas", (node) => node.getBoundingClientRect().height);
+      assert(drawing >= 120, `the whiteboard's title ${at} leaves ${Math.round(drawing)}px to draw on`);
+      if (width === 320) {
+        // A learner's own title can be one endless word.
+        const word = "Heteroscedasticity".repeat(4);
+        await openOwnNote(page, `# ${word}\n\nOne sentence.`);
+        await readable("An endless word in the library", [[".document-card-copy > strong", 1]]);
+        await page.click(".library-page .document-card");
+        await page.waitForSelector(".reader-view .markdown-body h1", { timeout: 15_000 });
+        await show(page, await page.evaluate(() => location.hash.replace("#/read/", "#/board/")), ".board-canvas");
+        await readable("An endless word on the whiteboard", [[".board-header h1", 1]]);
+        await show(page, "#/notebook", ".notebook-document-row");
+        await readable("An endless word in the notebook", [[".notebook-document-row .document-card-copy > strong", 1]]);
+        const id = "custom/endless.md";
+        await openHomeWith(page, { customDocuments: [{ id, title: word, raw: `# ${word}\n\nOne sentence.` }], progress: { [id]: 0.4 }, recent: [id], lastDocumentId: id });
+        await page.waitForFunction((title) => document.querySelector(".continue-card h2")?.textContent === title, { timeout: 5_000 }, word);
+        await readable("An endless word on Home", [[".continue-card h2", 1], [".today-widget--wide span", 1]]);
+      }
+    } catch (error) {
+      assert(false, `titles ${at} broke: ${error.message}`);
+    } finally {
+      await context.close();
+    }
+  }
 };
 
 // A learner's own note gets its card text by the same rule as the lectures,
@@ -250,19 +391,7 @@ const openPage = async (width) => {
 const ownNoteChecks = async () => {
   const { context, page } = await openPage(390);
   try {
-    await page.evaluate(() => { location.hash = "#/notebook"; });
-    await page.waitForSelector('.notebook-actions input[type="file"]');
-    await page.$eval('.notebook-actions input[type="file"]', (input) => {
-      const transfer = new DataTransfer();
-      transfer.items.add(new File(["# My own note\n\n- a list item that is long enough to be taken for prose\n\n| a | table |\n|---|---|\n\nThe first sentence. And the start of ano"], "own.md", { type: "text/markdown" }));
-      input.files = transfer.files;
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await page.waitForFunction(() => document.querySelector(".notebook-document-row")?.textContent.includes("My own note"), { timeout: 10_000 });
-    await page.evaluate(() => { location.hash = "#/library"; });
-    await page.waitForSelector(".filter-row button");
-    await page.$$eval(".filter-row button", (buttons) => buttons.find((button) => button.textContent.trim() === "My uploads").click());
-    await page.waitForFunction(() => document.querySelectorAll(".library-page .document-card").length === 1, { timeout: 5_000 });
+    await openOwnNote(page, "# My own note\n\n- a list item that is long enough to be taken for prose\n\n| a | table |\n|---|---|\n\nThe first sentence. And the start of ano");
     const teaser = await page.$eval(".library-page .document-card p", (node) => node.textContent);
     assert(teaser === "The first sentence.", `an uploaded note's card reads “${teaser}”`);
   } catch (error) {
@@ -443,6 +572,7 @@ try {
   await page.$eval(".settings-close", (button) => button.click());
 
   await ownNoteChecks();
+  await titleChecks();
 
   // True offline: setOfflineMode does not block service-worker fetches, so it
   // cannot prove anything about the offline cache. Each case below gets its

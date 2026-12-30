@@ -484,6 +484,9 @@ function GoalPartsField({ saved, onSave }) {
   return <label><span>Target Parts <small>numbers 1–23, separated by commas</small></span><input className="text-input" value={draft} onFocus={() => { editingRef.current = true; }} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} placeholder="e.g. 5, 6, 9" aria-label="Goal target Parts" aria-describedby="goal-parts-note" /><small className="goal-parts-note" id="goal-parts-note" role="status">{note}</small></label>;
 }
 
+// Next to its number, a Part's title goes without the "Part 1 — " in front.
+const partName = (title) => String(title || "").replace(/^Part \d+\s+[—-]\s+/, "");
+
 // Shape cues that pair with each mastery color on the curriculum map and legend.
 const CONCEPT_STATE_ICONS = { reading: BookOpen, read: Check, practicing: RefreshCw, mastered: Star };
 
@@ -622,7 +625,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
                   {map.nodes.map((node) => {
                     const startId = parts.find((part) => part.number === node.partNumber)?.startId;
                     const StateIcon = CONCEPT_STATE_ICONS[node.state];
-                    const name = String(node.partTitle || "").replace(/^Part \d+\s+[—-]\s+/, "");
+                    const name = partName(node.partTitle);
                     return (
                       <button key={node.partNumber} className={`concept-node state-${node.state}`} style={{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }} data-part={node.partNumber} tabIndex={node.partNumber === tabbable ? 0 : -1} onFocus={() => setMapFocus(node.partNumber)} onClick={() => startId && onOpen(startId)} aria-label={`Part ${node.partNumber}: ${name} — ${masteryLabel(node.state)}, ${node.readPercent}% read`} title={`Part ${node.partNumber} · ${name} — ${masteryLabel(node.state)}, ${node.readPercent}% read`} type="button">
                         <span aria-hidden="true">{node.partNumber}</span>
@@ -654,7 +657,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
             const checkable = part.activeCards >= MIN_ASSESSMENT_POOL;
             return <article className={`mastery-row state-${part.state}`} key={part.partNumber} title={`${part.reason} Next: ${part.nextAction}`}>
               <span className="mastery-part">{String(part.partNumber).padStart(2, "0")}</span>
-              <div className="mastery-copy"><strong>{part.partTitle}</strong><span>{part.completedChapters}/{part.chapters} chapters{part.activeCards ? ` · ${part.masteredCards}/${part.activeCards} cards mastered` : ""}{part.overdueCards ? ` · ${part.overdueCards} overdue` : ""}{lastCheck ? ` · last check ${lastCheck.percent}%` : ""}</span><small className="mastery-next">{part.nextAction}</small></div>
+              <div className="mastery-copy"><strong>{partName(part.partTitle)}</strong><span>{part.completedChapters}/{part.chapters} chapters{part.activeCards ? ` · ${part.masteredCards}/${part.activeCards} cards mastered` : ""}{part.overdueCards ? ` · ${part.overdueCards} overdue` : ""}{lastCheck ? ` · last check ${lastCheck.percent}%` : ""}</span><small className="mastery-next">{part.nextAction}</small></div>
               <div className="mastery-row-actions">{checkable
                 ? <button className="text-button mastery-check" onClick={() => onStartAssessment(part.partNumber)} aria-label={`Check Part ${part.partNumber} readiness`} type="button">Check readiness</button>
                 : <small className="mastery-check-hint">Check unlocks at {MIN_ASSESSMENT_POOL} cards · {part.activeCards}/{MIN_ASSESSMENT_POOL}</small>}<span className={`mastery-state state-${part.state}`}>{masteryLabel(part.state)}</span></div>
@@ -672,7 +675,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
             return (
               <button className="part-tile" key={part.number} onClick={() => onOpen(part.startId)} type="button">
                 <div className="part-number">{String(part.number).padStart(2, "0")}</div>
-                <strong>{part.title.replace(/^Part \d+\s+[—-]\s+/, "")}</strong>
+                <strong>{partName(part.title)}</strong>
                 <span>{part.documents.length - 1} {part.documents.length - 1 === 1 ? "lecture" : "lectures"} · {part.minutes} min</span>
                 {partValue > 0 && <div className="mini-progress" aria-hidden="true"><span style={{ width: `${partValue * 100}%` }} /></div>}
               </button>
@@ -912,7 +915,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
         {chip("progress", "In progress")}
         {chip("recent", "Recent")}
         {hasUploads && chip("uploads", "My uploads")}
-        {parts.map((part) => chip(String(part.number), `Part ${part.number}`, { key: part.number, "aria-label": `Part ${part.number}: ${part.title.replace(/^Part \d+\s+[—-]\s+/, "")}`, title: part.title }))}
+        {parts.map((part) => chip(String(part.number), `Part ${part.number}`, { key: part.number, "aria-label": `Part ${part.number}: ${partName(part.title)}`, title: part.title }))}
       </div>
       <div className="library-results-toolbar"><div className="library-results-meta"><span>{countLabel}</span>{normalized && <span>for “{query}”</span>}{capped && <span className="library-results-cap">· add a word or a Part filter to narrow</span>}</div><div className="library-view-controls"><label><span>Sort</span><select className="ui-select ui-select--sm" value={normalized || sortBy !== "curriculum" ? sortBy : "smart"} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort library results"><option value="smart">{normalized ? "Relevance" : "Curriculum order"}</option>{normalized && <option value="curriculum">Curriculum order</option>}<option value="recent">Recently opened</option><option value="progress">Most progress</option><option value="shortest">Shortest first</option><option value="title">Title A–Z</option></select></label><div role="group" aria-label="Library layout"><button className={layout === "grid" ? "active" : ""} aria-pressed={layout === "grid"} onClick={() => setLayout("grid")} aria-label="Grid layout" type="button"><LayoutGrid size={17} /></button><button className={layout === "list" ? "active" : ""} aria-pressed={layout === "list"} onClick={() => setLayout("list")} aria-label="List layout" type="button"><List size={18} /></button></div></div></div>
       <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
@@ -3281,7 +3284,7 @@ export default function App() {
           <div className="sidebar-divider" />
           <div className="sidebar-section-title"><span id="sidebar-curriculum-title">Curriculum</span><button onClick={() => changeView("library")} aria-label="Open library" type="button"><MoreVertical size={16} /></button></div>
           <div ref={sidebarPartsRef} className={sidebarPartsOverflow ? "sidebar-parts has-more" : "sidebar-parts"} role="group" aria-labelledby="sidebar-curriculum-title">
-            {parts.map((part) => <button onClick={() => { setSelectedPart(String(part.number)); changeView("library"); }} key={part.number} type="button"><span>{String(part.number).padStart(2, "0")}</span><strong>{part.title.replace(/^Part \d+\s+[—-]\s+/, "")}</strong></button>)}
+            {parts.map((part) => <button onClick={() => { setSelectedPart(String(part.number)); changeView("library"); }} key={part.number} type="button"><span>{String(part.number).padStart(2, "0")}</span><strong>{partName(part.title)}</strong></button>)}
           </div>
           <button className="sidebar-settings" onClick={() => { setSidebarOpen(false); setSettingsOpen(true); }} type="button"><Settings size={19} aria-hidden="true" /><span>Settings</span>{!online && <WifiOff className="connection-icon" size={15} aria-hidden="true" />}<span className={online ? "online-dot" : "offline-dot"} aria-hidden="true" /><span className="visually-hidden">{online ? " (online)" : " (offline)"}</span></button>
         </nav>
