@@ -46,8 +46,29 @@ jobs:
         run: npm run audit:ai-eval
       - name: Production build and app/PWA audit
         run: npm run audit:app
+
+  # The browser suites take longer than all other checks together, so they run
+  # in parts side by side. `--part` divides the list in scripts/check_browser.mjs:
+  # a new suite there is in one of the parts by itself.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install exactly from the lockfile
+        run: npm ci
+      - name: Production build
+        run: npm run build
       - name: Browser workflows
-        run: npm run check:browser
+        run: npm run check:browser -- --part=${{ matrix.part }}
         env:
           LUMEN_LAYOUT_ARTIFACTS: ${{ runner.temp }}/lumen-responsive-results
       - name: Responsive audit evidence
