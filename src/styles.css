@@ -5007,6 +5007,47 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   font-size: 0.78rem;
 }
 
+/* Stored work that could not be read: the start screen, and in place of a
+   whiteboard's canvas. */
+.read-failure {
+  display: grid;
+  max-width: 460px;
+  justify-items: center;
+  gap: 13px;
+  padding: 0 24px;
+  color: var(--ink);
+  text-align: center;
+}
+
+.read-failure :is(h1, h2) {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.read-failure p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.read-failure-status { min-height: 1.5em; }
+
+/* The tools have nothing to work on until the board is read. */
+.board-view:has(.board-unreadable) [inert] { opacity: 0.45; }
+
+.board-unreadable {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  background: var(--paper);
+}
+
 .loading-line {
   width: 160px;
   height: 3px;

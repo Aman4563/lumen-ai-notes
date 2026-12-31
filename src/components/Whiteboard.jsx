@@ -38,6 +38,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import ReadFailure from "./ReadFailure.jsx";
 import { getData, normalizeBoardDocument, updateDataGuarded } from "../lib/db";
 import { createId } from "../lib/id.js";
 import { boardPageToSvg } from "../lib/boardSvg.js";
@@ -509,6 +510,9 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   const [pendingText, setPendingText] = useState(null);
   const [renamingPage, setRenamingPage] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(1);
+  const [readFailure, setReadFailure] = useState(null);
+  const unreadable = !loaded && readFailure?.documentId === documentId;
   const [saveStatus, setSaveStatus] = useState("saved");
 
   boardRef.current = board;
@@ -669,23 +673,28 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
         knownConflictIdsRef.current = new Set(normalized.syncMeta.conflicts.map((conflict) => conflict.id));
         historyRef.current = { past: [], future: [] };
         syncHistoryCounts();
+        loadedDocumentRef.current = documentId;
+        setLoaded(true);
       })
       .catch(() => {
         if (!active) return;
+        // Not loaded, so nothing is saved for this board: an empty one must
+        // not stand in for a drawing that could not be read.
         const empty = createBoard();
         setBoard(empty);
         boardRef.current = empty;
         boardBaseRef.current = empty;
-        notify?.("The saved whiteboard could not be restored.", "error");
-      })
-      .finally(() => {
-        if (active) {
-          loadedDocumentRef.current = documentId;
-          setLoaded(true);
-        }
+        setReadFailure((current) => ({ documentId, attempt: readAttempt, failures: current?.documentId === documentId ? current.failures + 1 : 1 }));
       });
     return () => { active = false; };
-  }, [documentId, notify]);
+  }, [documentId, readAttempt]);
+
+  // The button that was pressed is gone; the keyboard goes on in the drawing.
+  useEffect(() => {
+    if (!loaded || !readFailure) return;
+    setReadFailure(null);
+    if (readFailure.documentId === documentId) canvasRef.current?.focus({ preventScroll: true });
+  }, [documentId, loaded, readFailure]);
 
   useEffect(() => {
     if (!loaded || loadedDocumentRef.current !== documentId || replacementBlockedRef.current) return undefined;
@@ -1545,7 +1554,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
     // An open in-page select picker (issue #92) focuses its <option>, so the
     // select is matched as an ancestor, not only as the target.
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.closest?.("select") || target?.isContentEditable) return;
-    if (pendingText || renamingPage || target?.closest?.('[role="dialog"], [aria-modal="true"], [role="menu"]') || document.querySelector('[aria-modal="true"]')) return;
+    if (unreadable || pendingText || renamingPage || target?.closest?.('[role="dialog"], [aria-modal="true"], [role="menu"]') || document.querySelector('[aria-modal="true"]')) return;
     const canvas = canvasRef.current;
     const onCanvas = target === canvas;
     if (!onCanvas && target !== document.body && target !== document.documentElement && !rootRef.current?.contains(target)) return;
@@ -1943,22 +1952,22 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   ].map(([key, label, title, Icon, action]) => <button key={key} onClick={fromPanel(action)} aria-label={label} title={title} type="button"><Icon size={17} />{withLabel && <span>{label}</span>}</button>);
 
   return <section ref={rootRef} className={`board-view advanced-board${compact ? " board-compact" : ""}`} aria-label={`Whiteboard for ${documentTitle}`}>
-    <header className="board-header"><div><span className="eyebrow">Linked whiteboard · {activePage.name}</span><h1 ref={titleRef} title={documentTitle}>{documentTitle}</h1></div><div className="board-header-actions"><input ref={boardFileRef} type="file" accept="application/json,.json" hidden onChange={importBoardJson} /><button className="button ghost board-import" onClick={() => boardFileRef.current?.click()} aria-label="Import a board JSON file" title="Import a board JSON file" type="button"><Import size={16} /><span>Import</span></button><div className="board-menu"><button ref={exportToggleRef} className="button secondary board-export-toggle" data-board-toggle="export" onClick={() => togglePanel("export")} aria-haspopup="menu" aria-expanded={openPanel === "export"} aria-controls="board-export-menu" title="Export this page or the whole board" type="button"><Download size={17} /><span>Export</span><ChevronDown size={15} /></button><div id="board-export-menu" className="board-menu-list" data-board-panel="export" role="menu" aria-label="Export" hidden={openPanel !== "export"} onKeyDown={onMenuKeyDown}><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoard)} type="button"><ImageIcon size={18} /><span><strong>PNG image</strong><small>This page, high resolution</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportSvg)} type="button"><Shapes size={18} /><span><strong>SVG image</strong><small>This page, scalable vector</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoardJson)} type="button"><FileJson size={18} /><span><strong>Board JSON</strong><small>Every page, re-importable</small></span></button></div></div></div></header>
+    <header className="board-header"><div><span className="eyebrow">Linked whiteboard · {activePage.name}</span><h1 ref={titleRef} title={documentTitle}>{documentTitle}</h1></div><div className="board-header-actions" inert={unreadable}><input ref={boardFileRef} type="file" accept="application/json,.json" hidden onChange={importBoardJson} /><button className="button ghost board-import" onClick={() => boardFileRef.current?.click()} aria-label="Import a board JSON file" title="Import a board JSON file" type="button"><Import size={16} /><span>Import</span></button><div className="board-menu"><button ref={exportToggleRef} className="button secondary board-export-toggle" data-board-toggle="export" onClick={() => togglePanel("export")} aria-haspopup="menu" aria-expanded={openPanel === "export"} aria-controls="board-export-menu" title="Export this page or the whole board" type="button"><Download size={17} /><span>Export</span><ChevronDown size={15} /></button><div id="board-export-menu" className="board-menu-list" data-board-panel="export" role="menu" aria-label="Export" hidden={openPanel !== "export"} onKeyDown={onMenuKeyDown}><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoard)} type="button"><ImageIcon size={18} /><span><strong>PNG image</strong><small>This page, high resolution</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportSvg)} type="button"><Shapes size={18} /><span><strong>SVG image</strong><small>This page, scalable vector</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoardJson)} type="button"><FileJson size={18} /><span><strong>Board JSON</strong><small>Every page, re-importable</small></span></button></div></div></div></header>
 
-    <div className="board-pagebar">
+    <div className="board-pagebar" inert={unreadable}>
       <div className="board-page-controls"><Files size={17} aria-hidden="true" /><select className="ui-select ui-select--sm" value={activePage.id} onChange={(event) => switchPage(event.target.value)} aria-label="Current whiteboard page">{board.pages.map((page, index) => <option value={page.id} key={page.id}>{index + 1}. {page.name}</option>)}</select><span>{activePageIndex + 1}/{board.pages.length}</span>{compact ? panelToggle("page", "Page and view options", <Ellipsis size={19} />, { title: "Rename, add, duplicate, delete, or clear pages; snap, zoom, and background" }) : <>{pageActionButtons(false)}{clearButton(false)}</>}</div>
       {compact ? !shortViewport && <div className="tool-segment board-history">{historyButtons}</div> : <div className="board-pagebar-end">{zoomGroup}{backgroundsGroup(false)}</div>}
       {compact && <div id="board-page-panel" className="board-popover board-page-panel" data-board-panel="page" role="group" aria-label="Page and view options" hidden={openPanel !== "page"}><div className="board-popover-tools board-popover-list">{pageActionButtons(true)}{clearButton(true)}</div><div className="board-popover-tools">{snapButton(true)}</div>{zoomGroup}{backgroundsGroup(true)}</div>}
     </div>
 
     {compact
-      ? <div ref={toolbarRef} className="board-toolbar" role="toolbar" aria-label="Whiteboard tools"><div className="board-toolbar-scroll">
+      ? <div ref={toolbarRef} className="board-toolbar" inert={unreadable} role="toolbar" aria-label="Whiteboard tools"><div className="board-toolbar-scroll">
         <div className="tool-segment board-primary-tools">{["select", "pen", "marker", "eraser"].map((id) => toolButton(id))}{panelToggle("shapes", shapeActive ? `Shapes, ${TOOL_DEFS[tool].name} selected` : "Shapes", <><ShapeToggleIcon size={19} /><ChevronDown className="board-toggle-caret" size={11} /></>, { active: shapeActive, title: "Line, rectangle, ellipse, arrow" })}{toolButton("text")}{toolButton("sticky")}{panelToggle("style", "Ink color and size", <span className={`board-ink-preview${activeInk ? "" : " mixed"}`} style={{ "--swatch": activeInk || color }} />)}</div>{shortViewport && <div className="tool-segment board-history">{historyButtons}</div>}
       </div>
         <div id="board-shapes-panel" className="board-popover" data-board-panel="shapes" role="group" aria-label="Shapes" hidden={openPanel !== "shapes"}><div className="board-popover-tools">{["line", "rectangle", "ellipse", "arrow"].map((id) => toolButton(id, true))}</div></div>
         <div id="board-style-panel" className="board-popover" data-board-panel="style" role="group" aria-label="Ink color and size" hidden={openPanel !== "style"}>{inkControls}</div>
       </div>
-      : <div ref={toolbarRef} className="board-toolbar" role="toolbar" aria-label="Whiteboard tools"><div className="board-toolbar-scroll">
+      : <div ref={toolbarRef} className="board-toolbar" inert={unreadable} role="toolbar" aria-label="Whiteboard tools"><div className="board-toolbar-scroll">
         <div className="tool-segment">{["select", "pen", "marker", "eraser"].map((id) => toolButton(id))}</div>
         <div className="tool-segment shape-tools">{["line", "rectangle", "ellipse", "arrow", "text", "sticky"].map((id) => toolButton(id))}</div>
         {inkControls}
@@ -1967,13 +1976,14 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
       </div></div>}
 
     <div className={`board-canvas-wrap background-${board.background}`} ref={containerRef}>
-      {!loaded && <div className="board-loading"><RotateCcw className="spin" size={22} /> Restoring every page…</div>}
+      {unreadable && <div className="board-unreadable"><ReadFailure failures={readFailure.failures} trying={readAttempt > readFailure.attempt} onRetry={() => setReadAttempt((attempt) => attempt + 1)} heading="h2" /></div>}
+      {!loaded && !unreadable && <div className="board-loading"><RotateCcw className="spin" size={22} /> Restoring every page…</div>}
       <canvas ref={backdropRef} className="board-canvas-backdrop" aria-hidden="true" />
-      <canvas ref={canvasRef} className={`board-canvas tool-${tool}${spacePanning ? " panning" : ""}`} tabIndex="0" aria-label={`${activePage.name} drawing surface. Active tool: ${TOOL_DEFS[tool].name}`} aria-describedby={helpId} onPointerDown={startDrawing} onPointerMove={continueDrawing} onPointerUp={finishDrawing} onPointerCancel={finishDrawing} onClick={handleCanvasClick} />
+      <canvas ref={canvasRef} className={`board-canvas tool-${tool}${spacePanning ? " panning" : ""}`} inert={unreadable} tabIndex="0" aria-label={`${activePage.name} drawing surface. Active tool: ${TOOL_DEFS[tool].name}`} aria-describedby={helpId} onPointerDown={startDrawing} onPointerMove={continueDrawing} onPointerUp={finishDrawing} onPointerCancel={finishDrawing} onClick={handleCanvasClick} />
       {selectedObjects.length > 0 && <div className={`board-selection-actions placement-${selectionPlacement}`} role="toolbar" aria-label="Selection actions">{editableSelection && <button onClick={() => openEditor(selectedObject)} aria-label={selectedObject.tool === "sticky" ? "Edit sticky note" : "Edit text"} title="Edit (Enter or double-click)" type="button"><PencilLine size={18} /></button>}<button onClick={bringForward} disabled={allLocked} aria-label="Bring selection forward" title="Bring forward" type="button"><ArrowUpToLine size={18} /></button><button onClick={sendBackward} disabled={allLocked} aria-label="Send selection backward" title="Send backward" type="button"><ArrowDownToLine size={18} /></button><button className={allLocked ? "active" : ""} onClick={toggleLockSelected} aria-label={allLocked ? "Unlock selection" : "Lock selection"} title={allLocked ? "Unlock (allow edits again)" : "Lock (prevent accidental edits)"} type="button">{allLocked ? <Lock size={18} /> : <LockOpen size={18} />}</button><button onClick={duplicateSelected} aria-label="Duplicate selected object" title="Duplicate selection" type="button"><Copy size={18} /></button><button onClick={deleteSelected} aria-label="Delete selected object" title="Delete selection (Delete)" type="button"><Trash2 size={18} /></button></div>}
       <p id={helpId} className="visually-hidden">Tab and Shift+Tab select objects; arrow keys move the selection, Enter edits text, Delete removes it, and Escape deselects.</p>
     </div>
-    <p className="board-hint"><strong>{hintText}</strong><span>{visibleObjectCount} object{visibleObjectCount === 1 ? "" : "s"} · {board.pages.length} page{board.pages.length === 1 ? "" : "s"} · <span role="status">{saveStatus === "saving" ? "Saving…" : saveStatus === "error" ? "Save failed" : "Saved"}</span></span></p>
+    {!unreadable && <p className="board-hint"><strong>{hintText}</strong><span>{visibleObjectCount} object{visibleObjectCount === 1 ? "" : "s"} · {board.pages.length} page{board.pages.length === 1 ? "" : "s"} · <span role="status">{saveStatus === "saving" ? "Saving…" : saveStatus === "error" ? "Save failed" : "Saved"}</span></span></p>}
     <p className="visually-hidden" role="status">{announcement}</p>
     <section className="visually-hidden" aria-label="Whiteboard keyboard shortcuts"><dl>{BOARD_SHORTCUTS.map(([keys, action]) => <div key={keys}><dt>{keys}</dt><dd>{action}</dd></div>)}</dl></section>
     <TextEntryDialog key={pendingText ? `${pendingText.mode}-${pendingText.id || "new"}` : "closed"} pending={pendingText} onClose={() => setPendingText(null)} onSubmit={submitText} />

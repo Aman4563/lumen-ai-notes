@@ -117,6 +117,16 @@ const unknownBudgetError = () => new StorageBudgetError(
   { code: "BUDGET_STATE_UNAVAILABLE" },
 );
 
+/** The database can't be read although the record list says that something is
+ * stored there. Nobody may take that for "nothing saved yet". */
+export class StorageReadError extends Error {
+  constructor(cause) {
+    super("Your saved work could not be read. Nothing was changed.", { cause });
+    this.name = "StorageReadError";
+    this.code = "STORED_DATA_UNREADABLE";
+  }
+}
+
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const isBoardKey = (key) => typeof key === "string" && key.startsWith("board:");
 
@@ -235,9 +245,11 @@ const writeFallback = (value) => {
   }
 };
 
-const fallbackBudgetLedger = (entries = readFallback()) => (
-  normalizeBudgetLedger(entries?.[STORAGE_BUDGET_LEDGER_KEY]) || budgetLedgerCache || null
-);
+const fallbackBudgetLedger = (entries = readFallback()) => {
+  const mirrored = normalizeBudgetLedger(entries?.[STORAGE_BUDGET_LEDGER_KEY]);
+  // The mirror is behind when Web Storage refused the last one.
+  return mirrored && budgetLedgerCache && budgetLedgerCache.revision > mirrored.revision ? budgetLedgerCache : mirrored || budgetLedgerCache || null;
+};
 
 const mirrorBudgetLedger = (ledger) => {
   const normalized = cacheBudgetLedger(ledger);
@@ -563,7 +575,9 @@ const atomicOwnedMutation = (key, updater, { deleted = false, replace = false, r
 /**
  * What a record is for this tab, and the version that is built on. `readStored`
  * is null while the database can't be read: then the waiting change counts,
- * else the last value this tab read or saved.
+ * else the last value this tab read or saved. `unread`: neither is there, but
+ * the record list says that something is stored. `blind`: this tab hasn't even
+ * looked, so what it shows can't be built on.
  */
 const currentRecord = (key, journal, readStored) => {
   if (hasAuthoritativeSnapshot(journal)) return { value: visibleFallbackEntries(journal)[key] };
@@ -576,8 +590,10 @@ const currentRecord = (key, journal, readStored) => {
     }
   }
   if (waiting) return { value: waiting.deleted ? undefined : waiting.value, basedOn: waiting.basedOn };
-  if (lastSeen.has(key)) return { value: lastSeen.get(key), basedOn: versionOf(lastSeen.get(key)) };
-  return { value: undefined, basedOn: hasOwn(fallbackBudgetLedger(journal)?.recordBytes || {}, key) ? undefined : null };
+  const value = lastSeen.get(key);
+  if (value !== undefined) return { value, basedOn: versionOf(value) };
+  const unread = hasOwn(fallbackBudgetLedger(journal)?.recordBytes || {}, key);
+  return { value: undefined, basedOn: unread ? undefined : null, unread, blind: unread && !lastSeen.has(key) };
 };
 
 const readUnlessTimedOut = (keys, databaseError) => databaseError instanceof StorageTimeoutError
@@ -589,11 +605,16 @@ const readUnlessTimedOut = (keys, databaseError) => databaseError instanceof Sto
  * thing awaited: from looking at the waiting entry to writing the new one
  * nothing else runs in this tab, so another tab's entry isn't overwritten.
  */
-const journalOwnedMutation = async (key, updater, databaseError, { deleted = false, guardKey = "", guard = null } = {}) => {
+const journalOwnedMutation = async (key, updater, databaseError, { deleted = false, replace = false, guardKey = "", guard = null } = {}) => {
   const readStored = await readUnlessTimedOut(recordsNeededFor(key, guardKey), databaseError);
   const journal = readFallback();
   const current = currentRecord(key, journal, readStored);
-  if (guard && !guard(currentRecord(guardKey, journal, readStored).value)) return { applied: false, value: current.value };
+  if (guard) {
+    const guardRecord = currentRecord(guardKey, journal, readStored);
+    if (guardRecord.unread) throw new StorageReadError(databaseError);
+    if (!guard(guardRecord.value)) return { applied: false, value: current.value };
+  }
+  if (current.blind && !replace && !deleted) throw new StorageReadError(databaseError);
   const value = deleted ? undefined : updater(current.value);
   persistFallbackOwnedMutation(key, value, deleted, databaseError, {
     basedOn: current.basedOn,
@@ -747,7 +768,8 @@ export const getData = async (key) => {
       }
     }
     const readStored = await readUnlessTimedOut(recordsNeededFor(key), databaseError);
-    const { value } = currentRecord(key, readFallback(), readStored);
+    const { value, unread } = currentRecord(key, readFallback(), readStored);
+    if (unread) throw new StorageReadError(databaseError);
     rememberRecord(key, value);
     return value;
   }
@@ -995,7 +1017,13 @@ export const deleteData = async (key) => {
   }
 };
 
-export const getAllData = async () => {
+/**
+ * Every record, each joined with the change that waits for it. When the
+ * database can't be read this throws a StorageReadError rather than leave a
+ * record out. `lastSeen` (for the backup only) accepts what this tab last read
+ * or saved instead, as long as that covers every record.
+ */
+export const getAllData = async ({ lastSeen: acceptLastSeen = false } = {}) => {
   const pending = readFallback();
   if (hasAuthoritativeSnapshot(pending)) {
     mirrorBudgetLedger(makeBudgetLedgerFromRecords(visibleFallbackEntries(pending), fallbackBudgetLedger(pending)?.revision || 0));
@@ -1039,13 +1067,18 @@ export const getAllData = async () => {
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error || new Error("The stored records could not be read"));
     });
-  } catch {
-    const entries = {};
-    Object.entries(readFallback()).forEach(([key, entry]) => {
-      if (isInternalStorageKey(key)) return;
-      const candidate = unwrapFallbackEntry(entry);
-      if (!candidate.deleted) entries[key] = candidate.value;
-    });
+  } catch (databaseError) {
+    const fallback = readFallback();
+    const stored = Object.keys(fallbackBudgetLedger(fallback)?.recordBytes || {});
+    if (stored.length && !acceptLastSeen) throw new StorageReadError(databaseError);
+    const entries = visibleFallbackEntries(fallback);
+    if (acceptLastSeen) {
+      new Set([...stored, ...lastSeen.keys()]).forEach((key) => {
+        const { value, unread } = currentRecord(key, fallback, null);
+        if (unread) throw new StorageReadError(databaseError);
+        if (value !== undefined) entries[key] = value;
+      });
+    }
     return entries;
   }
 };
@@ -1055,7 +1088,7 @@ export const getAllData = async () => {
  * phones. Rejects with BUDGET_STATE_UNAVAILABLE when no ledger was measured
  * (issue #147), so callers show "Not measured" rather than an empty workspace. */
 export const getStorageBudgetSummary = async () => {
-  if (!budgetLedgerCache) await getAllData();
+  if (!budgetLedgerCache) await getAllData().catch(() => {});
   // Issue #147: a database that would not open leaves no ledger (Chrome's
   // cookie blocking), and an empty one would read as a measured empty
   // workspace, so Storage health is told it is not measured.
@@ -1077,9 +1110,10 @@ const STUDY_DATA_PROBE_KEY = "__lumenStudyDataProbe";
 /**
  * Whether IndexedDB, where study data lives, takes a write right now: one
  * readwrite transaction adds and removes a probe record and must commit.
- * Nothing is left behind and it never throws. getData() treats a blocked
- * database as "nothing saved yet", so Settings needs this positive check
- * before it says study data is being saved (issue #139).
+ * Nothing is left behind and it never throws. In a browser that never stored
+ * anything, getData() treats a blocked database as "nothing saved yet", so
+ * Settings needs this positive check before it says study data is being saved
+ * (issue #139).
  */
 export const checkStudyDataStorage = async () => {
   try {

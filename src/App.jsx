@@ -69,6 +69,7 @@ import { StorageBudgetError } from "./lib/storageBudget.js";
 import { aiClippingIds, isAiAuthoredClipping, isAiAuthoredReviewItem, materializeAiCardProvenance, materializeAiFlashcard, withAiDraftTag } from "./lib/aiProvenance.js";
 import { lectureLoadMessage, recoverableImport } from "./lib/chunkRecovery.js";
 import ErrorBoundary from "./components/ErrorBoundary";
+import ReadFailure from "./components/ReadFailure.jsx";
 import { downloadBlob } from "./lib/download.js";
 import { learnerError, learnerErrorText } from "./lib/learnerError.js";
 // Shared by Home, the Library and the lazily loaded Notebook.
@@ -1182,6 +1183,8 @@ export default function App() {
     notify(`Reconciled ${fresh.length} concurrent tab change${fresh.length === 1 ? "" : "s"}. Newer edits were kept; any competing text was preserved as a recovered note.`, "warning", 8000);
   }, [notify]);
 
+  // "Try again" on the screen for unreadable work repeats this read.
+  const [startRead, setStartRead] = useState({ attempt: 1, failures: 0 });
   useEffect(() => {
     let active = true;
     getData("profile")
@@ -1193,23 +1196,18 @@ export default function App() {
         normalized.syncMeta.conflicts.forEach((conflict) => reportedSyncConflictsRef.current.add(conflict.id));
         setProfile(normalized);
         if (!parseRoute().documentId && normalized.lastDocumentId) setCurrentDocumentId(normalized.lastDocumentId);
+        setHydrated(true);
       })
       .catch(() => {
-        if (active) {
-          const normalized = normalizeProfile(initialProfile);
-          profileBaseRef.current = normalized;
-          profileRef.current = normalized;
-          setProfile(normalized);
-        }
-      })
-      .finally(() => {
-        if (active) setHydrated(true);
+        // Never an empty workspace in place of stored work. Without
+        // `hydrated` nothing is saved.
+        if (active) setStartRead((current) => ({ ...current, failures: current.attempt }));
       });
     navigator.storage?.persisted?.().then(setStoragePersisted).catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [startRead.attempt]);
 
   useEffect(() => {
     if (!hydrated) return undefined;
@@ -2138,10 +2136,18 @@ export default function App() {
       writerId: profileWriterIdRef.current,
     }).profile)).then(async (committedValue) => {
       const committed = normalizeProfile(committedValue);
+      const current = profileRef.current;
       profileBaseRef.current = committed;
-      if (profileRef.current === localSnapshot) {
+      if (current === localSnapshot) {
         profileRef.current = committed;
         setProfile(committed);
+      } else {
+        // Something was typed meanwhile. Without this rebase, work another tab
+        // has saved would count as deleted here.
+        const rebased = mergeProfileVersions(localSnapshot, current, committed, { advanceRevision: false, writerId: profileWriterIdRef.current });
+        profileRef.current = rebased.profile;
+        setProfile(rebased.profile);
+        reportSyncConflicts(rebased.conflicts);
       }
       signalProfileSyncRef.current(committed);
       await deleteData(`board:${id}`);
@@ -2882,7 +2888,7 @@ export default function App() {
     try {
       const { createBackup, encryptBackupJson } = await loadBackupTools();
       exportedAt = new Date().toISOString();
-      const data = await getAllData();
+      const data = await getAllData({ lastSeen: true });
       // Export a read-only three-way snapshot so concurrent work already
       // committed by another tab is included without claiming success early.
       const snapshotMerge = mergeProfileVersions(
@@ -3272,6 +3278,7 @@ export default function App() {
     registration.waiting.postMessage({ type: "SKIP_WAITING" });
   };
 
+  if (!hydrated && startRead.failures) return <main className="app-loading"><div className="brand-mark" aria-hidden="true">L</div><ReadFailure failures={startRead.failures} trying={startRead.attempt > startRead.failures} onRetry={() => setStartRead((current) => ({ ...current, attempt: current.failures + 1 }))}><p>If this stays, close every Lumen tab and restart the browser.</p></ReadFailure></main>;
   if (!hydrated) return <div className="app-loading"><div className="brand-mark">L</div><div className="loading-line"><span /></div><p>Preparing your learning studio…</p></div>;
 
   const drawerDialog = compactNavigation && sidebarOpen;

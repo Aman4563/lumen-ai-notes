@@ -3,6 +3,7 @@ import test from "node:test";
 import { createSimulatedBrowser, settleStorage } from "../../scripts/simulated_storage.mjs";
 import { mergeBoardVersions } from "./boardSync.js";
 import { initialProfile, normalizeBoardDocument, normalizeProfile } from "./db.js";
+import { learnerErrorText } from "./learnerError.js";
 import { mergeProfileVersions, prepareProfileReplacement } from "./profileSync.js";
 import { gradeReviewItem, recordReviewUsage } from "./review.js";
 
@@ -566,4 +567,186 @@ test("waiting work that cannot be joined stays where it is, and later saves are 
     merges.profile = merge;
   }
   assert.deepEqual((await freshStart(browser)).personalNotes, { ...NOTES, n3: "from A", n4: "from B", n5: "from A, later" });
+});
+
+const unreadable = (error) => {
+  assert.equal(error.code, "STORED_DATA_UNREADABLE");
+  assert.equal(learnerErrorText(error), "Your saved work could not be read. Nothing was changed.");
+  return true;
+};
+const SECOND = "notes/01-python.md";
+
+for (const [kind, steps] of [["transaction", 1], ["request", 1], ["open", 1], ["request", Infinity], ["open", Infinity]]) {
+  test(`a start that can't read the saved work says so and changes nothing (${kind}, ${steps} steps); the next try shows everything`, async () => {
+    const browser = await studiedBrowser();
+    const [stored, journal] = [browser.stored("profile"), browser.journal()];
+    const tab = await openTab(browser);
+    tab.fail(kind, steps);
+    await assert.rejects(tab.start(), unreadable);
+    assert.deepEqual(browser.stored("profile"), stored);
+    assert.deepEqual(browser.journal(), journal);
+    tab.heal();
+    await tab.start();
+    assert.deepEqual(tab.shown.personalNotes, NOTES);
+    assert.deepEqual(schedules(tab.shown), schedules(studied()));
+    await tab.save(note("n3", "typed after the second try"));
+    assert.deepEqual((await freshStart(browser)).personalNotes, { ...NOTES, n3: "typed after the second try" });
+  });
+}
+
+test("a start during a failure shows the work that waits", async () => {
+  const browser = await studiedBrowser();
+  const tab = await startedTab(browser);
+  tab.fail("request");
+  await tab.save(note("n3", "typed while it failed"));
+  const later = await openTab(browser, "later");
+  later.fail("request");
+  await later.start();
+  assert.deepEqual(later.shown.personalNotes, { ...NOTES, n3: "typed while it failed" });
+  assert.deepEqual((await freshStart(browser)).personalNotes, { ...NOTES, n3: "typed while it failed" });
+});
+
+test("without a record list a start is as before: a first visit opens, and nothing stored is lost", async () => {
+  const first = await openTab(createSimulatedBrowser());
+  first.fail("open");
+  assert.equal(await first.run(() => first.db.getData("profile")), undefined, "a first visit in a browser without a database");
+
+  const browser = await studiedBrowser();
+  const tab = await openTab(browser);
+  tab.webStorage = "blocked";
+  tab.fail("request");
+  await tab.start();
+  assert.deepEqual(tab.shown.personalNotes, {});
+  await assert.rejects(tab.save(note("n3", "typed before the first good read")));
+  assert.deepEqual(tab.shown.personalNotes, { n3: "typed before the first good read" }, "it stays on the screen");
+  tab.heal();
+  await tab.save(theme("dark"));
+  const fresh = await freshStart(browser);
+  assert.deepEqual(fresh.personalNotes, { ...NOTES, n3: "typed before the first good read" });
+  assert.deepEqual(schedules(fresh), schedules(studied()));
+});
+
+test("a board that can't be read is not taken for an empty one; one that was never drawn on opens", async () => {
+  const browser = await studiedBrowser();
+  const tabA = await startedTab(browser, "a");
+  // The record list in the reserve store has to stay current after a failure:
+  // a board made afterwards is named there too.
+  tabA.fail("request");
+  for (const text of ["typed", "typed while", "typed while it failed"]) await tabA.save(note("n3", text));
+  tabA.heal();
+  await tabA.save(theme("dark"));
+  await tabA.openBoard(LECTURE);
+  await tabA.saveBoard(LECTURE, addShape("o1", 0.1));
+  assert.deepEqual(waiting(browser), []);
+
+  const tabB = await startedTab(browser, "b");
+  tabB.fail("request");
+  await assert.rejects(tabB.openBoard(LECTURE), unreadable);
+  assert.deepEqual(waiting(browser), []);
+  assert.deepEqual(shapes(await tabB.openBoard(SECOND)), []);
+  assert.equal(await tabB.saveBoard(SECOND, addShape("p1", 0.5)), true);
+  tabB.heal();
+  assert.deepEqual(shapes(await tabB.openBoard(LECTURE)), [["o1", 0.1]]);
+
+  const fresh = await startedTab(browser, "fresh");
+  assert.deepEqual(shapes(await fresh.openBoard(LECTURE)), [["o1", 0.1]]);
+  assert.deepEqual(shapes(await fresh.openBoard(SECOND)), [["p1", 0.5]]);
+});
+
+test("a board another tab drew on since is not taken for the empty one seen earlier, and both drawings are kept", async () => {
+  const browser = await studiedBrowser();
+  const tabA = await startedTab(browser, "a");
+  const tabB = await startedTab(browser, "b");
+  await tabA.openBoard(LECTURE);
+  await tabB.openBoard(LECTURE);
+  await tabB.saveBoard(LECTURE, addShape("o2", 0.2));
+  tabA.fail("request");
+  await assert.rejects(tabA.openBoard(LECTURE), unreadable, "opening it again");
+  assert.equal(await tabA.saveBoard(LECTURE, addShape("o1", 0.1)), true, "what was drawn meanwhile is still put aside");
+  const fresh = await startedTab(browser, "fresh");
+  assert.deepEqual(shapes(await fresh.openBoard(LECTURE)).sort(), [["o1", 0.1], ["o2", 0.2]]);
+});
+
+test("a save is not built on work that was never read", async () => {
+  const browser = await studiedBrowser();
+  const journal = browser.journal();
+  const tab = await openTab(browser);
+  tab.fail("request");
+  const changes = [];
+  await assert.rejects(tab.run(() => tab.db.updateData("profile", (stored) => { changes.push(stored); return normalizeProfile(stored); })), unreadable);
+  await assert.rejects(tab.run(() => tab.db.updateDataGuarded(`board:${LECTURE}`, "profile", () => true, (stored) => { changes.push(stored); return normalizeBoardDocument(stored); })), unreadable, "a board whose profile can't be checked");
+  assert.deepEqual(changes, []);
+  assert.deepEqual(browser.journal(), journal);
+  assert.deepEqual((await freshStart(browser)).personalNotes, NOTES);
+});
+
+test("replacing or deleting a record needs no read of it", async () => {
+  const browser = await studiedBrowser();
+  const tabA = await startedTab(browser, "a");
+  await tabA.openBoard(CUSTOM);
+  await tabA.saveBoard(CUSTOM, addShape("m1", 0.3));
+  const tabB = await startedTab(browser, "b");
+  tabB.fail("request");
+  await tabB.save((profile) => ({ customDocuments: [], deletedCustomDocumentIds: [...profile.deletedCustomDocumentIds, CUSTOM] }));
+  await tabB.run(() => tabB.db.deleteData(`board:${CUSTOM}`));
+  await tabB.run(() => tabB.db.setData(`board:${SECOND}`, normalizeBoardDocument(addShape("p1", 0.5)(normalizeBoardDocument(undefined)))));
+  const fresh = await startedTab(browser, "fresh");
+  assert.deepEqual(fresh.shown.customDocuments, []);
+  assert.deepEqual(shapes(await fresh.openBoard(CUSTOM)), []);
+  assert.equal(browser.stored(`board:${CUSTOM}`), undefined);
+  assert.deepEqual(shapes(await fresh.openBoard(SECOND)), [["p1", 0.5]]);
+});
+
+test("reading everything stops when a record can't be read; only the backup may use what this tab saw last", async () => {
+  const browser = await studiedBrowser();
+  const tabA = await startedTab(browser, "a");
+  await tabA.openBoard(LECTURE);
+  await tabA.saveBoard(LECTURE, addShape("o1", 0.1));
+  const tabB = await startedTab(browser, "b");
+  const lastSeen = () => tabB.run(() => tabB.db.getAllData({ lastSeen: true }));
+
+  tabB.fail("request");
+  await assert.rejects(tabB.all(), unreadable, "sync, recovery file and restore");
+  await assert.rejects(lastSeen(), unreadable, "the board was never seen in this tab: no backup without it");
+  tabB.heal();
+  await tabB.openBoard(LECTURE);
+  tabB.fail("request");
+  await tabB.save(note("n3", "typed while it failed"));
+  await assert.rejects(tabB.all(), unreadable, "waiting work may be older than the stored record");
+  const backup = await lastSeen();
+  assert.deepEqual(Object.keys(backup).sort(), [`board:${LECTURE}`, "profile"]);
+  assert.deepEqual(backup.profile.personalNotes, { ...NOTES, n3: "typed while it failed" });
+  assert.deepEqual(shapes(backup[`board:${LECTURE}`]), [["o1", 0.1]]);
+
+  await tabA.openBoard(SECOND);
+  await tabA.saveBoard(SECOND, addShape("p1", 0.5));
+  await assert.rejects(lastSeen(), unreadable, "another tab has made a board since");
+  tabB.heal();
+  const all = await tabB.all();
+  assert.deepEqual(Object.keys(all).sort(), [`board:${LECTURE}`, `board:${SECOND}`, "profile"]);
+  const fresh = await startedTab(browser, "fresh");
+  assert.deepEqual(fresh.shown.personalNotes, { ...NOTES, n3: "typed while it failed" });
+  assert.deepEqual(shapes(await fresh.openBoard(SECOND)), [["p1", 0.5]]);
+});
+
+test("a deleted board is no longer missed by the backup, even if the record list could not be mirrored", async () => {
+  const browser = await studiedBrowser();
+  const tab = await startedTab(browser);
+  await tab.openBoard(LECTURE);
+  await tab.saveBoard(LECTURE, addShape("o1", 0.1));
+  tab.webStorage = "full";
+  await tab.run(() => tab.db.deleteData(`board:${LECTURE}`));
+  tab.fail("request");
+  const backup = await tab.run(() => tab.db.getAllData({ lastSeen: true }));
+  assert.deepEqual(Object.keys(backup), ["profile"]);
+  assert.deepEqual(backup.profile.personalNotes, NOTES);
+  assert.deepEqual((await freshStart(browser)).personalNotes, NOTES);
+});
+
+test("storage health calls a workspace it can't read not measured", async () => {
+  const browser = await studiedBrowser();
+  const tab = await openTab(browser);
+  tab.fail("request");
+  await assert.rejects(tab.run(() => tab.db.getStorageBudgetSummary()), { code: "BUDGET_STATE_UNAVAILABLE" });
+  assert.deepEqual((await freshStart(browser)).personalNotes, NOTES);
 });
