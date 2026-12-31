@@ -5093,3 +5093,14 @@ index (`src/lib/homeSummary.js`, with its own test). `audit:visual` looks for
 bare zeros and reads Home with nothing started, one chapter read, a chapter at
 40% and one card; `audit:controls` opens Parts from the list by touch and
 keyboard.
+
+**The tutor opens on what works here.** A first visitor to a copy without an AI
+server was met by the card that says so, one press away from On-device Lite. The
+tutor now opens on On-device Lite there, once the server's address has answered
+that nothing is behind it, and takes along what has been typed, its mode and the
+focus. It never writes that choice down: an engine the learner picked stays,
+Mac local with its card included, and so does Mac local after a 500, a 503 or no
+answer. A question longer than On-device Lite's box takes stays where it is.
+`src/lib/tutorEngine.test.mjs` covers the choice;
+`LUMEN_AI_UI_CASES=no-server npm run audit:ai-ui` covers the switch on three
+kinds of hosts, typing while the check runs, and a browser without storage.

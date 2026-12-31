@@ -1064,6 +1064,7 @@ export default function AiTutor({
   insertPrompt = null,
   onInsertConsumed,
   onUseOnDevice,
+  onNoServer,
   initialDifficulty = "intermediate",
   initialHistory = [],
   historyTombstones = [],
@@ -1246,6 +1247,12 @@ export default function AiTutor({
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [configState, setConfigState] = useState({ status: "checking", config: null, message: "Checking secure AI configuration…" });
   const [configAttempt, setConfigAttempt] = useState(0);
+  // The first time no server answers, the host is told, with a way to read the
+  // question box: it may open another engine instead and take the question.
+  const onNoServerRef = useRef(onNoServer);
+  onNoServerRef.current = onNoServer;
+  const hostToldRef = useRef(false);
+  const readQuestionRef = useRef(null);
   const [requestState, setRequestState] = useState({ status: "idle", error: null });
   const [activeResponse, setActiveResponse] = useState(null);
   const [requestElapsed, setRequestElapsed] = useState(0);
@@ -1385,9 +1392,14 @@ export default function AiTutor({
           setConfigState({ status: "ready", config, message: "Local Ollama model ready — no paid model API" });
         }
       })
-      .catch((error) => {
+      .catch(async (error) => {
         if (controller.signal.aborted) return;
         if (aiServerIsMissing(error)) {
+          if (!hostToldRef.current) {
+            hostToldRef.current = true;
+            await onNoServerRef.current?.(() => (controller.signal.aborted ? null : readQuestionRef.current()));
+            if (controller.signal.aborted) return;
+          }
           setConfigState({ status: "disabled", reason: "no-server", config: null, checkedAt: Date.now(), message: "No AI server on this copy." });
           return;
         }
@@ -3158,6 +3170,13 @@ export default function AiTutor({
   // learner wrote is replaced only when they say so.
   const [pendingPrefill, setPendingPrefill] = useState(null);
   const keepPrefillDraftRef = useRef(null);
+  // What the learner would ask: the box and, below a draft, a prepared question
+  // that still waits, which also sets the mode.
+  readQuestionRef.current = () => ({
+    prompt: pendingPrefill ? [prompt.trim(), pendingPrefill.prompt].filter(Boolean).join("\n\n") : prompt,
+    modeId: pendingPrefill ? pendingPrefill.modeId : modeId,
+    focused: Boolean(pendingPrefill) || document.activeElement === promptRef.current,
+  });
   // "From mistake notebook: “Why …?”", ended as a sentence.
   const prefillOrigin = (prefill) => {
     const origin = `From ${prefill.origin || "another screen"}${prefill.label ? `: “${prefill.label}”` : ""}`;

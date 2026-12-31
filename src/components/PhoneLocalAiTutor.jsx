@@ -393,7 +393,7 @@ const AssistantResult = ({ message, views, onCreateFlashcardDrafts, onNavigateSo
 const outboundHistory = (history) => selectCompletedPhoneHistory(history, MAX_HISTORY_MESSAGES)
   .map((message) => ({ ...message, content: cleanText(message.content, 600) }));
 
-export default function PhoneLocalAiTutor({ sources = [], insertPrompt = null, onInsertConsumed, retrieveLibrary, engine: providedEngine, initialHistory = [], onHistoryChange, onNavigateSource, onCreateFlashcardDrafts, onSaveAnswerNote, onNotify, onInteractionChange, speech = null }) {
+export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", initialModeId = "", initialFocus = false, insertPrompt = null, onInsertConsumed, retrieveLibrary, engine: providedEngine, initialHistory = [], onHistoryChange, onNavigateSource, onCreateFlashcardDrafts, onSaveAnswerNote, onNotify, onInteractionChange, speech = null }) {
   const engine = useMemo(() => providedEngine || getPhoneLocalAiEngine(), [providedEngine]);
   // KaTeX loads while the learner reads or types, not when the first answer arrives.
   useTutorMath();
@@ -423,14 +423,15 @@ export default function PhoneLocalAiTutor({ sources = [], insertPrompt = null, o
     return (requested.length ? requested : normalizedSources.slice(0, 1)).map((source) => source.id);
   }, [normalizedSources]);
   const [selectedIds, setSelectedIds] = useState(initiallySelected);
-  const [modeId, setModeId] = useState("explain");
+  const [modeId, setModeId] = useState(() => (PHONE_TUTOR_MODES.some((mode) => mode.id === initialModeId) ? initialModeId : "explain"));
   const [depth, setDepth] = useState("intermediate");
   const [sourceMode, setSourceMode] = useState("library-first");
   const [responseLength, setResponseLength] = useState("standard");
   const currentMode = PHONE_TUTOR_MODES.find((mode) => mode.id === modeId) || PHONE_TUTOR_MODES[0];
   // The box starts empty, with the mode's suggested question as its
   // placeholder and one tap away, so the dock stays one line tall.
-  const [prompt, setPrompt] = useState("");
+  // The studio may hand over a question the learner has begun elsewhere.
+  const [prompt, setPrompt] = useState(initialPrompt);
   const [allowSearch, setAllowSearch] = useState(false);
   const [history, setHistory] = useState(() => Array.isArray(initialHistory) ? initialHistory.slice(-MAX_SESSION_MESSAGES) : []);
   const [engineStatus, setEngineStatus] = useState({ state: "checking", loaded: false, supported: false });
@@ -663,6 +664,11 @@ export default function PhoneLocalAiTutor({ sources = [], insertPrompt = null, o
     if (field?.form && getComputedStyle(field.form).position === "sticky") field.focus({ preventScroll: true });
     else revealFocusedField(field);
   };
+
+  // Before the next key can arrive, so that typing goes on without a gap.
+  useLayoutEffect(() => {
+    if (initialFocus) focusPrompt();
+  }, []);
 
   // Reader "Ask AI" excerpts and prepared questions from other screens
   // (TFEAT-07, kind "prompt") reach this engine too; each is applied once,

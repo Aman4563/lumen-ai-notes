@@ -1,6 +1,6 @@
 # On-device Lite AI for iPhone
 
-Status: shipped in the AI Learning Studio as the **On-device Lite** engine. The default remains **Mac local · Recommended**; switching to the phone engine lazy-loads its UI/runtime but never downloads or loads model weights without the separate consent checkbox and download button.
+Status: shipped in the AI Learning Studio as the **On-device Lite** engine. The default remains **Mac local · Recommended**, except on a copy without an AI server: there the tutor opens on On-device Lite until you pick an engine. Switching to the phone engine lazy-loads its UI/runtime but never downloads or loads model weights without the separate consent checkbox and download button.
 
 ## Decision
 

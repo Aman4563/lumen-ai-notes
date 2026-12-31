@@ -272,7 +272,7 @@ const attachDiagnostics = (page, label) => {
   });
 };
 
-const installAiMocks = async (page, configFactory, { failFirstResponse = false, failFirstResponseCode = "AI_LOCAL_MODEL_ERROR", abortFirstResponse = false, pairResponder = null, responseDelayMs = 0, answerText = null, webSearchUnavailable = false, quiz = quizData, feedback = null, flashcards = flashcardData, streamFrom = null, blockLibraryRetrieval = false, configReply = null } = {}) => {
+const installAiMocks = async (page, configFactory, { failFirstResponse = false, failFirstResponseCode = "AI_LOCAL_MODEL_ERROR", abortFirstResponse = false, pairResponder = null, responseDelayMs = 0, answerText = null, webSearchUnavailable = false, quiz = quizData, feedback = null, flashcards = flashcardData, streamFrom = null, blockLibraryRetrieval = false, configReply = null, slowLiteMs = 0 } = {}) => {
   const calls = { config: [], respond: [], pair: [], blocked: [] };
   await page.setRequestInterception(true);
   page.on("request", (request) => {
@@ -405,6 +405,10 @@ const installAiMocks = async (page, configFactory, { failFirstResponse = false, 
     if (blockLibraryRetrieval && (/\/assets\/libraryRetrieval-[^/]+\.js$/.test(url.pathname) || url.searchParams.has("lumen-probe"))) {
       calls.blocked.push(url.pathname);
       void request.abort("internetdisconnected");
+      return;
+    }
+    if (slowLiteMs && /\/assets\/PhoneLocalAiTutor-[^/]+\.js$/.test(url.pathname)) {
+      setTimeout(() => { request.continue().catch(() => {}); }, slowLiteMs);
       return;
     }
     void request.continue();
@@ -643,18 +647,22 @@ const leaveAndReturn = async (page) => {
   });
   await new Promise((resolve) => setTimeout(resolve, 400));
 };
+const HOSTS_WITHOUT_SERVER = {
+  "404 as plain text": { status: 404, contentType: "text/plain; charset=utf-8", body: "The page could not be found\n\nNOT_FOUND\n" },
+  // What such a host answers to the app, whose request asks for JSON.
+  "404 as JSON": { status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "NOT_FOUND", message: "The page could not be found" } }) },
+  "its index page": { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><title>NOT_FOUND</title><p>The page could not be found</p>" },
+};
+const ENGINE_KEY = "lumen.ai.engine.v1";
 const auditNoServer = async () => {
-  const hosts = {
-    "404 as plain text": { status: 404, contentType: "text/plain; charset=utf-8", body: "The page could not be found\n\nNOT_FOUND\n" },
-    // What such a host answers to the app, whose request asks for JSON.
-    "404 as JSON": { status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "NOT_FOUND", message: "The page could not be found" } }) },
-    "its index page": { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><title>NOT_FOUND</title><p>The page could not be found</p>" },
-  };
-  for (const [host, reply] of Object.entries(hosts)) {
+  // A learner who chose Mac local keeps it, with the card that explains why it
+  // can't answer here.
+  for (const [host, reply] of Object.entries(HOSTS_WITHOUT_SERVER)) {
     const label = `a host that answers with ${host}`;
     let answersAfter = 0;
     const { context, page, calls } = await newIsolatedPage(label, { mocks: { configReply: () => new Promise((resolve) => { setTimeout(resolve, answersAfter, reply); }) } });
     try {
+      await page.evaluateOnNewDocument((key) => { localStorage.setItem(key, "mac-local"); }, ENGINE_KEY);
       await page.goto(`${baseUrl}#/ai`, { waitUntil: "networkidle2", timeout: 30_000 });
       await page.waitForSelector(".ai-tutor__connection:not(.ai-tutor__connection--checking)", { timeout: 10_000 });
       const checks = calls.config.length;
@@ -739,10 +747,210 @@ const auditNoServer = async () => {
       const checks = calls.config.length;
       for (const started = Date.now(); calls.config.length === checks && Date.now() - started < 16_000;) await new Promise((resolve) => setTimeout(resolve, 250));
       assert.ok(calls.config.length > checks, `${failure}: the tutor did not check again by itself`);
+      assert.equal(await page.$eval(".ai-learning-studio", (studio) => studio.dataset.aiEngine), "mac-local", `${failure}: a server that fails sent the learner to On-device Lite`);
     } finally {
       await context.close().catch(() => {});
     }
   }
+};
+
+// Without a server and without a choice of the learner's, the tutor opens on
+// On-device Lite, the engine that works there. Only a press is remembered, and
+// a question already in the box moves along whole or the tutor stays.
+const auditOpensOnLite = async () => {
+  const hostReply = HOSTS_WITHOUT_SERVER["404 as plain text"];
+  const macField = ".ai-tutor__composer textarea";
+  const liteField = '.ai-learning-studio[data-ai-engine="phone-local"] .phone-tutor__composer textarea';
+  // Every engine the studio showed, in order ("" while it isn't there), and
+  // whether the Mac tutor's card was seen.
+  const watchEngines = (page) => page.evaluateOnNewDocument(() => {
+    window.lumenOpening = { engines: [], card: false };
+    new MutationObserver(() => {
+      const engine = document.querySelector(".ai-learning-studio")?.dataset.aiEngine ?? "";
+      if (engine !== (window.lumenOpening.engines.at(-1) ?? "")) window.lumenOpening.engines.push(engine);
+      if (document.querySelector(".ai-tutor__setup-card")) window.lumenOpening.card = true;
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-ai-engine"] });
+  });
+  const opening = (page) => page.evaluate(() => window.lumenOpening);
+  const storedEngine = (page) => page.evaluate((key) => localStorage.getItem(key), ENGINE_KEY);
+  const openedOnLite = (page, label) => page.waitForSelector(liteField, { timeout: 10_000 }).catch(() => assert.fail(`${label}: the tutor did not open on On-device Lite within 10 seconds`));
+  const stayedOnMac = (page, label) => page.waitForSelector(".ai-tutor__setup-card", { timeout: 10_000 }).catch(() => assert.fail(`${label}: the tutor did not stay on Mac local with its card`));
+  const boxOf = (page, selector) => page.$eval(selector, (field) => ({ value: field.value, focused: document.activeElement === field }));
+  const liteMode = (page) => page.$eval(".phone-tutor__mode-select select", (select) => select.selectedOptions[0]?.textContent.trim());
+  const goTo = async (page, route, selector) => {
+    await page.evaluate((hash) => { location.hash = hash; }, route);
+    await page.waitForSelector(selector, { timeout: 15_000 });
+  };
+  // A host whose answer waits until the case releases it.
+  const heldReply = () => {
+    let release;
+    const released = new Promise((resolve) => { release = resolve; });
+    return { release: () => release(), configReply: () => released.then(() => hostReply) };
+  };
+  const scenario = async (label, mocks, run) => {
+    const { context, page, calls } = await newIsolatedPage(label, { mocks });
+    try {
+      await watchEngines(page);
+      await run(page, calls);
+      assert.equal(calls.respond.length, 0, `${label}: a question was sent`);
+    } finally {
+      await context.close().catch(() => {});
+    }
+  };
+
+  for (const [host, reply] of Object.entries(HOSTS_WITHOUT_SERVER)) {
+    const label = `first visit, ${host}`;
+    await scenario(label, { configReply: () => reply }, async (page, calls) => {
+      await page.goto(`${baseUrl}#/ai`, { waitUntil: "networkidle2", timeout: 30_000 });
+      await openedOnLite(page, label);
+      assert.deepEqual(await opening(page), { engines: ["mac-local", "phone-local"], card: false }, `${label}: the tutor did not go to On-device Lite once, without showing the Mac tutor's card`);
+      assert.equal(await storedEngine(page), null, `${label}: the tutor stored a choice the learner did not make`);
+      assert.equal(await page.$eval(`${liteField}`, (field) => field.value), "", `${label}: the empty box did not stay empty`);
+      const asked = calls.config.length;
+      await goTo(page, "#/home", ".bottom-nav");
+      await page.waitForSelector(".ai-learning-studio", { hidden: true, timeout: 10_000 });
+      await page.evaluate(() => { window.lumenOpening.engines = []; });
+      await goTo(page, "#/ai", liteField);
+      assert.deepEqual(await opening(page), { engines: ["phone-local"], card: false }, `${label}: coming back did not open On-device Lite from the first frame`);
+      assert.equal(calls.config.length, asked, `${label}: coming back asked for a server again`);
+      // A press is a choice: it is stored, and it holds.
+      await page.click('[data-ai-engine-option="mac-local"]');
+      await stayedOnMac(page, `${label}, after pressing Mac local`);
+      assert.equal(await storedEngine(page), "mac-local", `${label}: a press was not remembered`);
+      await goTo(page, "#/home", ".bottom-nav");
+      await page.waitForSelector(".ai-learning-studio", { hidden: true, timeout: 10_000 });
+      await page.evaluate(() => { window.lumenOpening.engines = []; });
+      await goTo(page, "#/ai", ".ai-tutor__setup-card");
+      assert.deepEqual((await opening(page)).engines, ["mac-local"], `${label}: a stored choice of Mac local did not hold`);
+    });
+  }
+
+  // The learner types while the check runs and On-device Lite's file is still
+  // on its way: every key lands, in the order typed, and the box keeps the focus.
+  await scenario("typing during the check", { slowLiteMs: 900, configReply: () => new Promise((resolve) => { setTimeout(resolve, 700, hostReply); }) }, async (page) => {
+    await page.setBypassServiceWorker(true);
+    await page.goto(`${baseUrl}#/ai`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.waitForSelector(macField, { timeout: 15_000 });
+    await chooseMode(page, "Quiz");
+    await page.focus(macField);
+    const typed = "What is backpropagation, and why does it need only one backward pass? ".repeat(3).trimEnd();
+    await page.keyboard.type(typed, { delay: 14 });
+    await openedOnLite(page, "typing during the check");
+    assert.deepEqual(await opening(page), { engines: ["mac-local", "phone-local"], card: false }, "typing during the check: the tutor did not go to On-device Lite once");
+    assert.deepEqual(await boxOf(page, liteField), { value: typed, focused: true }, "typing during the check: something typed was lost, or the box lost the focus");
+    assert.equal(await liteMode(page), "Quiz", "typing during the check: the mode was lost");
+    assert.equal(await storedEngine(page), null);
+  });
+
+  // A mode only the Mac tutor has becomes Explain, and a box without the focus
+  // doesn't take it.
+  {
+    const { release, configReply } = heldReply();
+    await scenario("a mode Lite lacks", { configReply }, async (page) => {
+      await page.goto(`${baseUrl}#/ai`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector(macField, { timeout: 15_000 });
+      await chooseMode(page, "Code review");
+      await setComposerPrompt(page, "for (const x of xs) total += x;");
+      await page.evaluate(() => document.activeElement?.blur());
+      release();
+      await openedOnLite(page, "a mode Lite lacks");
+      assert.deepEqual(await boxOf(page, liteField), { value: "for (const x of xs) total += x;", focused: false }, "a mode Lite lacks: the question was lost, or the box took the focus");
+      assert.equal(await liteMode(page), "Explain");
+    });
+  }
+
+  // An excerpt handed over from a lesson on the first visit to the tutor.
+  await scenario("an excerpt from a lesson", { configReply: () => hostReply }, async (page) => {
+    await page.goto(`${baseUrl}#/read/${encodeURIComponent("notes/part-05-supervised-learning/01-linear-regression.md")}`, { waitUntil: "networkidle2", timeout: 30_000 });
+    await page.waitForSelector(".markdown-body p", { timeout: 15_000 });
+    await page.$eval(".markdown-body", (article) => {
+      const range = document.createRange();
+      range.selectNodeContents([...article.querySelectorAll("p")].find((node) => node.textContent.trim().length > 80 && node.textContent.trim().length < 900));
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    await page.waitForFunction(() => [...document.querySelectorAll(".document-tools button")].some((button) => button.classList.contains("selection-ready") && button.textContent.includes("Ask AI")), { timeout: 5_000 });
+    await clickByText(page, ".document-tools button", "Ask AI");
+    await openedOnLite(page, "an excerpt from a lesson");
+    await page.waitForFunction((selector) => document.activeElement === document.querySelector(selector), { timeout: 5_000 }, liteField).catch(() => assert.fail("an excerpt from a lesson: the question box did not get the focus"));
+    const { value } = await boxOf(page, liteField);
+    assert.match(value, /^Explain this excerpt from my lecture “[^”]+” in context:\n\n"[^"]{80,}/, "an excerpt from a lesson did not reach On-device Lite's box");
+    assert.equal(value.match(/Explain this excerpt/g).length, 1, "an excerpt from a lesson was added twice");
+  });
+
+  // A question prepared by another screen waits behind a draft; both move
+  // along, joined as On-device Lite joins them. Too long together: nothing moves.
+  const mistake = createMistake({ prompt: "Why does lasso produce sparse weights while ridge does not?", expected: "The L1 penalty has corners at zero.", response: "Because lasso squares the weights.", documentId: "notes/part-05-supervised-learning/01-linear-regression.md" });
+  const prepared = mistakeTutorRequest(mistake).prompt;
+  for (const [label, draft, moves] of [
+    ["a draft and a waiting question", "My own draft about dropout.", true],
+    ["a draft and a waiting question of 1,801 characters", "d".repeat(1_801 - 2 - prepared.length), false],
+  ]) {
+    const { release, configReply } = heldReply();
+    await scenario(label, { configReply }, async (page) => {
+      await page.goto(`${baseUrl}#/ai`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector(macField, { timeout: 15_000 });
+      await patchStoredProfile(page, { mistakes: [mistake] });
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector(macField, { timeout: 15_000 });
+      await setComposerPrompt(page, draft);
+      await goTo(page, "#/review", ".mistake-card");
+      await clickByText(page, ".mistake-card button", "Work through with tutor");
+      await page.waitForSelector(".ai-tutor__prefill-confirm", { timeout: 10_000 });
+      release();
+      if (moves) {
+        await openedOnLite(page, label);
+        await page.waitForFunction((selector) => document.activeElement === document.querySelector(selector), { timeout: 5_000 }, liteField).catch(() => assert.fail(`${label}: the question box did not get the focus`));
+        assert.equal((await boxOf(page, liteField)).value, `${draft}\n\n${prepared}`, `${label} did not reach On-device Lite's box together`);
+      } else {
+        await stayedOnMac(page, label);
+        assert.equal((await boxOf(page, macField)).value, draft, `${label}: the draft was lost`);
+        assert.ok(await page.$(".ai-tutor__prefill-confirm"), `${label}: the waiting question was lost`);
+        assert.equal(await storedEngine(page), null);
+      }
+    });
+  }
+
+  // On-device Lite's box holds 1,800 characters.
+  for (const [characters, moves] of [[1_800, true], [1_801, false]]) {
+    const label = `a question of ${characters} characters`;
+    const question = "Why does backpropagation need one pass? ".repeat(60).slice(0, characters - 1).concat("?");
+    const { release, configReply } = heldReply();
+    await scenario(label, { configReply }, async (page) => {
+      await page.goto(`${baseUrl}#/ai`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector(macField, { timeout: 15_000 });
+      await setComposerPrompt(page, question);
+      release();
+      if (moves) {
+        await openedOnLite(page, label);
+        assert.equal((await boxOf(page, liteField)).value, question, `${label} did not arrive whole`);
+      } else {
+        await stayedOnMac(page, label);
+        assert.equal((await boxOf(page, macField)).value, question, `${label} was cut`);
+        await goTo(page, "#/home", ".bottom-nav");
+        await page.waitForSelector(".ai-learning-studio", { hidden: true, timeout: 10_000 });
+        await goTo(page, "#/ai", ".ai-tutor__setup-card");
+        assert.equal((await boxOf(page, macField)).value, question, `${label} was gone after leaving and coming back`);
+      }
+    });
+  }
+
+  // A browser that refuses to store anything.
+  await scenario("refused storage", { configReply: () => hostReply }, async (page) => {
+    await page.evaluateOnNewDocument(() => {
+      for (const method of ["getItem", "setItem", "removeItem"]) Storage.prototype[method] = () => { throw new DOMException("The operation is insecure.", "SecurityError"); };
+    });
+    await page.goto(`${baseUrl}#/ai`, { waitUntil: "networkidle2", timeout: 30_000 });
+    await openedOnLite(page, "refused storage");
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    assert.deepEqual((await opening(page)).engines, ["mac-local", "phone-local"], "refused storage: the tutor did not switch exactly once");
+    await goTo(page, "#/home", ".bottom-nav");
+    await page.waitForSelector(".ai-learning-studio", { hidden: true, timeout: 10_000 });
+    await page.evaluate(() => { window.lumenOpening.engines = []; });
+    await goTo(page, "#/ai", liteField);
+    assert.deepEqual((await opening(page)).engines, ["phone-local"], "refused storage: coming back flipped the engine");
+  });
 };
 
 // Chat window fit (#93): the Mac tutor's conversation, question box and
@@ -1326,7 +1534,10 @@ try {
     console.log("AI UI audit passed the chat window fit checks (LUMEN_AI_UI_CASES=chat-fit).");
     throw selectedCasesOnly;
   }
-  if (process.env.LUMEN_AI_UI_CASES !== "library-unavailable") await auditNoServer();
+  if (process.env.LUMEN_AI_UI_CASES !== "library-unavailable") {
+    await auditOpensOnLite();
+    await auditNoServer();
+  }
   if (process.env.LUMEN_AI_UI_CASES === "no-server") {
     assert.deepEqual(runtimeErrors, [], `runtime errors: ${runtimeErrors.join(" | ")}`);
     console.log("AI UI audit passed the checks for a host without an AI server (LUMEN_AI_UI_CASES=no-server).");
