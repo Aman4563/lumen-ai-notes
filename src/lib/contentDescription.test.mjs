@@ -159,10 +159,20 @@ test("no text holds a trace of the marks that were set aside", () => {
   assert.equal(describeMarkdown("See <https://example.org/a\\_b>."), "See https://example.org/a_b.");
 });
 
+test("only the beginning of a very long note is read", () => {
+  const start = "- one\n\n";
+  assert.equal(describeNote(`${start}${"\n".repeat(50_000)}A sentence.`), "A sentence.");
+  assert.equal(describeNote(`${start}${"\n".repeat(2 * 1024 * 1024)}A sentence.`), "one");
+  // Marks cost far more than lines, so less of a note is searched for them.
+  const numbers = `${"1 2 3 ".repeat(300)}\n\n`;
+  assert.equal(describeNote(`${numbers.repeat(5)}A sentence.`), "A sentence.");
+  assert.match(describeNote(`${numbers.repeat(30)}A sentence.`), /^1 2 3 /);
+});
+
 test("two megabytes of loose marks take no longer than a short note", () => {
   const size = 2 * 1024 * 1024;
   const line = (mark) => mark.repeat(Math.floor(1_998 / mark.length));
-  for (const mark of ["*b ", "**b ", "_b ", "`b ", "[b ", "![b ", "[b](", "<b ", "~~b ", "$b ", "| *b ", "|", "1 *1 ", "data:a;"]) {
+  for (const mark of ["*b ", "**b ", "_b ", "`b ", "[b ", "![b ", "[b](", "<b ", "~~b ", "$b ", "| *b ", "|", "1 *1 ", "data:a;", "[^", "!["]) {
     for (const [name, block] of [["list items", `- ${line(mark)}\n`], ["quotes", `> ${line(mark)}\n\n`], ["paragraphs", `${line(mark)}\n\n`]]) {
       const raw = block.repeat(Math.floor(size / block.length));
       for (const describe of [describeNote, describeMarkdown]) {
@@ -213,7 +223,7 @@ for (const [name, raw, words] of [
 }
 
 test("a learner's note without any words gets no text", () => {
-  for (const raw of ["", undefined, null, "# Only a title", "# A\n\n## B\n", "```\ncode\n```\n", "$$\nx^2\n$$\n", "<!-- later -->\n", "---\n", "- \n- \n", "![plot](plot.png)\n", IMAGE, IMAGE.replace("png", "svg+xml;charset=utf-8"), `<img src="data:image/png;base64,${"iVBORw0K".repeat(400)}">`, "[g]: https://example.org/guide\n", "[g]: <https://example.org> 'A guide'\n"]) {
+  for (const raw of ["", undefined, null, "# Only a title", "# A\n\n## B\n", "```\ncode\n```\n", "$$\nx^2\n$$\n", "<!-- later -->\n", "---\n", "- \n- \n", "![plot](plot.png)\n", IMAGE, IMAGE.replace("png", "svg+xml;charset=utf-8"), `![plot](data:image/svg+xml,${"%3Cpath%20d".repeat(400)})`, `<img src="data:image/png;base64,${"iVBORw0K".repeat(400)}">`, "[g]: https://example.org/guide\n", "[g]: <https://example.org> 'A guide'\n"]) {
     assert.equal(describeNote(raw), "", String(raw).slice(0, 80));
   }
   assert.equal(describeNote("[Note]: remember to buy milk"), "[Note]: remember to buy milk", "words after a label are no address");
@@ -226,6 +236,7 @@ test("a learner's note with a paragraph of prose follows the lectures' rule", ()
   assert.equal(describeNote("> A quote first.\n\nThe first sentence."), "The first sentence.");
   assert.equal(describeNote(`${`${IMAGE}\n\n`.repeat(50)}The first sentence.`), "The first sentence.", "behind fifty images");
   assert.equal(describeNote(`${"1 2 3 ".repeat(10_000)}\n\nThe first sentence.`), "The first sentence.", "behind a long row of numbers");
+  assert.equal(describeNote("Use `data:image/png;base64,` in a page."), "Use data:image/png;base64, in a page.", "words about such an address stay");
 });
 
 test("a learner's own words keep to the lectures' lengths", () => {

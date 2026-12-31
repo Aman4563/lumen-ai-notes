@@ -11,10 +11,12 @@ export const FALLBACK_DESCRIPTION = "Detailed AI/ML learning notes and practical
 // first sentence may reach the second.
 const COMFORTABLE_LENGTH = 160;
 const LONGEST = 240;
-// Matching marks across a long text would stall, and a note can have any size:
-// this much of one block is read, and of all blocks together.
+// A note can have any size, and matching marks across a long text would stall.
+// This much of a note is read, this much of that is searched for marks, and
+// this much of one block.
+const NOTE_HEAD = 100_000;
+const SEARCHED = 20_000;
 const BLOCK_HEAD = 2_000;
-const READ_AT_MOST = 20_000;
 
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
 const UNDERLINE = /^ {0,3}(?:=+|-+)\s*$/;
@@ -119,8 +121,9 @@ const cutAtWord = (text) => {
 const linesOf = (raw) => String(raw || "")
   .replace(/\0/g, "")
   // The data of an image inside the note can be longer than all of its text.
-  .replace(/data:[\w/+.;=-]+;base64,[\w+/=]+/g, "")
+  .replace(/data:[\w+.-]+\/[^\s()<>"'`]{100,}/g, "")
   .replace(/^\uFEFF?---\r?\n(?=[\w-]+:)[\s\S]*?\n---(?=\r?\n|$)/, "")
+  .slice(0, NOTE_HEAD)
   .split(/\r?\n/)
   .filter((line) => !LINK_ADDRESS.test(line));
 
@@ -210,7 +213,7 @@ const piecesOf = function* (raw) {
     }
     table = table || text.startsWith("|") || TABLE_DASHES.test(lines[index + 1] || "");
     if (table || lead) yield* endBlock();
-    if (table) yield* text.split("|").filter((cell) => cell.trim());
+    if (table) yield* text.split("|");
     else {
       if (!block.length) inQuote = lead ? null : quoted;
       block.push(text);
@@ -222,7 +225,7 @@ const piecesOf = function* (raw) {
 /** The sentences of the first blocks that have any, up to `enough` characters. */
 const read = (blocks, textOf, enough) => {
   const sentences = [];
-  let left = READ_AT_MOST;
+  let left = SEARCHED;
   for (const block of blocks) {
     const text = textOf(block);
     if (text) sentences.push(...sentencesOf(text));
