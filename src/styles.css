@@ -8088,13 +8088,14 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
    (shapes and ink in panels); the page bar carries undo/redo, always
    visible, and a panel of page and view options. */
 /* The title wraps beside the buttons, or above them when large text leaves it
-   less than 8rem. Six lines hold every lecture's title at 320px and 200% text;
-   only a longer title of the learner's own ends in "…". */
+   less than 8rem. Six lines hold every lecture's title at 320px and 200% text.
+   A longer one of the learner's own scrolls, and half a line shows that it goes
+   on. On a short screen it scrolls sooner, so that there is room to draw. */
 .board-compact .board-header { min-height: 56px; flex-wrap: wrap; gap: 6px 12px; padding: 7px 12px; }
 .board-compact .board-header > div:first-child { min-width: 0; flex: 1 1 8rem; }
 .board-compact .board-header-actions { margin-left: auto; }
 .board-compact .board-header .eyebrow { display: none; }
-.board-compact .board-header h1 { display: -webkit-box; overflow: hidden; font-size: 0.86rem; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
+.board-compact .board-header h1 { max-height: min(6.5 * 1.25em, 18dvh); overflow-y: auto; font-size: 0.86rem; line-height: 1.25; }
 .board-compact .board-header .button { min-height: 44px; padding: 0 12px; font-size: 0.8rem; }
 .board-compact .board-pagebar { flex-wrap: nowrap; gap: 8px; padding: 4px 8px; overflow: visible; }
 .board-compact .board-page-controls { flex: 1 1 auto; }

@@ -378,6 +378,69 @@ const openOwnNote = async (page, markdown) => {
   await page.waitForFunction(() => document.querySelectorAll(".library-page .document-card").length === 1, { timeout: 5_000 });
 };
 
+// The least the responsive audit accepts on any screen.
+const roomToDraw = async (page, title) => {
+  const drawing = await page.$eval(".board-canvas", (node) => node.getBoundingClientRect().height);
+  assert(drawing >= 120, `${title} leaves ${Math.round(drawing)}px of the whiteboard to draw on`);
+};
+
+// A learner's own title can be longer than a phone's whiteboard has room for.
+// It scrolls in its place: a finger and the keyboard reach its last word, a
+// screen reader gets all of it, and the drawing surface stays.
+const longBoardTitle = async (page, at) => {
+  const id = "custom/long-title.md";
+  // Lumen keeps 180 characters of a title. Wide ones, and a word without an
+  // end, need the most room.
+  const title = `${"長いノートの題名、".repeat(14)}${"Heteroscedasticity".repeat(3)}`;
+  assert(title.length === 180, `the long title has ${title.length} characters`);
+  await openHomeWith(page, { customDocuments: [{ id, title, raw: "One sentence." }] });
+  await page.evaluate((hash) => { location.hash = hash; }, `#/board/${encodeURIComponent(id)}`);
+  await page.waitForFunction((text) => document.querySelector(".board-canvas") && document.querySelector(".board-header h1")?.textContent === text, { timeout: 15_000 }, title);
+  await settled(page, `the whiteboard with a long title ${at}`, { selector: ".board-view" });
+  await roomToDraw(page, `a very long title of the learner's own ${at}`);
+  const endInView = () => page.$eval(".board-header h1", (node) => {
+    const end = document.createRange();
+    end.setStart(node.firstChild, node.textContent.length - 1);
+    end.setEnd(node.firstChild, node.textContent.length);
+    const [last, box] = [end.getBoundingClientRect(), node.getBoundingClientRect()];
+    return last.top >= box.top - 1 && last.bottom <= box.bottom + 1 && last.right <= box.right + 1;
+  });
+  const reached = async () => {
+    for (const started = Date.now(); Date.now() - started < 3_000;) {
+      if (await endInView()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return false;
+  };
+  assert(!(await endInView()), `the very long title ${at} fits, so this check shows nothing`);
+  const box = await page.$eval(".board-header h1", (node) => {
+    const { left, top, width, height } = node.getBoundingClientRect();
+    return { x: Math.round(left + width / 2), y: Math.round(top + height / 2) };
+  });
+  const client = await page.createCDPSession();
+  await client.send("Input.synthesizeScrollGesture", { ...box, yDistance: -4_000, speed: 8_000, gestureSourceType: "touch" });
+  assert(await reached(), `a finger does not reach the end of a very long whiteboard title ${at}`);
+  await page.$eval(".board-header h1", (node) => { node.scrollTop = 0; });
+  // Chrome lets the Tab key into anything that scrolls; Safari needs a tabindex.
+  assert(await page.$eval(".board-header h1", (node) => node.getAttribute("tabindex")) === "0", `the Tab key does not stop at a whiteboard title that scrolls ${at}`);
+  await page.$eval(".board-header h1", (node) => { node.focus(); });
+  await page.keyboard.press("End");
+  assert(await reached(), `the End key does not reach the end of a very long whiteboard title ${at}`);
+  const heading = await page.$(".board-header h1");
+  const spoken = await page.accessibility.snapshot({ root: heading, interestingOnly: false });
+  assert(spoken?.role === "heading" && spoken.name === title, `a screen reader gets “${String(spoken?.name).slice(0, 60)}…” as the whiteboard's title ${at}`);
+  // A shorter phone, and one on its side, where the whole page scrolls.
+  const phone = page.viewport();
+  await page.setViewport({ ...phone, height: 667 });
+  await settled(page, `the whiteboard with a long title ${at}, 667px tall`, { selector: ".board-view" });
+  await roomToDraw(page, `a very long title of the learner's own ${at} and 667px tall`);
+  await page.setViewport({ ...phone, width: 844, height: 390 });
+  await settled(page, `the whiteboard with a long title ${at}, on its side`, { selector: ".board-view" });
+  const whole = await page.$eval(".board-header h1", (node) => node.scrollHeight <= node.clientHeight + 1 && !node.hasAttribute("tabindex"));
+  assert(whole, `a very long whiteboard title ${at} is not shown whole on a phone on its side`);
+  await page.setViewport(phone);
+};
+
 // A title that cannot be read in full is no title: it wraps, whatever the width.
 const titleChecks = async () => {
   const longestPart = [...partPages].sort(byTitleLength)[0];
@@ -449,18 +512,13 @@ const titleChecks = async () => {
       }
       await show(page, `#/board/${encodeURIComponent(longestPart.id)}`, ".board-canvas");
       await readable("The whiteboard", [[".board-header h1", 1]]);
-      // The least the responsive audit accepts on any screen.
-      const drawing = await page.$eval(".board-canvas", (node) => node.getBoundingClientRect().height);
-      assert(drawing >= 120, `the whiteboard's title ${at} leaves ${Math.round(drawing)}px to draw on`);
+      await roomToDraw(page, `the longest lecture's title ${at}`);
+      assert(await page.$eval(".board-header h1", (node) => !node.hasAttribute("tabindex")), `a whiteboard title that fits ${at} takes a Tab stop`);
       if (width === 320) {
         // A learner's own title can be one endless word.
-        const word = "Heteroscedasticity".repeat(4);
+        const word = "Heteroscedasticity".repeat(7);
         await openOwnNote(page, `# ${word}\n\nOne sentence.`);
         await readable("An endless word in the library", [[".document-card-copy > strong", 1]]);
-        await page.click(".library-page .document-card");
-        await page.waitForSelector(".reader-view .markdown-body h1", { timeout: 15_000 });
-        await show(page, await page.evaluate(() => location.hash.replace("#/read/", "#/board/")), ".board-canvas");
-        await readable("An endless word on the whiteboard", [[".board-header h1", 1]]);
         await show(page, "#/notebook", ".notebook-document-row");
         await readable("An endless word in the notebook", [[".notebook-document-row .document-card-copy > strong", 1]]);
         const id = "custom/endless.md";
@@ -468,6 +526,7 @@ const titleChecks = async () => {
         await page.waitForFunction((title) => document.querySelector(".continue-card h2")?.textContent === title, { timeout: 5_000 }, word);
         await readable("An endless word on Home", [[".continue-card h2", 1], [".today-widget--wide span", 1]]);
       }
+      if (width < 700) await longBoardTitle(page, at);
     } catch (error) {
       assert(false, `titles ${at} broke: ${error.message}`);
     } finally {

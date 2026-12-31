@@ -5069,11 +5069,15 @@ Part's full title in the tooltip. The number comes from the lecture's own title:
 tracks and the appendix read "Part 10 · Track 2" and "Part 1 · Appendix", and a
 lecture whose title has neither reads "Part 12" alone.
 `src/lib/lectureLabel.test.mjs` checks all 116. Library descriptions show four
-lines instead of three. On a phone's whiteboard the title stands above the buttons when large
-text leaves it no room; only a title of the learner's own that needs more than
-six lines there still ends in "…". `audit:visual` measures these titles at 320,
-390 and 1440 px, and at 320 px with 200% text, and checks that nothing scrolls
-sideways, that each stays in its row and that the whiteboard keeps room to draw.
+lines instead of three. On a phone's whiteboard the title stands above the
+buttons when large text leaves it no room. There a title that needs more than
+six lines, or more than 18% of the screen's height, scrolls in its place: by
+touch and, as a Tab stop, with the keyboard. A screen reader gets all of it.
+`audit:visual` measures these titles at 320, 390 and 1440 px, and at 320 px with
+200% text, and checks that nothing scrolls sideways and that each stays in its
+row. With a title of 180 characters, the most Lumen keeps, it checks that a
+finger and the End key reach the last word and that the whiteboard keeps 120 px
+to draw on, on a phone 667 px tall too.
 
 **Home fits somebody who has not started.** A new profile showed a card of
 zeros, a 0% ring, "0 due cards", "0 open mistakes" and 23 rows that listed what

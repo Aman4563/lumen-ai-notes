@@ -115,6 +115,7 @@
   .board-view.advanced-board > .board-hint { order: 3; min-height: 0; padding-block: 5px; }
   .board-view.advanced-board > .board-pagebar { order: 4; }
   .board-view.advanced-board > .board-header { order: 5; }
+  .board-view.advanced-board .board-header h1 { max-height: none; }
   /* Menus opened from below the canvas become sheets between the top bar and
      the bottom navigation, scrolling when a short screen cannot fit them. */
   .board-view.advanced-board .board-menu-list,
