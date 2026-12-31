@@ -63,6 +63,7 @@ import { copyText } from "./lib/clipboard.js";
 import { createLibrarySearchClient } from "./lib/librarySearchClient.js";
 import { categoryForReviewItem, recordMistake, reinsertRecord, updateMistake } from "./lib/mistakes.js";
 import { masteryByPart, PART_MASTERY_STATES } from "./lib/mastery.js";
+import { curriculumSummary, hasReviewWork, studyPulse } from "./lib/homeSummary.js";
 import { actionableDueCount, buildDailySession, planPace, resumeTarget, SESSION_LENGTHS } from "./lib/plan.js";
 import { StorageBudgetError } from "./lib/storageBudget.js";
 import { aiClippingIds, isAiAuthoredClipping, isAiAuthoredReviewItem, materializeAiCardProvenance, materializeAiFlashcard, withAiDraftTag } from "./lib/aiProvenance.js";
@@ -484,6 +485,9 @@ function GoalPartsField({ saved, onSave }) {
   return <label><span>Target Parts <small>numbers 1–23, separated by commas</small></span><input className="text-input" value={draft} onFocus={() => { editingRef.current = true; }} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} placeholder="e.g. 5, 6, 9" aria-label="Goal target Parts" aria-describedby="goal-parts-note" /><small className="goal-parts-note" id="goal-parts-note" role="status">{note}</small></label>;
 }
 
+// Next to its number, a Part's title goes without the "Part 1 — " in front.
+const partName = (title) => String(title || "").replace(/^Part \d+\s+[—-]\s+/, "");
+
 // Shape cues that pair with each mastery color on the curriculum map and legend.
 const CONCEPT_STATE_ICONS = { reading: BookOpen, read: Check, practicing: RefreshCw, mastered: Star };
 
@@ -499,10 +503,9 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
   const resuming = resume?.action === "continue";
   const continueDoc = resume?.document || documentMap.get(initialDocumentId) || allDocuments[0];
   const history = recent.filter((doc) => doc.id !== continueDoc.id).slice(0, 4);
-  const learningDocs = allDocuments.filter((doc) => doc.partNumber > 0 && !doc.isIndex);
-  const completed = learningDocs.filter((doc) => documentProgress(profile, doc.id) >= 0.96).length;
-  const overall = learningDocs.length ? completed / learningDocs.length : 0;
-  const annotated = Object.values(profile.personalNotes).filter((note) => note.trim()).length;
+  const continued = documentProgress(profile, continueDoc.id);
+  const curriculum = curriculumSummary(allDocuments);
+  const pulse = studyPulse(profile, allDocuments);
 
   return (
     <div className="page dashboard-page">
@@ -527,18 +530,30 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
 
       <section className="dashboard-grid">
         <article className="continue-card">
-          <div className="section-heading"><div><span className="eyebrow">{resuming ? "Continue" : "Up next"}</span><h2>{continueDoc.title}</h2></div><ProgressRing value={documentProgress(profile, continueDoc.id)} /></div>
-          <p>{continueDoc.description}</p>
+          <div className="section-heading"><div><span className="eyebrow">{resuming ? "Continue" : "Up next"}</span><h2>{continueDoc.title}</h2></div>{Math.round(continued * 100) > 0 && <ProgressRing value={continued} />}</div>
+          {continueDoc.description && <p>{continueDoc.description}</p>}
           <div className="continue-meta"><span><Clock3 size={16} /> {continueDoc.minutes} min</span><span>{continueDoc.partTitle}</span></div>
           <button className="button secondary" onClick={() => onOpen(continueDoc.id)} type="button">{resuming ? "Resume lecture" : "Start lecture"} <ArrowRight size={17} /></button>
         </article>
 
         <article className="stats-card">
-          <span className="eyebrow">Study pulse</span>
-          <div className="big-stat"><strong>{completed}</strong><span>{completed === 1 ? "lecture" : "lectures"}<br />completed</span></div>
-          <div className="stat-row"><span>Overall progress</span><strong>{Math.round(overall * 100)}%</strong></div>
-          <div className="stat-row"><span>Personal notes</span><strong>{annotated}</strong></div>
-          <div className="stat-row"><span>Bookmarks</span><strong>{profile.bookmarks.length}</strong></div>
+          {pulse.any ? (
+            <>
+              <span className="eyebrow">Study pulse</span>
+              {pulse.completed > 0 && <div className="big-stat"><strong>{pulse.completed}</strong><span>{pulse.completed === 1 ? "lecture" : "lectures"}<br />completed</span></div>}
+              {pulse.completed > 0 && <div className="stat-row"><span>Overall progress</span><strong>{pulse.percent}%</strong></div>}
+              {pulse.notes > 0 && <div className="stat-row"><span>Personal notes</span><strong>{pulse.notes}</strong></div>}
+              {pulse.bookmarks > 0 && <div className="stat-row"><span>Bookmarks</span><strong>{pulse.bookmarks}</strong></div>}
+            </>
+          ) : (
+            <>
+              <span className="eyebrow">What’s inside</span>
+              <div className="big-stat"><strong>{curriculum.chapters}</strong><span>chapters<br />in {curriculum.parts} parts</span></div>
+              <div className="stat-row"><span>Reading time</span><strong>about {Math.round(curriculum.minutes / 60)} hours</strong></div>
+              <div className="stat-row"><span>Account</span><strong>None needed</strong></div>
+              <div className="stat-row"><span>Your notes</span><strong>Saved on this device</strong></div>
+            </>
+          )}
         </article>
       </section>
 
@@ -548,8 +563,8 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
           const openMistakes = (profile.mistakes || []).filter((mistake) => !mistake.correctedAt).length;
           return (
             <>
-              <button className="today-widget" onClick={onReview} type="button"><Brain size={19} /><strong>{dueCount}</strong><span>due card{dueCount === 1 ? "" : "s"}</span></button>
-              <button className="today-widget" onClick={onReview} type="button"><Flame size={19} /><strong>{openMistakes}</strong><span>open mistake{openMistakes === 1 ? "" : "s"}</span></button>
+              {hasReviewWork(profile) && <button className="today-widget" onClick={onReview} type="button"><Brain size={19} /><strong>{dueCount}</strong><span>due card{dueCount === 1 ? "" : "s"}</span></button>}
+              {hasReviewWork(profile) && <button className="today-widget" onClick={onReview} type="button"><Flame size={19} /><strong>{openMistakes}</strong><span>open mistake{openMistakes === 1 ? "" : "s"}</span></button>}
               <button className="today-widget today-widget--wide" onClick={() => (resuming ? onOpen(resume.document.id) : onLibrary())} type="button"><BookOpen size={19} /><strong>{resuming ? "Continue" : "Start reading"}</strong><span>{resuming ? resume.document.title : "Browse the library"}</span></button>
             </>
           );
@@ -581,17 +596,34 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
           </div>}
       </section>
 
-      <section className="page-section goal-section" aria-label="Study goal">
-        <div className="section-heading"><div><span className="eyebrow">Direction</span><h2>Study goal</h2></div></div>
-        <div className="goal-editor">
-          <GoalPartsField saved={profile.goals?.targetParts || []} onSave={(targetParts) => onGoalsChange({ targetParts })} />
-          <label><span>Target date</span><input className="text-input" type="date" defaultValue={profile.goals?.targetDate || ""} onBlur={(event) => onGoalsChange({ targetDate: /^\d{4}-\d{2}-\d{2}$/.test(event.target.value) ? event.target.value : "" })} aria-label="Goal target date" /></label>
+      <section className="page-section mastery-section" aria-label="Curriculum by Part">
+        <div className="section-heading"><div><span className="eyebrow">Curriculum</span><h2>{curriculum.parts} parts, in order</h2></div><button className="text-button" onClick={onLibrary} type="button">View all <ArrowRight size={16} /></button></div>
+        <div className="mastery-grid">
+          {mastery.map((part) => {
+            const { startId, documents: partDocuments } = parts.find((entry) => entry.number === part.partNumber);
+            const title = <button className="mastery-title" onClick={() => onOpen(startId)} aria-label={`Part ${part.partNumber}: ${partName(part.partTitle)}`} type="button"><strong>{partName(part.partTitle)}</strong></button>;
+            const lastCheck = (profile.assessments || []).find((record) => record.partNumber === part.partNumber);
+            // Until a Part holds something of the learner's, say what it is
+            // instead of listing what is missing.
+            if (part.state === "not-seen" && !part.cards && !lastCheck) {
+              const { chapters, minutes } = curriculumSummary(partDocuments);
+              return <article className="mastery-row" key={part.partNumber}>
+                <span className="mastery-part">{String(part.partNumber).padStart(2, "0")}</span>
+                <div className="mastery-copy">{title}<span>{chapters} {chapters === 1 ? "chapter" : "chapters"} · {minutes} min</span></div>
+              </article>;
+            }
+            // A readiness check builds from the learner's own cards; below the
+            // minimum, say so instead of offering a button that always fails.
+            const checkable = part.activeCards >= MIN_ASSESSMENT_POOL;
+            return <article className={`mastery-row state-${part.state}`} key={part.partNumber} title={`${part.reason} Next: ${part.nextAction}`}>
+              <span className="mastery-part">{String(part.partNumber).padStart(2, "0")}</span>
+              <div className="mastery-copy">{title}<span>{part.completedChapters}/{part.chapters} chapters{part.activeCards ? ` · ${part.masteredCards}/${part.activeCards} cards mastered` : ""}{part.overdueCards ? ` · ${part.overdueCards} overdue` : ""}{lastCheck ? ` · last check ${lastCheck.percent}%` : ""}</span><small className="mastery-next">{part.nextAction}</small></div>
+              <div className="mastery-row-actions">{checkable
+                ? <button className="text-button mastery-check" onClick={() => onStartAssessment(part.partNumber)} aria-label={`Check Part ${part.partNumber} readiness`} type="button">Check readiness</button>
+                : <small className="mastery-check-hint">Check unlocks at {MIN_ASSESSMENT_POOL} cards · {part.activeCards}/{MIN_ASSESSMENT_POOL}</small>}<span className={`mastery-state state-${part.state}`}>{masteryLabel(part.state)}</span></div>
+            </article>;
+          })}
         </div>
-        {(() => {
-          const pace = planPace({ profile, documents: allDocuments });
-          if (!pace) return <p className="microcopy">Set target Parts and a date to see the honest daily pace they imply. Goals guide the plan; nothing is ever locked.</p>;
-          return <p className={`goal-pace pace-${pace.status}`} role="status">{pace.message}</p>;
-        })()}
       </section>
 
       <section className="page-section concept-map-section" aria-label="Curriculum map">
@@ -622,9 +654,10 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
                   {map.nodes.map((node) => {
                     const startId = parts.find((part) => part.number === node.partNumber)?.startId;
                     const StateIcon = CONCEPT_STATE_ICONS[node.state];
-                    const name = String(node.partTitle || "").replace(/^Part \d+\s+[—-]\s+/, "");
+                    const name = partName(node.partTitle);
+                    const standing = `${masteryLabel(node.state)}${node.readPercent > 0 ? `, ${node.readPercent}% read` : ""}`;
                     return (
-                      <button key={node.partNumber} className={`concept-node state-${node.state}`} style={{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }} data-part={node.partNumber} tabIndex={node.partNumber === tabbable ? 0 : -1} onFocus={() => setMapFocus(node.partNumber)} onClick={() => startId && onOpen(startId)} aria-label={`Part ${node.partNumber}: ${name} — ${masteryLabel(node.state)}, ${node.readPercent}% read`} title={`Part ${node.partNumber} · ${name} — ${masteryLabel(node.state)}, ${node.readPercent}% read`} type="button">
+                      <button key={node.partNumber} className={`concept-node state-${node.state}`} style={{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }} data-part={node.partNumber} tabIndex={node.partNumber === tabbable ? 0 : -1} onFocus={() => setMapFocus(node.partNumber)} onClick={() => startId && onOpen(startId)} aria-label={`Part ${node.partNumber}: ${name} — ${standing}`} title={`Part ${node.partNumber} · ${name} — ${standing}`} type="button">
                         <span aria-hidden="true">{node.partNumber}</span>
                         {StateIcon && <StateIcon className="concept-node-badge" size={12} aria-hidden="true" />}
                       </button>
@@ -644,41 +677,17 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
         })()}
       </section>
 
-      <section className="page-section mastery-section" aria-label="Mastery by Part">
-        <div className="section-heading"><div><span className="eyebrow">Evidence-based</span><h2>Mastery by Part</h2></div><button className="text-button" onClick={onReview} type="button">Review center <ArrowRight size={16} /></button></div>
-        <div className="mastery-grid">
-          {mastery.map((part) => {
-            const lastCheck = (profile.assessments || []).find((record) => record.partNumber === part.partNumber);
-            // A readiness check builds from the learner's own cards; below the
-            // minimum, say so instead of offering a button that always fails.
-            const checkable = part.activeCards >= MIN_ASSESSMENT_POOL;
-            return <article className={`mastery-row state-${part.state}`} key={part.partNumber} title={`${part.reason} Next: ${part.nextAction}`}>
-              <span className="mastery-part">{String(part.partNumber).padStart(2, "0")}</span>
-              <div className="mastery-copy"><strong>{part.partTitle}</strong><span>{part.completedChapters}/{part.chapters} chapters{part.activeCards ? ` · ${part.masteredCards}/${part.activeCards} cards mastered` : ""}{part.overdueCards ? ` · ${part.overdueCards} overdue` : ""}{lastCheck ? ` · last check ${lastCheck.percent}%` : ""}</span><small className="mastery-next">{part.nextAction}</small></div>
-              <div className="mastery-row-actions">{checkable
-                ? <button className="text-button mastery-check" onClick={() => onStartAssessment(part.partNumber)} aria-label={`Check Part ${part.partNumber} readiness`} type="button">Check readiness</button>
-                : <small className="mastery-check-hint">Check unlocks at {MIN_ASSESSMENT_POOL} cards · {part.activeCards}/{MIN_ASSESSMENT_POOL}</small>}<span className={`mastery-state state-${part.state}`}>{masteryLabel(part.state)}</span></div>
-            </article>;
-          })}
+      <section className="page-section goal-section" aria-label="Study goal">
+        <div className="section-heading"><div><span className="eyebrow">Direction</span><h2>Study goal</h2></div></div>
+        <div className="goal-editor">
+          <GoalPartsField saved={profile.goals?.targetParts || []} onSave={(targetParts) => onGoalsChange({ targetParts })} />
+          <label><span>Target date</span><input className="text-input" type="date" defaultValue={profile.goals?.targetDate || ""} onBlur={(event) => onGoalsChange({ targetDate: /^\d{4}-\d{2}-\d{2}$/.test(event.target.value) ? event.target.value : "" })} aria-label="Goal target date" /></label>
         </div>
-      </section>
-
-      <section className="page-section">
-        <div className="section-heading"><div><span className="eyebrow">Curriculum</span><h2>Explore 23 structured parts</h2></div><button className="text-button" onClick={onLibrary} type="button">View all <ArrowRight size={16} /></button></div>
-        <div className="part-carousel">
-          {parts.slice(0, 8).map((part) => {
-            const partDocs = part.documents.filter((doc) => !doc.isIndex);
-            const partValue = partDocs.length ? partDocs.reduce((sum, doc) => sum + documentProgress(profile, doc.id), 0) / partDocs.length : 0;
-            return (
-              <button className="part-tile" key={part.number} onClick={() => onOpen(part.startId)} type="button">
-                <div className="part-number">{String(part.number).padStart(2, "0")}</div>
-                <strong>{part.title.replace(/^Part \d+\s+[—-]\s+/, "")}</strong>
-                <span>{part.documents.length - 1} {part.documents.length - 1 === 1 ? "lecture" : "lectures"} · {part.minutes} min</span>
-                {partValue > 0 && <div className="mini-progress" aria-hidden="true"><span style={{ width: `${partValue * 100}%` }} /></div>}
-              </button>
-            );
-          })}
-        </div>
+        {(() => {
+          const pace = planPace({ profile, documents: allDocuments });
+          if (!pace) return <p className="microcopy">Set target Parts and a date to see the honest daily pace they imply. Goals guide the plan; nothing is ever locked.</p>;
+          return <p className={`goal-pace pace-${pace.status}`} role="status">{pace.message}</p>;
+        })()}
       </section>
 
       {history.length > 0 && (
@@ -912,7 +921,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
         {chip("progress", "In progress")}
         {chip("recent", "Recent")}
         {hasUploads && chip("uploads", "My uploads")}
-        {parts.map((part) => chip(String(part.number), `Part ${part.number}`, { key: part.number, "aria-label": `Part ${part.number}: ${part.title.replace(/^Part \d+\s+[—-]\s+/, "")}`, title: part.title }))}
+        {parts.map((part) => chip(String(part.number), `Part ${part.number}`, { key: part.number, "aria-label": `Part ${part.number}: ${partName(part.title)}`, title: part.title }))}
       </div>
       <div className="library-results-toolbar"><div className="library-results-meta"><span>{countLabel}</span>{normalized && <span>for “{query}”</span>}{capped && <span className="library-results-cap">· add a word or a Part filter to narrow</span>}</div><div className="library-view-controls"><label><span>Sort</span><select className="ui-select ui-select--sm" value={normalized || sortBy !== "curriculum" ? sortBy : "smart"} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort library results"><option value="smart">{normalized ? "Relevance" : "Curriculum order"}</option>{normalized && <option value="curriculum">Curriculum order</option>}<option value="recent">Recently opened</option><option value="progress">Most progress</option><option value="shortest">Shortest first</option><option value="title">Title A–Z</option></select></label><div role="group" aria-label="Library layout"><button className={layout === "grid" ? "active" : ""} aria-pressed={layout === "grid"} onClick={() => setLayout("grid")} aria-label="Grid layout" type="button"><LayoutGrid size={17} /></button><button className={layout === "list" ? "active" : ""} aria-pressed={layout === "list"} onClick={() => setLayout("list")} aria-label="List layout" type="button"><List size={18} /></button></div></div></div>
       <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
@@ -3281,7 +3290,7 @@ export default function App() {
           <div className="sidebar-divider" />
           <div className="sidebar-section-title"><span id="sidebar-curriculum-title">Curriculum</span><button onClick={() => changeView("library")} aria-label="Open library" type="button"><MoreVertical size={16} /></button></div>
           <div ref={sidebarPartsRef} className={sidebarPartsOverflow ? "sidebar-parts has-more" : "sidebar-parts"} role="group" aria-labelledby="sidebar-curriculum-title">
-            {parts.map((part) => <button onClick={() => { setSelectedPart(String(part.number)); changeView("library"); }} key={part.number} type="button"><span>{String(part.number).padStart(2, "0")}</span><strong>{part.title.replace(/^Part \d+\s+[—-]\s+/, "")}</strong></button>)}
+            {parts.map((part) => <button onClick={() => { setSelectedPart(String(part.number)); changeView("library"); }} key={part.number} type="button"><span>{String(part.number).padStart(2, "0")}</span><strong>{partName(part.title)}</strong></button>)}
           </div>
           <button className="sidebar-settings" onClick={() => { setSidebarOpen(false); setSettingsOpen(true); }} type="button"><Settings size={19} aria-hidden="true" /><span>Settings</span>{!online && <WifiOff className="connection-icon" size={15} aria-hidden="true" />}<span className={online ? "online-dot" : "offline-dot"} aria-hidden="true" /><span className="visually-hidden">{online ? " (online)" : " (offline)"}</span></button>
         </nav>

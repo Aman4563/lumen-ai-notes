@@ -5026,3 +5026,70 @@ and odd values, and scans the app's source: on main it reports 16 files. A new
 scenario in `scripts/workflow_audit.mjs` plants a browser sentence in a failed
 pairing link and a failed speech check, and looks for it on the page and in
 the announcement.
+
+## A first visit, checked on 2026-12-30
+
+Opened with a new profile at 320, 390 and 1440 px, main (8b5f622) showed texts
+and titles cut off, and zeros where a new visitor has nothing to count yet.
+
+**Card texts are whole sentences.** The text under a title was the first 220
+characters of a paragraph: 75 of 143 ended in the middle of a sentence and four
+were pieces of a table. `describeMarkdown()` in `src/lib/contentDescription.js`
+now takes the first paragraph of prose and keeps whole sentences up to 160
+characters. A first sentence longer than 240 is cut at a word and ends in "…";
+four lectures have one. The index generator uses this rule. A learner's own note
+follows it too when it has a paragraph of prose; a note that is only a list, a
+quote, a table or a formula shows its own first words within the same lengths
+(`describeNote()`), and one without words shows no text.
+`src/lib/contentDescription.test.mjs` covers both, runs the rule over all 143
+documents and compares the committed index with it. `audit:visual` uploads three
+notes and reads their cards in the library and on Home. The full-text search
+file did not change.
+
+**A copy without an AI server says so.** On a static host the AI Tutor tab
+opened on a red line above a question box that could not answer, and asked for
+the AI configuration again every ten seconds. The host's answer (a 404, or its
+own page) now counts as "no AI server on this copy": a neutral line and a card
+that offers On-device Lite. An open page doesn't ask again by itself. Coming
+back to the tab or to the network asks once the last answer is more than a
+minute old, and the card stays until the new answer is in. "Check again" asks at
+once. A 500 or 503, a timeout, a lost connection and an offline installed app
+stay an error with "Check again" and the automatic retry. The line is neutral on
+a server with AI switched off too. `src/lib/aiClient.test.mjs` covers 5 answers
+that mean no server, 10 failures that don't, and when coming back asks again.
+`LUMEN_AI_UI_CASES=no-server npm run audit:ai-ui` runs the browser cases alone;
+they leave the tab and come back within a minute and after one.
+
+**Titles wrap instead of being cut.** Home's list of Parts, the menu, the
+library's cards, the reader's bar, its previous and next buttons and the
+whiteboard's header ended long titles in "…": at 390 px that was every Part on
+Home. Titles now wrap and their row grows. Home's list drops "Part 1 — " beside
+the number 01. On a phone the reader's bar says "Part 1 · Chapter 1", with the
+Part's full title in the tooltip. The number comes from the lecture's own title:
+tracks and the appendix read "Part 10 · Track 2" and "Part 1 · Appendix", and a
+lecture whose title has neither reads "Part 12" alone.
+`src/lib/lectureLabel.test.mjs` checks all 116. Library descriptions show four
+lines instead of three. On a phone's whiteboard the title stands above the
+buttons when large text leaves it no room. There a title that needs more than
+six lines, or more than 18% of the screen's height, scrolls in its place: by
+touch and, as a Tab stop, with the keyboard. A screen reader gets all of it.
+`audit:visual` measures these titles at 320, 390 and 1440 px, and at 320 px with
+200% text, and checks that nothing scrolls sideways and that each stays in its
+row. With a title of 180 characters, the most Lumen keeps, it checks that a
+finger and the End key reach the last word and that the whiteboard keeps 120 px
+to draw on, on a phone 667 px tall too.
+
+**Home fits somebody who has not started.** A new profile showed a card of
+zeros, a 0% ring, "0 due cards", "0 open mistakes" and 23 rows that listed what
+was missing, then eight of the Parts a second time. Until something is read,
+noted or bookmarked, the card beside "Up next" now says what is inside:
+chapters, Parts, reading time, no account, notes saved on this device. After
+that it is the Study pulse, with only the rows above zero. The ring appears
+above 0%, and the two review tiles once there has been a card or a mistake.
+One list of all Parts, above the curriculum map, replaces the mastery list and
+the eight tiles. A title opens its Part. A Part with progress, cards or a
+readiness check shows what it showed before. The numbers come from the content
+index (`src/lib/homeSummary.js`, with its own test). `audit:visual` looks for
+bare zeros and reads Home with nothing started, one chapter read, a chapter at
+40% and one card; `audit:controls` opens Parts from the list by touch and
+keyboard.

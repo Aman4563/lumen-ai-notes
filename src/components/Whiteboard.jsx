@@ -438,6 +438,7 @@ function RenamePageDialog({ page, onClose, onRename }) {
 export default function Whiteboard({ documentId, documentTitle, notify }) {
   const rootRef = useRef(null);
   const toolbarRef = useRef(null);
+  const titleRef = useRef(null);
   const canvasRef = useRef(null);
   const backdropRef = useRef(null);
   const containerRef = useRef(null);
@@ -930,6 +931,20 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
     };
     // The compact and desktop layouts mount different toolbar elements.
   }, [compact]);
+
+  // On a phone a very long title scrolls in its place. Only then does the Tab
+  // key stop at it, because the keyboard scrolls what has the focus.
+  useEffect(() => {
+    const title = titleRef.current;
+    const update = () => {
+      if (title.scrollHeight > title.clientHeight + 1) title.tabIndex = 0;
+      else title.removeAttribute("tabindex");
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(title);
+    return () => observer.disconnect();
+  }, [compact, documentTitle]);
 
   useEffect(() => { setOpenPanel(null); }, [compact]);
 
@@ -1573,7 +1588,8 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
     else if (command && lower === "v" && clipboardRef.current.length) { event.preventDefault(); pasteClipboard(); }
     else if (command && lower === "a") { event.preventDefault(); selectAll(); }
     else if ((key === "Delete" || key === "Backspace") && selectedIds.length) { event.preventDefault(); deleteSelected(); }
-    else if (key.startsWith("Arrow")) {
+    // A long title that has the focus scrolls with the arrow keys.
+    else if (key.startsWith("Arrow") && target !== titleRef.current) {
       const step = event.shiftKey ? 0.05 : 0.01;
       const deltaX = key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0;
       const deltaY = key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0;
@@ -1927,7 +1943,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   ].map(([key, label, title, Icon, action]) => <button key={key} onClick={fromPanel(action)} aria-label={label} title={title} type="button"><Icon size={17} />{withLabel && <span>{label}</span>}</button>);
 
   return <section ref={rootRef} className={`board-view advanced-board${compact ? " board-compact" : ""}`} aria-label={`Whiteboard for ${documentTitle}`}>
-    <header className="board-header"><div><span className="eyebrow">Linked whiteboard · {activePage.name}</span><h1>{documentTitle}</h1></div><div className="board-header-actions"><input ref={boardFileRef} type="file" accept="application/json,.json" hidden onChange={importBoardJson} /><button className="button ghost board-import" onClick={() => boardFileRef.current?.click()} aria-label="Import a board JSON file" title="Import a board JSON file" type="button"><Import size={16} /><span>Import</span></button><div className="board-menu"><button ref={exportToggleRef} className="button secondary board-export-toggle" data-board-toggle="export" onClick={() => togglePanel("export")} aria-haspopup="menu" aria-expanded={openPanel === "export"} aria-controls="board-export-menu" title="Export this page or the whole board" type="button"><Download size={17} /><span>Export</span><ChevronDown size={15} /></button><div id="board-export-menu" className="board-menu-list" data-board-panel="export" role="menu" aria-label="Export" hidden={openPanel !== "export"} onKeyDown={onMenuKeyDown}><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoard)} type="button"><ImageIcon size={18} /><span><strong>PNG image</strong><small>This page, high resolution</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportSvg)} type="button"><Shapes size={18} /><span><strong>SVG image</strong><small>This page, scalable vector</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoardJson)} type="button"><FileJson size={18} /><span><strong>Board JSON</strong><small>Every page, re-importable</small></span></button></div></div></div></header>
+    <header className="board-header"><div><span className="eyebrow">Linked whiteboard · {activePage.name}</span><h1 ref={titleRef} title={documentTitle}>{documentTitle}</h1></div><div className="board-header-actions"><input ref={boardFileRef} type="file" accept="application/json,.json" hidden onChange={importBoardJson} /><button className="button ghost board-import" onClick={() => boardFileRef.current?.click()} aria-label="Import a board JSON file" title="Import a board JSON file" type="button"><Import size={16} /><span>Import</span></button><div className="board-menu"><button ref={exportToggleRef} className="button secondary board-export-toggle" data-board-toggle="export" onClick={() => togglePanel("export")} aria-haspopup="menu" aria-expanded={openPanel === "export"} aria-controls="board-export-menu" title="Export this page or the whole board" type="button"><Download size={17} /><span>Export</span><ChevronDown size={15} /></button><div id="board-export-menu" className="board-menu-list" data-board-panel="export" role="menu" aria-label="Export" hidden={openPanel !== "export"} onKeyDown={onMenuKeyDown}><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoard)} type="button"><ImageIcon size={18} /><span><strong>PNG image</strong><small>This page, high resolution</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportSvg)} type="button"><Shapes size={18} /><span><strong>SVG image</strong><small>This page, scalable vector</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoardJson)} type="button"><FileJson size={18} /><span><strong>Board JSON</strong><small>Every page, re-importable</small></span></button></div></div></div></header>
 
     <div className="board-pagebar">
       <div className="board-page-controls"><Files size={17} aria-hidden="true" /><select className="ui-select ui-select--sm" value={activePage.id} onChange={(event) => switchPage(event.target.value)} aria-label="Current whiteboard page">{board.pages.map((page, index) => <option value={page.id} key={page.id}>{index + 1}. {page.name}</option>)}</select><span>{activePageIndex + 1}/{board.pages.length}</span>{compact ? panelToggle("page", "Page and view options", <Ellipsis size={19} />, { title: "Rename, add, duplicate, delete, or clear pages; snap, zoom, and background" }) : <>{pageActionButtons(false)}{clearButton(false)}</>}</div>

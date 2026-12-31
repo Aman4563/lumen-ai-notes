@@ -268,6 +268,26 @@ export const getAiConfig = async ({ baseUrl = "", signal, force = false, timeout
   return awaitWithCallerAbort(shared, signal);
 };
 
+/**
+ * Whether a failed configuration check means there is no AI server behind this
+ * page at all: a static host answers 404 (as text, or as JSON when asked for
+ * it) or sends its own page. A server that fails, a lost connection and a
+ * timeout are not that: they pass, so they stay errors worth another try.
+ */
+export const aiServerIsMissing = (error) => error instanceof AiClientError
+  && !error.retryable
+  && (error.status === 404 || error.cause instanceof SyntaxError);
+
+/**
+ * Whether coming back to the tab, or to the network, asks for the configuration
+ * again: once the last answer is a minute old. A server puts the time into its
+ * answer; without a server the tutor keeps it as `checkedAt`.
+ */
+export const configCheckIsDue = ({ config, checkedAt }, now) => {
+  const checked = checkedAt ?? Date.parse(config?.service?.checkedAt || "");
+  return !Number.isFinite(checked) || now - checked > 60_000;
+};
+
 const isValidAiSource = (source) => {
   if (!isRecord(source) || typeof source.title !== "string" || !source.title.trim() || source.title.length > 300
     || typeof source.snippet !== "string" || source.snippet.length > 1_200) return false;

@@ -55,7 +55,9 @@ import { useMermaidDiagrams } from "../lib/useMermaidDiagrams.js";
 import { applyAnnotationHighlights, captureTextAnchor, resolveTextAnchor } from "../lib/annotations";
 import { copyText } from "../lib/clipboard.js";
 import { buildSpeechTarget } from "../lib/speechContent.js";
+import { useMediaQuery } from "../lib/useMediaQuery.js";
 import { useModalDialog, visibleFocusables } from "../hooks/useModalDialog.js";
+import { lectureLabel } from "../lib/lectureLabel.js";
 import { safeLocalStorage } from "../lib/safeStorage.js";
 import AnnotationDialog from "./AnnotationDialog";
 import NarrationPanel from "./NarrationPanel";
@@ -64,6 +66,9 @@ import TeachingMode from "./TeachingMode";
 // One breakpoint for the drawer layout, shared with the CSS (styles.css
 // switches the side panel to a bottom sheet at 980px).
 const NARROW_QUERY = "(max-width: 980px)";
+// A phone's bar has no room for a Part's name beside its tools (styles.css
+// stacks the bar at the same width).
+const PHONE_QUERY = "(max-width: 740px)";
 const PANEL_PREFERENCE_KEY = "lumen-reader-panel";
 // Below this window width an always-open outline squeezes the lecture to
 // about 40 characters per line, so the inline panel starts hidden.
@@ -171,6 +176,7 @@ export default function Reader({
   const maximumRef = useRef(progress || 0);
   const [outline, setOutline] = useState([]);
   const [narrow, setNarrow] = useState(isNarrowViewport);
+  const phone = useMediaQuery(PHONE_QUERY);
   const [drawer, setDrawer] = useState(initialDrawer);
   const [showSpeech, setShowSpeech] = useState(false);
   const [showDisplay, setShowDisplay] = useState(false);
@@ -1072,7 +1078,7 @@ export default function Reader({
       <div className="reading-progress" aria-hidden="true"><span style={{ width: `${Math.round((scrollPosition || 0) * 100)}%` }} /></div>
       <header className="reader-toolbar">
         <div className="reader-crumb">
-          <span title={document.partTitle}>{document.partTitle}</span>
+          <span title={document.partTitle}>{phone ? lectureLabel(document) : document.partTitle}</span>
           <div className="reader-crumb-progress">
             <strong>{Math.round((scrollPosition || 0) * 100)}%</strong>
             {minutesLeft > 0 && <small className="reading-time-left">~{minutesLeft} min<span className="time-left-suffix"> left</span></small>}

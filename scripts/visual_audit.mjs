@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import { startApplicationServer, silentLogger } from "../server/server.mjs";
+import contentIndex from "../src/generated/content-index.json" with { type: "json" };
+import { createReviewItem } from "../src/lib/review.js";
+import { settled } from "./audit_waits.mjs";
 
 const baseUrl = process.env.LUMEN_URL || "http://127.0.0.1:4173/";
 const chromePath = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -234,6 +237,395 @@ const serverStoppedChecks = async (readerId, readerTitle) => {
   return `Read, AI Tutor, Whiteboard, Review, Device evidence, the Notebook, and Settings opened after a Home-only visit, every route screen loaded from the cache, and the Notebook and Settings opened in a launch taken offline; the repair sequence reinstalled the route screens; a visited lecture reloaded (${lectureChars} characters)`;
 };
 
+// The curriculum as the index has it: every number Home shows must come from here.
+const chapters = contentIndex.filter((doc) => doc.partNumber > 0 && !doc.isIndex);
+const partPages = contentIndex.filter((doc) => doc.partNumber > 0 && doc.isIndex);
+const byTitleLength = (left, right) => right.title.length - left.title.length;
+const withoutPrefix = (title) => title.replace(/^Part \d+\s+[—-]\s+/, "");
+const minutesOf = (docs) => docs.reduce((sum, doc) => sum + doc.minutes, 0);
+
+const openPage = async (width, textSize = "") => {
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  const phone = width < 700;
+  await page.setViewport({ width, height: phone ? 844 : 900, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone });
+  page.on("pageerror", (error) => runtimeErrors.push(`${width}px: ${error.message}`));
+  // Larger text from the first paint, as a browser's text-size setting gives.
+  if (textSize) await page.evaluateOnNewDocument((size) => {
+    const apply = () => { document.documentElement.style.fontSize = size; };
+    if (document.documentElement) apply();
+    else new MutationObserver((_, observer) => { if (document.documentElement) { observer.disconnect(); apply(); } }).observe(document, { childList: true });
+  }, textSize);
+  await page.goto(`${baseUrl}#/home`, { waitUntil: "networkidle2", timeout: 30_000 });
+  await page.waitForSelector(".dashboard-page");
+  return { context, page };
+};
+
+// Stores exactly these study records, as an older build may have left them
+// (a missing field stays missing), and opens Home with them.
+const openHomeWith = async (page, record) => {
+  await page.evaluate((recordJson) => new Promise((resolve, reject) => {
+    const request = indexedDB.open("lumen-ai-notes", 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const transaction = request.result.transaction("study-data", "readwrite");
+      transaction.objectStore("study-data").put(JSON.parse(recordJson), "profile");
+      transaction.oncomplete = () => { request.result.close(); resolve(); };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  }), JSON.stringify(record));
+  await page.evaluate(() => { location.hash = "#/home"; });
+  await page.reload({ waitUntil: "networkidle2", timeout: 30_000 });
+  await page.waitForSelector(".dashboard-page");
+};
+
+const readHome = (page) => page.evaluate(() => {
+  const root = document.querySelector(".dashboard-page");
+  const text = (node) => (node?.innerText || "").replace(/\s+/g, " ").trim();
+  const names = [...root.querySelectorAll("[aria-label], [title]")].flatMap((node) => [node.getAttribute("aria-label"), node.getAttribute("title")]).filter(Boolean);
+  const tiles = document.querySelector(".today-widgets").getBoundingClientRect();
+  const wide = document.querySelector(".today-widget--wide").getBoundingClientRect();
+  return {
+    // 0, 0% and 0/8 stand alone; 10 min and Part 20 do not count.
+    zeros: `${root.innerText} ${names.join(" ")}`.split(/\s+/).map((word) => word.replace(/^[(“"]+|[.,;:)”"]+$/g, "")).filter((word) => /^0(?:%|\/\S*)?$/.test(word)),
+    headings: [...root.querySelectorAll("h1, h2")].map(text),
+    card: text(document.querySelector(".stats-card")),
+    ring: document.querySelector(".continue-card .progress-ring")?.innerText.trim() ?? null,
+    tiles: [...document.querySelectorAll(".today-widget")].map(text),
+    tileGap: Math.round(tiles.width - wide.width),
+    rows: [...document.querySelectorAll(".mastery-row")].map((row) => ({
+      number: row.querySelector(".mastery-part").textContent,
+      title: text(row.querySelector(".mastery-copy strong")),
+      line: text(row.querySelector(".mastery-copy span")),
+      pill: text(row.querySelector(".mastery-state")),
+      text: text(row),
+      target: Math.round(row.querySelector(".mastery-copy button")?.getBoundingClientRect().height ?? 0),
+      tooltip: row.title,
+    })),
+  };
+});
+
+// Home says what is inside until there is something of the learner's to
+// count, and lists every Part once.
+const homeChecks = async () => {
+  for (const width of [390, 1440]) {
+    const { context, page } = await openPage(width);
+    const label = `Home at ${width}px`;
+    try {
+      const fresh = await readHome(page);
+      assert(fresh.zeros.length === 0, `${label}, nothing started: ${fresh.zeros.length} bare zeros (${[...new Set(fresh.zeros)].join(" ")})`);
+      assert(fresh.rows.length === partPages.length, `${label} lists ${fresh.rows.length} of ${partPages.length} Parts`);
+      assert(fresh.headings.includes(`${partPages.length} parts, in order`), `${label}: the list's heading does not count its Parts (${fresh.headings.join(" | ")})`);
+      const order = ["Learn deeply.", "Chapter 1", "Today’s plan", `${partPages.length} parts, in order`, "Curriculum map", "Study goal", "Read →"].map((start) => fresh.headings.findIndex((heading) => heading.startsWith(start)));
+      assert(order.every((position, index) => position >= 0 && (!index || position > order[index - 1])), `${label}: its sections are out of order (${fresh.headings.join(" | ")})`);
+      const inside = `What’s inside ${chapters.length} chapters in ${partPages.length} parts Reading time about ${Math.round(minutesOf(chapters) / 60)} hours Account None needed Your notes Saved on this device`;
+      assert(fresh.card.toLowerCase() === inside.toLowerCase(), `${label}: the card beside Up next reads “${fresh.card}”, not “${inside}”`);
+      assert(fresh.ring === null, `${label}: a progress ring with nothing read (${fresh.ring})`);
+      assert(fresh.tiles.length === 1 && fresh.tileGap === 0, `${label}: the reading tile should stand alone and fill its row (${fresh.tiles.join(" | ")}; ${fresh.tileGap}px free)`);
+      const rowProblems = fresh.rows.flatMap((row, index) => {
+        const own = chapters.filter((doc) => doc.partNumber === index + 1);
+        const title = withoutPrefix(partPages.find((doc) => doc.partNumber === index + 1).title);
+        const line = `${own.length} ${own.length === 1 ? "chapter" : "chapters"} · ${minutesOf(own)} min`;
+        const plain = row.text === `${String(index + 1).padStart(2, "0")} ${title} ${line}` && row.title === title && row.line === line && !row.tooltip;
+        return [...(plain ? [] : [`${JSON.stringify(row)} is not just “${title}” and “${line}”`]), ...(row.target >= 44 ? [] : [`“${row.title}” is a ${row.target}px target`])];
+      });
+      assert(rowProblems.length === 0, `${label}, nothing started: ${rowProblems.length} problems in the list of Parts: ${rowProblems.slice(0, 2).join("; ")}`);
+
+      // One finished chapter: the pulse is back, with only what is above zero.
+      const first = chapters.filter((doc) => doc.partNumber === 1);
+      await openHomeWith(page, { progress: { [first[0].id]: 1 }, recent: [first[0].id] });
+      const read = await readHome(page);
+      const percent = Math.round(100 / chapters.length);
+      assert(read.card.toLowerCase() === `study pulse 1 lecture completed overall progress ${percent}%`, `${label}, one chapter read: the card reads “${read.card}”`);
+      assert(read.ring === null, `${label}, one chapter read: the next, unopened chapter shows a ring (${read.ring})`);
+      assert(read.rows[0].line === `1/${first.length} chapters` && /reading/i.test(read.rows[0].pill) && /Finish the remaining chapters\./.test(read.rows[0].text), `${label}, one chapter read: Part 1 lost its state (${read.rows[0].text})`);
+      assert(!read.rows[1].pill, `${label}, one chapter read: Part 2 was not started and has a pill`);
+
+      // A chapter left in the middle: the ring says how far.
+      await openHomeWith(page, { progress: { [first[0].id]: 0.4 }, recent: [first[0].id] });
+      const middle = await readHome(page);
+      assert(middle.ring === "40%", `${label}, a chapter at 40%: the ring shows ${middle.ring}`);
+
+      // Cards but no reading, from a profile without mistakes or bookmarks.
+      const card = createReviewItem({ front: "What does a holdout estimate?", back: "Generalization.", documentId: chapters.find((doc) => doc.partNumber === 5).id });
+      await openHomeWith(page, { reviewItems: [card] });
+      const cards = await readHome(page);
+      assert(cards.tiles.length === 3 && /^1 due card$/.test(cards.tiles[0]) && /^0 open mistakes$/.test(cards.tiles[1]), `${label}, one card: the review tiles are not back (${cards.tiles.join(" | ")})`);
+      assert(cards.card.toLowerCase().startsWith("what’s inside"), `${label}, one card and nothing read: the pulse shows (${cards.card})`);
+      assert(/Check unlocks at 3 cards · 1\/3/.test(cards.rows[4].text), `${label}, one card: Part 5 does not say what its card counts for (${cards.rows[4].text})`);
+    } catch (error) {
+      assert(false, `${label} broke: ${error.message}`);
+    } finally {
+      await context.close();
+    }
+  }
+};
+
+// Uploads a note in the Notebook and shows its card in the Library.
+const openOwnNote = async (page, markdown) => {
+  await page.evaluate(() => { location.hash = "#/notebook"; });
+  await page.waitForSelector('.notebook-actions input[type="file"]');
+  await page.$eval('.notebook-actions input[type="file"]', (input, text) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([text], "own.md", { type: "text/markdown" }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, markdown);
+  await page.waitForSelector(".notebook-document-row", { timeout: 10_000 });
+  await page.evaluate(() => { location.hash = "#/library"; });
+  await page.waitForSelector(".filter-row button");
+  await page.$$eval(".filter-row button", (buttons) => buttons.find((button) => button.textContent.trim() === "My uploads").click());
+  await page.waitForFunction(() => document.querySelectorAll(".library-page .document-card").length === 1, { timeout: 5_000 });
+};
+
+// The least the responsive audit accepts on any screen.
+const roomToDraw = async (page, title) => {
+  const drawing = await page.$eval(".board-canvas", (node) => node.getBoundingClientRect().height);
+  assert(drawing >= 120, `${title} leaves ${Math.round(drawing)}px of the whiteboard to draw on`);
+};
+
+// A learner's own title can be longer than a phone's whiteboard has room for.
+// It scrolls in its place: a finger and the keyboard reach its last word, a
+// screen reader gets all of it, and the drawing surface stays.
+// With the focus on a title that scrolls, the arrow keys scroll it. They move
+// the selected object only while the focus is elsewhere on the board.
+const titleKeepsItsArrowKeys = async (page, id, at) => {
+  const heights = () => page.evaluate((key) => new Promise((resolve, reject) => {
+    const request = indexedDB.open("lumen-ai-notes", 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const read = request.result.transaction("study-data", "readonly").objectStore("study-data").get(key);
+      read.onsuccess = () => { request.result.close(); resolve((read.result?.pages?.[0]?.objects || []).map((object) => object.points[0].y)); };
+      read.onerror = () => { request.result.close(); reject(read.error); };
+    };
+  }), `board:${id}`);
+  const stored = async (matches) => {
+    for (const started = Date.now(); Date.now() - started < 5_000;) {
+      if (matches(await heights())) return true;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
+  };
+  const canvas = await page.$eval(".board-canvas", (node) => node.getBoundingClientRect().toJSON());
+  await page.mouse.move(canvas.x + canvas.width * 0.3, canvas.y + canvas.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width * 0.6, canvas.y + canvas.height * 0.6, { steps: 8 });
+  await page.mouse.up();
+  assert(await stored((found) => found.length === 1), `drawing under a very long whiteboard title ${at} stored no object`);
+  const [before] = await heights();
+  await page.focus(".board-canvas");
+  await page.keyboard.press("Tab");
+  await page.waitForSelector(".board-selection-actions", { timeout: 5_000 });
+
+  await page.$eval(".board-header h1", (node) => { node.scrollTop = 0; node.focus(); });
+  await page.keyboard.press("ArrowDown");
+  const scrolled = await page.waitForFunction(() => document.querySelector(".board-header h1").scrollTop > 0, { timeout: 3_000 }).then(() => true, () => false);
+  assert(scrolled, `ArrowDown does not scroll a very long whiteboard title that has the focus ${at}`);
+
+  // One step up from the drawing and one from a tool's button: the object only
+  // ends two steps above its first place if the key in the title left it alone.
+  for (const place of [".board-canvas", '.board-toolbar button[aria-pressed="true"]']) {
+    await page.focus(place);
+    await page.keyboard.press("ArrowUp");
+  }
+  const kept = await stored(([now]) => Math.abs(now - (before - 0.02)) < 0.002);
+  assert(kept, `the arrow keys took the selected object from ${before} to ${await heights()} instead of two steps up, with one ArrowDown in a very long whiteboard title ${at}`);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".board-selection-actions", { hidden: true, timeout: 5_000 });
+};
+
+const longBoardTitle = async (page, at) => {
+  const id = "custom/long-title.md";
+  // Lumen keeps 180 characters of a title. Wide ones, and a word without an
+  // end, need the most room.
+  const title = `${"長いノートの題名、".repeat(14)}${"Heteroscedasticity".repeat(3)}`;
+  assert(title.length === 180, `the long title has ${title.length} characters`);
+  await openHomeWith(page, { customDocuments: [{ id, title, raw: "One sentence." }] });
+  await page.evaluate((hash) => { location.hash = hash; }, `#/board/${encodeURIComponent(id)}`);
+  await page.waitForFunction((text) => document.querySelector(".board-canvas") && document.querySelector(".board-header h1")?.textContent === text, { timeout: 15_000 }, title);
+  await settled(page, `the whiteboard with a long title ${at}`, { selector: ".board-view" });
+  await roomToDraw(page, `a very long title of the learner's own ${at}`);
+  const endInView = () => page.$eval(".board-header h1", (node) => {
+    const end = document.createRange();
+    end.setStart(node.firstChild, node.textContent.length - 1);
+    end.setEnd(node.firstChild, node.textContent.length);
+    const [last, box] = [end.getBoundingClientRect(), node.getBoundingClientRect()];
+    return last.top >= box.top - 1 && last.bottom <= box.bottom + 1 && last.right <= box.right + 1;
+  });
+  const reached = async () => {
+    for (const started = Date.now(); Date.now() - started < 3_000;) {
+      if (await endInView()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return false;
+  };
+  assert(!(await endInView()), `the very long title ${at} fits, so this check shows nothing`);
+  const box = await page.$eval(".board-header h1", (node) => {
+    const { left, top, width, height } = node.getBoundingClientRect();
+    return { x: Math.round(left + width / 2), y: Math.round(top + height / 2) };
+  });
+  const client = await page.createCDPSession();
+  // Swipes as a finger makes them, from the middle of the title. With Chrome's
+  // own command for one long swipe the title stopped short on GitHub's Linux.
+  const touch = (type, ...touchPoints) => client.send("Input.dispatchTouchEvent", { type, touchPoints });
+  for (let swipe = 0; swipe < 12 && !(await endInView()); swipe += 1) {
+    await touch("touchStart", box);
+    for (let moved = 12; moved <= 96; moved += 12) await touch("touchMove", { x: box.x, y: box.y - moved });
+    await touch("touchEnd");
+  }
+  const atTheEnd = await reached();
+  const where = await page.$eval(".board-header h1", (node) => `${Math.round(node.scrollTop)} of ${node.scrollHeight - node.clientHeight}px`);
+  assert(atTheEnd, `a finger does not reach the end of a very long whiteboard title ${at}: ${where}`);
+  await page.$eval(".board-header h1", (node) => { node.scrollTop = 0; });
+  // Chrome lets the Tab key into anything that scrolls; Safari needs a tabindex.
+  assert(await page.$eval(".board-header h1", (node) => node.getAttribute("tabindex")) === "0", `the Tab key does not stop at a whiteboard title that scrolls ${at}`);
+  await page.$eval(".board-header h1", (node) => { node.focus(); });
+  await page.keyboard.press("End");
+  assert(await reached(), `the End key does not reach the end of a very long whiteboard title ${at}`);
+  await titleKeepsItsArrowKeys(page, id, at);
+  const heading = await page.$(".board-header h1");
+  const spoken = await page.accessibility.snapshot({ root: heading, interestingOnly: false });
+  assert(spoken?.role === "heading" && spoken.name === title, `a screen reader gets “${String(spoken?.name).slice(0, 60)}…” as the whiteboard's title ${at}`);
+  // A shorter phone, and one on its side, where the whole page scrolls.
+  const phone = page.viewport();
+  await page.setViewport({ ...phone, height: 667 });
+  await settled(page, `the whiteboard with a long title ${at}, 667px tall`, { selector: ".board-view" });
+  await roomToDraw(page, `a very long title of the learner's own ${at} and 667px tall`);
+  await page.setViewport({ ...phone, width: 844, height: 390 });
+  await settled(page, `the whiteboard with a long title ${at}, on its side`, { selector: ".board-view" });
+  const whole = await page.$eval(".board-header h1", (node) => node.scrollHeight <= node.clientHeight + 1 && !node.hasAttribute("tabindex"));
+  assert(whole, `a very long whiteboard title ${at} is not shown whole on a phone on its side`);
+  await page.setViewport(phone);
+};
+
+// A title that cannot be read in full is no title: it wraps, whatever the width.
+const titleChecks = async () => {
+  const longestPart = [...partPages].sort(byTitleLength)[0];
+  const longestChapter = [...chapters].sort(byTitleLength)[0];
+  const beside = contentIndex[contentIndex.indexOf(longestChapter) - 1];
+  const inLongestPart = chapters.find((doc) => doc.partNumber === longestPart.partNumber);
+  const show = async (page, hash, ready) => {
+    await page.evaluate((value) => { location.hash = value; }, hash);
+    await page.waitForSelector(ready, { timeout: 15_000 });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+  for (const [width, textSize] of [[320], [320, "200%"], [390], [1440]]) {
+    const { context, page } = await openPage(width, textSize);
+    const at = `at ${width}px${textSize ? ` and ${textSize} text` : ""}`;
+    const readable = async (screen, selectors) => {
+      const problems = await page.evaluate((list) => list.flatMap(([selector, atLeast]) => {
+        const nodes = [...document.querySelectorAll(selector)].filter((node) => node.checkVisibility());
+        // Nothing to measure must never count as nothing cut.
+        if (nodes.length < atLeast) return [`${selector}: ${nodes.length} shown, ${atLeast} expected`];
+        return nodes.flatMap((node) => {
+          const name = `${selector} “${node.textContent.trim().slice(0, 60)}”`;
+          if (!node.clientWidth || !node.clientHeight) return [`${name} has no box to measure`];
+          if (node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 2) return [`${name} needs ${node.scrollWidth}×${node.scrollHeight}px and has ${node.clientWidth}×${node.clientHeight}px`];
+          const box = node.getBoundingClientRect();
+          if (box.right > innerWidth + 1 || box.left < -1) return [`${name} runs off the screen`];
+          // Readable also means that no other text of the list lies across it.
+          const row = node.closest("button, article, header, .reader-toolbar").getBoundingClientRect();
+          return box.top < row.top - 1 || box.bottom > row.bottom + 1 ? [`${name} runs out of its row`] : [];
+        });
+      }), selectors);
+      assert(problems.length === 0, `${screen} ${at} cuts ${problems.length} titles: ${problems.slice(0, 4).join("; ")}`);
+      const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert(sideways <= 1, `${screen} ${at} scrolls sideways by ${sideways}px`);
+    };
+    try {
+      await openHomeWith(page, { progress: { [longestChapter.id]: 0.4 }, recent: [longestChapter.id, longestPart.id, ...[...chapters].sort(byTitleLength).slice(1, 4).map((doc) => doc.id)] });
+      await readable("Home", [[".mastery-copy strong", partPages.length], [".document-card-copy > strong", 4], [".continue-card h2", 1], [".today-widget--wide span", 1]]);
+      if (width < 981) {
+        await page.$eval(".menu-button", (button) => button.click());
+        await page.waitForSelector(".app-sidebar.open");
+        await settled(page, `the menu ${at}`, { selector: ".app-sidebar" });
+      }
+      await readable("The menu", [[".sidebar-parts strong", partPages.length]]);
+      if (width < 981) await page.$eval(".sidebar-close", (button) => button.click());
+      await show(page, "#/library", ".library-page .document-card");
+      await readable("The library", [[".document-card-copy > strong", 20]]);
+
+      await show(page, `#/read/${encodeURIComponent(inLongestPart.id)}`, ".reader-view .markdown-body h1");
+      await readable("A chapter", [[".reader-crumb > span", 1]]);
+      const crumb = await page.$eval(".reader-crumb > span", (node) => ({ text: node.textContent, title: node.title }));
+      const expected = width < 700 ? `Part ${inLongestPart.partNumber} · Chapter ${inLongestPart.chapterNumber}` : longestPart.title;
+      assert(crumb.text === expected && crumb.title === longestPart.title, `a chapter ${at} is labelled “${crumb.text}” (${crumb.title}), not “${expected}”`);
+      await show(page, `#/read/${encodeURIComponent(beside.id)}`, ".document-pagination button.next");
+      await page.waitForFunction((title) => document.querySelector(".document-pagination button.next")?.textContent.includes(title), { timeout: 15_000 }, longestChapter.title);
+      await readable("A chapter's end", [[".document-pagination button span", 2]]);
+      if (width < 700) {
+        // Pages without a chapter number never invent one.
+        await show(page, `#/read/${encodeURIComponent(longestPart.id)}`, ".reader-view .markdown-body h1");
+        await page.waitForFunction((title) => document.querySelector(".reader-view .markdown-body h1")?.textContent.includes(title), { timeout: 15_000 }, withoutPrefix(longestPart.title));
+        assert(await page.$eval(".reader-crumb > span", (node) => node.textContent) === `Part ${longestPart.partNumber}`, "a Part's own page is not labelled with its number alone");
+        const track = chapters.find((doc) => doc.title.startsWith("Track 2 "));
+        await show(page, `#/read/${encodeURIComponent(track.id)}`, ".reader-view .markdown-body h1");
+        await page.waitForFunction((title) => document.querySelector(".reader-view .markdown-body h1")?.textContent.includes(title), { timeout: 15_000 }, withoutPrefix(track.title));
+        const trackLabel = await page.$eval(".reader-crumb > span", (node) => node.textContent);
+        assert(trackLabel === `Part ${track.partNumber} · Track 2`, `“${track.title}” is labelled “${trackLabel}”`);
+        await show(page, "#/read/notes%2F00-roadmap.md", ".reader-view .markdown-body h1");
+        await page.waitForFunction(() => /Roadmap/.test(document.querySelector(".reader-view .markdown-body h1")?.textContent || ""), { timeout: 15_000 });
+        assert(await page.$eval(".reader-crumb > span", (node) => node.textContent) === "Curriculum guides", "a guide lost its label");
+      }
+      await show(page, `#/board/${encodeURIComponent(longestPart.id)}`, ".board-canvas");
+      await readable("The whiteboard", [[".board-header h1", 1]]);
+      await roomToDraw(page, `the longest lecture's title ${at}`);
+      assert(await page.$eval(".board-header h1", (node) => !node.hasAttribute("tabindex")), `a whiteboard title that fits ${at} takes a Tab stop`);
+      if (width === 320) {
+        // A learner's own title can be one endless word.
+        const word = "Heteroscedasticity".repeat(7);
+        await openOwnNote(page, `# ${word}\n\nOne sentence.`);
+        await readable("An endless word in the library", [[".document-card-copy > strong", 1]]);
+        await show(page, "#/notebook", ".notebook-document-row");
+        await readable("An endless word in the notebook", [[".notebook-document-row .document-card-copy > strong", 1]]);
+        const id = "custom/endless.md";
+        await openHomeWith(page, { customDocuments: [{ id, title: word, raw: `# ${word}\n\nOne sentence.` }], progress: { [id]: 0.4 }, recent: [id], lastDocumentId: id });
+        await page.waitForFunction((title) => document.querySelector(".continue-card h2")?.textContent === title, { timeout: 5_000 }, word);
+        await readable("An endless word on Home", [[".continue-card h2", 1], [".today-widget--wide span", 1]]);
+      }
+      if (width < 700) await longBoardTitle(page, at);
+    } catch (error) {
+      assert(false, `titles ${at} broke: ${error.message}`);
+    } finally {
+      await context.close();
+    }
+  }
+};
+
+// A learner's own note gets its card text by the same rule as the lectures,
+// here with a list and a table before its first sentence. A note without prose
+// shows its own words, and one without words has no empty line in their place.
+const ownNoteChecks = async () => {
+  for (const [kind, note, expected] of [
+    ["with a first sentence", "# My own note\n\n- a list item that is long enough to be taken for prose\n\n| a | table |\n|---|---|\n\nThe first sentence. And the start of ano", "The first sentence."],
+    ["that is only a list", "# My list\n\n- **Milk**\n- Bread\n", "Milk · Bread"],
+    ["that is only a title", "# My title\n", null],
+  ]) {
+    const { context, page } = await openPage(390);
+    try {
+      await openOwnNote(page, note);
+      const teaser = await page.evaluate(() => document.querySelector(".library-page .document-card p")?.textContent ?? null);
+      assert(teaser === expected, `an uploaded note ${kind}: its card reads ${JSON.stringify(teaser)}, not ${JSON.stringify(expected)}`);
+      const id = "custom/own.md";
+      await openHomeWith(page, { customDocuments: [{ id, title: "My own", raw: note }], progress: { [id]: 0.4 }, recent: [id], lastDocumentId: id });
+      await page.waitForFunction(() => document.querySelector(".continue-card h2")?.textContent === "My own", { timeout: 5_000 });
+      const home = await page.evaluate(() => {
+        const card = document.querySelector(".continue-card");
+        const above = card.querySelector(".continue-meta").previousElementSibling;
+        return {
+          text: card.querySelector(":scope > p")?.textContent ?? null,
+          gap: Math.round(card.querySelector(".continue-meta").getBoundingClientRect().top - above.getBoundingClientRect().bottom),
+        };
+      });
+      assert(home.text === expected && home.gap === 15, `an own note ${kind}: Home's card reads ${JSON.stringify(home.text)}, ${home.gap}px above the reading time`);
+    } catch (error) {
+      assert(false, `the card of an own note ${kind} broke: ${error.message}`);
+    } finally {
+      await context.close();
+    }
+  }
+};
+
 const browser = await puppeteer.launch({
   executablePath: chromePath,
   headless: true,
@@ -257,7 +649,7 @@ try {
     width: window.innerWidth,
     rootWidth: document.documentElement.scrollWidth,
     title: document.title,
-    lectureCount: document.querySelectorAll(".part-tile").length,
+    partCount: document.querySelectorAll(".mastery-row").length,
     overflow: [...document.querySelectorAll("body *")]
       .filter((node) => {
         const style = getComputedStyle(node);
@@ -271,7 +663,7 @@ try {
       .slice(0, 12),
   }));
   assert(home.title === "Lumen AI Notes", "home title did not render");
-  assert(home.lectureCount > 0, "curriculum cards did not render");
+  assert(home.partCount === partPages.length, `Home lists ${home.partCount} of the ${partPages.length} Parts`);
   assert(home.rootWidth <= home.width + 1, `home has horizontal overflow: ${home.rootWidth}px in a ${home.width}px viewport`);
 
   const readerId = encodeURIComponent("notes/part-01-foundations/01-ai-ml-mental-model.md");
@@ -403,6 +795,10 @@ try {
     assert(warmAfterCleanup.files > 0 && warmAfterCleanup.missing.length === 0, `optional offline file cleanup removed warm tools: ${warmAfterCleanup.missing.join(", ") || "no warm list"}`);
   }
   await page.$eval(".settings-close", (button) => button.click());
+
+  await ownNoteChecks();
+  await homeChecks();
+  await titleChecks();
 
   // True offline: setOfflineMode does not block service-worker fetches, so it
   // cannot prove anything about the offline cache. Each case below gets its

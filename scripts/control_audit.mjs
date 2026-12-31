@@ -718,6 +718,25 @@ try {
   const mapStart = Number(await page.evaluate(() => document.activeElement?.dataset.part));
   await page.keyboard.press("ArrowRight");
   assert.equal(Number(await page.evaluate(() => document.activeElement?.dataset.part)), mapStart + 1, "ArrowRight must move map focus to the next Part");
+  // Each title in the list of Parts opens its Part, by touch and by keyboard.
+  const partTitles = await page.$$eval(".mastery-row .mastery-copy button", (buttons) => buttons.map((button) => ({
+    name: button.getAttribute("aria-label"),
+    width: button.getBoundingClientRect().width,
+    height: button.getBoundingClientRect().height,
+  })));
+  assert.equal(partTitles.length, await page.$$eval(".concept-node", (nodes) => nodes.length), "every Part in the list needs a title that opens it");
+  assert.deepEqual(partTitles.filter(({ name, width, height }, index) => !name.startsWith(`Part ${index + 1}: `) || width < 44 || height < 44), [], "a Part's title is no 44px target named by its number and title");
+  for (const [index, open] of [[1, (button) => button.tap()], [22, (button) => button.focus().then(() => page.keyboard.press("Enter"))]]) {
+    const button = (await page.$$(".mastery-row .mastery-copy button"))[index];
+    // Clear of the bottom navigation, which floats over the page.
+    await button.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await open(button);
+    await page.waitForFunction((part) => decodeURIComponent(location.hash).startsWith(`#/read/notes/part-${part}-`), { timeout: 10_000 }, String(index + 1).padStart(2, "0"))
+      .catch(() => assert.fail(`the title of Part ${index + 1} did not open it`));
+    await page.waitForSelector(".reader-view");
+    await page.goto(`${baseUrl}#/home`, { waitUntil: "networkidle2", timeout: 30_000 });
+    await page.waitForSelector(".mastery-row");
+  }
 
   await page.goto(`${baseUrl}#/library`, { waitUntil: "networkidle2", timeout: 30_000 });
   await page.waitForSelector(".library-page");
