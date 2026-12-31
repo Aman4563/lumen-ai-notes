@@ -477,17 +477,36 @@ const titleChecks = async () => {
 };
 
 // A learner's own note gets its card text by the same rule as the lectures,
-// here with a list and a table before its first sentence.
+// here with a list and a table before its first sentence. A note without prose
+// shows its own words, and one without words has no empty line in their place.
 const ownNoteChecks = async () => {
-  const { context, page } = await openPage(390);
-  try {
-    await openOwnNote(page, "# My own note\n\n- a list item that is long enough to be taken for prose\n\n| a | table |\n|---|---|\n\nThe first sentence. And the start of ano");
-    const teaser = await page.$eval(".library-page .document-card p", (node) => node.textContent);
-    assert(teaser === "The first sentence.", `an uploaded note's card reads “${teaser}”`);
-  } catch (error) {
-    assert(false, `the uploaded note's card broke: ${error.message}`);
-  } finally {
-    await context.close();
+  for (const [kind, note, expected] of [
+    ["with a first sentence", "# My own note\n\n- a list item that is long enough to be taken for prose\n\n| a | table |\n|---|---|\n\nThe first sentence. And the start of ano", "The first sentence."],
+    ["that is only a list", "# My list\n\n- **Milk**\n- Bread\n", "Milk · Bread"],
+    ["that is only a title", "# My title\n", null],
+  ]) {
+    const { context, page } = await openPage(390);
+    try {
+      await openOwnNote(page, note);
+      const teaser = await page.evaluate(() => document.querySelector(".library-page .document-card p")?.textContent ?? null);
+      assert(teaser === expected, `an uploaded note ${kind}: its card reads ${JSON.stringify(teaser)}, not ${JSON.stringify(expected)}`);
+      const id = "custom/own.md";
+      await openHomeWith(page, { customDocuments: [{ id, title: "My own", raw: note }], progress: { [id]: 0.4 }, recent: [id], lastDocumentId: id });
+      await page.waitForFunction(() => document.querySelector(".continue-card h2")?.textContent === "My own", { timeout: 5_000 });
+      const home = await page.evaluate(() => {
+        const card = document.querySelector(".continue-card");
+        const above = card.querySelector(".continue-meta").previousElementSibling;
+        return {
+          text: card.querySelector(":scope > p")?.textContent ?? null,
+          gap: Math.round(card.querySelector(".continue-meta").getBoundingClientRect().top - above.getBoundingClientRect().bottom),
+        };
+      });
+      assert(home.text === expected && home.gap === 15, `an own note ${kind}: Home's card reads ${JSON.stringify(home.text)}, ${home.gap}px above the reading time`);
+    } catch (error) {
+      assert(false, `the card of an own note ${kind} broke: ${error.message}`);
+    } finally {
+      await context.close();
+    }
   }
 };
 

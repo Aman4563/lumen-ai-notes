@@ -3877,6 +3877,9 @@ input[type="range"] {
   font-size: 0.76rem;
 }
 
+/* A learner's note without words has no text above this line. */
+.section-heading + .continue-meta { margin-top: 15px; }
+
 .continue-meta span {
   display: inline-flex;
   align-items: center;

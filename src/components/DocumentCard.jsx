@@ -37,7 +37,7 @@ export function DocumentCard({ doc, profile, onOpen, compact = false }) {
       <div className="document-card-copy">
         <span>{doc.source === "custom" ? "My note" : doc.partNumber > 0 ? `Part ${doc.partNumber}` : "Guide"} · {doc.minutes} min{done ? <b className="document-card-state is-done"> · Done</b> : percent > 0 ? <b className="document-card-state"> · {percent}% read</b> : null}</span>
         <strong>{highlight ? <HighlightedText text={doc.title} terms={highlight} /> : doc.title}</strong>
-        {!compact && <p>{highlight ? <HighlightedText text={doc.description} terms={highlight} /> : doc.description}</p>}
+        {!compact && doc.description && <p>{highlight ? <HighlightedText text={doc.description} terms={highlight} /> : doc.description}</p>}
         {progress > 0 && <div className="mini-progress" aria-hidden="true"><span style={{ width: `${percent}%` }} /></div>}
       </div>
       <ChevronRight size={19} aria-hidden="true" />

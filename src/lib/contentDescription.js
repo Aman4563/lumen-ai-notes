@@ -37,9 +37,10 @@ const blockEnd = (line) => {
 
 const ENTITIES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
 
-/** A paragraph's text without its marks, or "" when it is not prose. */
-const proseText = (paragraph) => {
-  if (/[$|]|\\[[(]/.test(paragraph) || /:[*_"'”’)\]]*$/.test(paragraph)) return "";
+const TAG = /<\/?[a-z][a-z0-9-]*(?:\s[^>]*)?\/?>/gi;
+
+/** A paragraph's text without its marks. HTML is left out, or with `prose` makes it no text at all. */
+const plainText = (paragraph, prose) => {
   // Code and escaped characters step aside, so no later rule reads their marks.
   const kept = [];
   const keep = (value) => `\0${kept.push(value) - 1}\0`;
@@ -47,9 +48,12 @@ const proseText = (paragraph) => {
     .slice(0, PARAGRAPH_HEAD)
     .replace(/<!--.*?-->/g, "")
     .replace(/(`+)([^`]|[^`].*?[^`])\1(?!`)/g, (_, ticks, code) => keep(code.trim()))
+    // Maths keeps its signs; "$5 and $10" holds none.
+    .replace(/(\${1,2})(?![\s$])([^$]*[^\s$])\1(?![\d$])/g, (_, dollars, maths) => keep(maths))
     .replace(/\\([!-/:-@[-`{-~])/g, (_, character) => keep(character));
-  if (/<\/?[a-z][a-z0-9-]*(?:\s[^>]*)?\/?>/i.test(marked)) return "";
+  if (prose && marked.search(TAG) >= 0) return "";
   const text = marked
+    .replace(TAG, " ")
     .replace(/!\[[^\]]*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])/g, "")
     .replace(/\[\^[^\]]+\]/g, "")
     .replace(/\[([^\]]+)\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])/g, "$1")
@@ -65,8 +69,11 @@ const proseText = (paragraph) => {
     // A removed image can leave "See ." behind; ".NET" keeps its space.
     .replace(/ ([.,;:!?]+)(?=["'”’)\]]*(?: |$))/g, "$1")
     .trim();
-  return /\p{L}/u.test(text) ? text : "";
+  return (prose ? /\p{L}/u : /[\p{L}\p{N}]/u).test(text) ? text : "";
 };
+
+/** A paragraph's text, or "" when it is not prose. */
+const proseText = (paragraph) => (/[$|]|\\[[(]/.test(paragraph) || /:[*_"'”’)\]]*$/.test(paragraph) ? "" : plainText(paragraph, true));
 
 const ABBREVIATIONS = new Set(["al", "approx", "cf", "dr", "esp", "incl", "mr", "mrs", "ms", "prof", "resp", "st", "viz", "vs"]);
 const NUMBERED = new Set(["ch", "eq", "eqs", "fig", "figs", "no", "p", "pp", "sec", "vol"]);
@@ -83,7 +90,7 @@ const endsSentence = (before, mark, after) => {
   return !(NUMBERED.has(word.toLowerCase()) && /^\d/.test(after));
 };
 
-/** Whole sentences; words after the last one are left out. */
+/** Whole sentences; words after the last one are left out. Without an end mark, all of it. */
 const sentencesOf = (text) => {
   const sentences = [];
   let start = 0;
@@ -93,7 +100,7 @@ const sentencesOf = (text) => {
     sentences.push(text.slice(start, end));
     start = end + 1;
   }
-  return sentences;
+  return sentences.length ? sentences : [text];
 };
 
 const cutAtWord = (text) => {
@@ -103,12 +110,13 @@ const cutAtWord = (text) => {
   return `${(space > 0 ? head.slice(0, space) : head.replace(/[\uD800-\uDBFF]$/, "")).replace(/[\s.,;:!?–—-]+$/, "")}…`;
 };
 
+const linesOf = (raw) => String(raw || "")
+  .replace(/\0/g, "")
+  .replace(/^\uFEFF?---\r?\n(?=[\w-]+:)[\s\S]*?\n---(?=\r?\n|$)/, "")
+  .split(/\r?\n/);
+
 /** The text of the document's first paragraph of prose, or "". */
 const firstProse = (raw) => {
-  const lines = raw
-    .replace(/\0/g, "")
-    .replace(/^\uFEFF?---\r?\n(?=[\w-]+:)[\s\S]*?\n---(?=\r?\n|$)/, "")
-    .split(/\r?\n/);
   let paragraph = [];
   let prose = "";
   let end = null; // inside code, display maths or a comment, until a line matches
@@ -119,7 +127,7 @@ const firstProse = (raw) => {
     if (paragraph.length) prose = proseText(paragraph.join(" "));
     paragraph = [];
   };
-  for (const line of lines) {
+  for (const line of linesOf(raw)) {
     if (prose) return prose;
     if (end) {
       if (end.test(line)) end = null;
@@ -160,17 +168,70 @@ const firstProse = (raw) => {
   return prose;
 };
 
-/** One to a few sentences that say what a Markdown document is about. */
-export const describeMarkdown = (raw) => {
-  const text = firstProse(String(raw || ""));
-  if (!text) return FALLBACK_DESCRIPTION;
-  // A reader's own note may be a line without an end mark: keep its words.
-  const [first = text, ...rest] = sentencesOf(text);
+// The marks in front of a list item, a quoted line or both.
+const LEAD = /^\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ x]\]\s+)?)+/i;
+
+/** The first words of a note that holds no prose: list items, quotes, table cells, formulas. */
+const firstWords = (raw) => {
+  const words = [];
+  let block = [];
+  let paragraph = false; // the block carries no marks, so an underline makes it a heading
+  let end = null;
+  const endBlock = () => {
+    const text = plainText(block.join(" "), false);
+    if (text) words.push(...sentencesOf(text));
+    block = [];
+  };
+  for (const line of linesOf(raw)) {
+    if (end) {
+      if (end.test(line)) end = null;
+      continue;
+    }
+    end = blockEnd(line);
+    if (paragraph && block.length && UNDERLINE.test(line)) block = [];
+    const lead = line.match(LEAD)?.[0] || "";
+    const text = line.slice(lead.length).trim();
+    if (end || !text || HEADING.test(line) || RULE.test(line)) {
+      endBlock();
+    } else if (text.startsWith("|")) {
+      endBlock();
+      for (const cell of text.split("|")) {
+        block = [cell];
+        endBlock();
+      }
+    } else {
+      if (/[^>\s]/.test(lead)) endBlock();
+      if (!block.length) paragraph = !lead;
+      block.push(text);
+    }
+  }
+  endBlock();
+  return words;
+};
+
+/** As many whole pieces as fit; list items, which have no end mark, get a dot between them. */
+const joinPieces = ([first = "", ...rest]) => {
   if (first.length > LONGEST) return cutAtWord(first);
   let description = first;
-  for (const sentence of rest) {
-    if (description.length + 1 + sentence.length > COMFORTABLE_LENGTH) break;
-    description += ` ${sentence}`;
+  for (const piece of rest) {
+    const longer = `${description}${/[.!?…,;:]["'”’)\]]*$/.test(description) ? " " : " · "}${piece}`;
+    if (longer.length > COMFORTABLE_LENGTH) break;
+    description = longer;
   }
   return description;
+};
+
+/** One to a few sentences that say what a Markdown document is about. */
+export const describeMarkdown = (raw) => {
+  const text = firstProse(raw);
+  return text ? joinPieces(sentencesOf(text)) : FALLBACK_DESCRIPTION;
+};
+
+/**
+ * The same for a learner's own note. One without prose shows its own first
+ * words, and one without words nothing: the stock sentence is about lectures.
+ */
+export const describeNote = (raw) => {
+  const text = firstProse(raw);
+  return joinPieces(text ? sentencesOf(text) : firstWords(raw));
 };

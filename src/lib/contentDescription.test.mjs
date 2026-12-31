@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { describeMarkdown, FALLBACK_DESCRIPTION } from "./contentDescription.js";
+import { describeMarkdown, describeNote, FALLBACK_DESCRIPTION } from "./contentDescription.js";
 
 const rootUrl = new URL("../../", import.meta.url);
 const index = JSON.parse(readFileSync(new URL("src/generated/content-index.json", rootUrl), "utf8"));
@@ -150,6 +150,71 @@ test("a document without prose gets the stock sentence", () => {
   assert.equal(FALLBACK_DESCRIPTION, "Detailed AI/ML learning notes and practical exercises.");
   for (const raw of ["", "# Title", "# Title\n\n- a\n- b\n", "```\ncode without an end", undefined, null]) {
     assert.equal(describeMarkdown(raw), FALLBACK_DESCRIPTION);
+  }
+});
+
+for (const [name, raw, words] of [
+  ["a list", "# Groceries\n\n- Milk\n- Bread\n- Eggs\n", "Milk · Bread · Eggs"],
+  ["a numbered list", "1. Read\n2) Repeat\n3. 42\n", "Read · Repeat · 42"],
+  ["wrapped, nested and ticked items", "- [ ] Call the\n  bank\n- [x] Done\n    * **bold** [link](https://example.org) and `code`\n", "Call the bank · Done · bold link and code"],
+  ["a list and a rule", "* One item\n---\n", "One item"],
+  ["a label over a list", "To do:\n\n- Milk\n- Bread\n", "To do: Milk · Bread"],
+  ["a quote", "> *Make it as simple as possible.*\n>\n> — Somebody\n", "Make it as simple as possible. — Somebody"],
+  ["a quote over two lines", "> As simple as\n> possible\n", "As simple as possible"],
+  ["a quoted list", "> - One\n> - Two\n", "One · Two"],
+  ["maths", "The loss $L = y_i - x_j$ falls.\n", "The loss L = y_i - x_j falls."],
+  ["prices", "Tea was $5 and lunch $10-$12.\n", "Tea was $5 and lunch $10-$12."],
+  ["a bar", "P(A|B) is the *posterior*.\n", "P(A|B) is the posterior."],
+  ["a table", "| Model | Recall |\n|:---|---:|\n| Tree | 0.9 |\n", "Model · Recall · Tree · 0.9"],
+  ["HTML", "<p>Hello <b>there</b></p>\n", "Hello there"],
+  ["a heading over a list", "Shopping\n========\n\n- Milk\n", "Milk"],
+]) {
+  test(`a learner's note that is only ${name} shows its own words`, () => {
+    assert.equal(describeNote(raw), words);
+  });
+}
+
+test("a learner's note without any words gets no text", () => {
+  for (const raw of ["", undefined, null, "# Only a title", "# A\n\n## B\n", "```\ncode\n```\n", "$$\nx^2\n$$\n", "<!-- later -->\n", "---\n", "- \n- \n", "![plot](plot.png)\n"]) {
+    assert.equal(describeNote(raw), "", JSON.stringify(raw));
+  }
+});
+
+test("a learner's note with a paragraph of prose follows the lectures' rule", () => {
+  for (const raw of ["- a list item\n\nThe first sentence. And the start of ano", "Only a short label", `${words(60, "words,")} end.`]) {
+    assert.equal(describeNote(raw), describeMarkdown(raw));
+  }
+  assert.equal(describeNote("> A quote first.\n\nThe first sentence."), "The first sentence.");
+});
+
+test("a learner's own words keep to the lectures' lengths", () => {
+  const items = Array.from({ length: 60 }, (_, item) => `- item number ${item}`).join("\n");
+  const list = describeNote(items);
+  assert.ok(list.length > 130 && list.length <= 160, `${list.length} characters`);
+  assert.match(list, /^item number 0 · item number 1 · .* · item number \d$/, "an item was cut");
+  const long = describeNote(`- ${words(60, "words,")}\n- next`);
+  assert.ok(long.length > 230 && long.length <= 240, `${long.length} characters`);
+  assert.match(long, /words…$/);
+  assert.equal(describeNote(`> One whole sentence. ${REST}`), "One whole sentence.");
+});
+
+test("a huge note without prose does not stall the app", () => {
+  for (const [name, raw] of [
+    ["list items", "- item\n".repeat(100_000)],
+    ["empty items", "- \n".repeat(100_000)],
+    ["items on one line", "- a *b ".repeat(20_000)],
+    ["quoted lines", "> a *b\n".repeat(100_000)],
+    ["quote marks", "> ".repeat(100_000)],
+    ["dollars", "$a ".repeat(50_000)],
+    ["table cells", "| a ".repeat(50_000)],
+    ["empty cells", "|".repeat(200_000)],
+    ["open tags", "<a ".repeat(50_000)],
+    ["headings", "# a\n".repeat(100_000)],
+  ]) {
+    const started = performance.now();
+    describeNote(raw);
+    const ms = performance.now() - started;
+    assert.ok(ms < 1_000, `${name} took ${Math.round(ms)} ms`);
   }
 });
 

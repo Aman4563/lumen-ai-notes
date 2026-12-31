@@ -1,5 +1,5 @@
 import contentIndex from "../generated/content-index.json";
-import { describeMarkdown } from "./contentDescription.js";
+import { describeNote } from "./contentDescription.js";
 import { createId } from "./id.js";
 
 const sourceLoaders = import.meta.glob("/notes/**/*.md", {
@@ -85,7 +85,7 @@ export const makeCustomDocument = ({ id, title, raw, createdAt = new Date().toIS
     path: documentId,
     title: title || titleFromMarkdown(raw, "Untitled note"),
     raw,
-    description: describeMarkdown(raw),
+    description: describeNote(raw),
     minutes: estimateMinutes(raw),
     searchText: `${title || ""} ${tags.join(" ")} ${stripMarkdown(raw)}`.toLocaleLowerCase(),
     source: "custom",

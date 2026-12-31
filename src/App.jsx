@@ -531,7 +531,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
       <section className="dashboard-grid">
         <article className="continue-card">
           <div className="section-heading"><div><span className="eyebrow">{resuming ? "Continue" : "Up next"}</span><h2>{continueDoc.title}</h2></div>{Math.round(continued * 100) > 0 && <ProgressRing value={continued} />}</div>
-          <p>{continueDoc.description}</p>
+          {continueDoc.description && <p>{continueDoc.description}</p>}
           <div className="continue-meta"><span><Clock3 size={16} /> {continueDoc.minutes} min</span><span>{continueDoc.partTitle}</span></div>
           <button className="button secondary" onClick={() => onOpen(continueDoc.id)} type="button">{resuming ? "Resume lecture" : "Start lecture"} <ArrowRight size={17} /></button>
         </article>

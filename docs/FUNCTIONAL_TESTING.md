@@ -5037,10 +5037,14 @@ characters of a paragraph: 75 of 143 ended in the middle of a sentence and four
 were pieces of a table. `describeMarkdown()` in `src/lib/contentDescription.js`
 now takes the first paragraph of prose and keeps whole sentences up to 160
 characters. A first sentence longer than 240 is cut at a word and ends in "…";
-four lectures have one. The index generator and a learner's own notes share the
-rule. `src/lib/contentDescription.test.mjs` covers it, runs it over all 143
-documents and compares the committed index with it. `audit:visual` uploads a
-note and reads its card. The full-text search file did not change.
+four lectures have one. The index generator uses this rule. A learner's own note
+follows it too when it has a paragraph of prose; a note that is only a list, a
+quote, a table or a formula shows its own first words within the same lengths
+(`describeNote()`), and one without words shows no text.
+`src/lib/contentDescription.test.mjs` covers both, runs the rule over all 143
+documents and compares the committed index with it. `audit:visual` uploads three
+notes and reads their cards in the library and on Home. The full-text search
+file did not change.
 
 **A copy without an AI server says so.** On a static host the AI Tutor tab
 opened on a red line above a question box that could not answer, and asked for
