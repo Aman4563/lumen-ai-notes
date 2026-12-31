@@ -162,7 +162,7 @@ test("no text holds a trace of the marks that were set aside", () => {
 test("two megabytes of loose marks take no longer than a short note", () => {
   const size = 2 * 1024 * 1024;
   const line = (mark) => mark.repeat(Math.floor(1_998 / mark.length));
-  for (const mark of ["*b ", "**b ", "_b ", "`b ", "[b ", "![b ", "[b](", "<b ", "~~b ", "$b ", "| *b ", "|", "1 *1 "]) {
+  for (const mark of ["*b ", "**b ", "_b ", "`b ", "[b ", "![b ", "[b](", "<b ", "~~b ", "$b ", "| *b ", "|", "1 *1 ", "data:a;"]) {
     for (const [name, block] of [["list items", `- ${line(mark)}\n`], ["quotes", `> ${line(mark)}\n\n`], ["paragraphs", `${line(mark)}\n\n`]]) {
       const raw = block.repeat(Math.floor(size / block.length));
       for (const describe of [describeNote, describeMarkdown]) {
@@ -213,7 +213,7 @@ for (const [name, raw, words] of [
 }
 
 test("a learner's note without any words gets no text", () => {
-  for (const raw of ["", undefined, null, "# Only a title", "# A\n\n## B\n", "```\ncode\n```\n", "$$\nx^2\n$$\n", "<!-- later -->\n", "---\n", "- \n- \n", "![plot](plot.png)\n", IMAGE, `<img src="data:image/png;base64,${"iVBORw0K".repeat(400)}">`, "[g]: https://example.org/guide\n", "[g]: <https://example.org> 'A guide'\n"]) {
+  for (const raw of ["", undefined, null, "# Only a title", "# A\n\n## B\n", "```\ncode\n```\n", "$$\nx^2\n$$\n", "<!-- later -->\n", "---\n", "- \n- \n", "![plot](plot.png)\n", IMAGE, IMAGE.replace("png", "svg+xml;charset=utf-8"), `<img src="data:image/png;base64,${"iVBORw0K".repeat(400)}">`, "[g]: https://example.org/guide\n", "[g]: <https://example.org> 'A guide'\n"]) {
     assert.equal(describeNote(raw), "", String(raw).slice(0, 80));
   }
   assert.equal(describeNote("[Note]: remember to buy milk"), "[Note]: remember to buy milk", "words after a label are no address");

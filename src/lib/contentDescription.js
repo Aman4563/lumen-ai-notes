@@ -119,7 +119,7 @@ const cutAtWord = (text) => {
 const linesOf = (raw) => String(raw || "")
   .replace(/\0/g, "")
   // The data of an image inside the note can be longer than all of its text.
-  .replace(/data:[\w/+.-]+;base64,[\w+/=]+/g, "")
+  .replace(/data:[\w/+.;=-]+;base64,[\w+/=]+/g, "")
   .replace(/^\uFEFF?---\r?\n(?=[\w-]+:)[\s\S]*?\n---(?=\r?\n|$)/, "")
   .split(/\r?\n/)
   .filter((line) => !LINK_ADDRESS.test(line));
