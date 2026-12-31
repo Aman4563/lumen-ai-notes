@@ -267,3 +267,33 @@ test("an aborted retrieval stops before loading source documents", async () => {
     (error) => error?.name === "AbortError",
   );
 });
+
+test("code in a passage keeps its lines where the lesson has them", async () => {
+  const { documents, searchIndex } = await loadGeneratedCorpus();
+  const id = "notes/part-07-deep-learning/05-pytorch-and-systems.md";
+  const lesson = await loadNote(id);
+  const { passages } = await retrieveLibrary("PyTorch module design forward training loop", {
+    documents: documents.filter((document) => document.id === id),
+    searchIndex,
+    loadSource: async () => lesson,
+    maxPassages: 8,
+    maxPassagesPerDocument: 8,
+  });
+  const text = passages.map((passage) => passage.text).join("\n");
+  for (const line of ["    def forward(self, x: torch.Tensor) -> torch.Tensor:", "        with torch.autocast(device_type=device.type, enabled=scaler is not None):", "    return total_loss / seen"]) {
+    assert.ok(lesson.includes(`\n${line}\n`), `the lesson changed: ${line}`);
+    assert.ok(`\n${text}\n`.includes(`\n${line}\n`), `moved to the left: ${line}`);
+  }
+});
+
+test("a long block is cut between its lines, and each piece keeps its first line's indentation", async () => {
+  const code = Array.from({ length: 90 }, (_, index) => `${"    ".repeat(1 + (index % 3))}zeta_${index} = compute(alpha=${index}, beta=${index})`);
+  const { passages } = await retrieveLibrary("zeta compute alpha beta", {
+    documents: [{ id: "custom/long", title: "Zeta", source: "custom", raw: `    first = indented\n\n${code.join("\n")}` }],
+    maxPassages: 9,
+    maxPassagesPerDocument: 9,
+  });
+  const shown = passages.toSorted((left, right) => Number(left.text.match(/zeta_(\d+)/)[1]) - Number(right.text.match(/zeta_(\d+)/)[1])).flatMap((passage) => passage.text.split("\n")).filter(Boolean);
+  assert.ok(passages.length > 1, "the block was not cut");
+  assert.deepEqual(shown, ["    first = indented", ...code]);
+});

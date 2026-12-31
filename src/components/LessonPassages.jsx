@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronRight } from "lucide-react";
 import { copyText } from "../lib/clipboard.js";
 import { LINK_NOTICES, linkTarget } from "../lib/links.js";
@@ -10,6 +10,8 @@ import { useRenderedMarkdown } from "../lib/useRenderedMarkdown.js";
 const PassageText = ({ passage, onNavigateSource, onNotify }) => {
   const textRef = useRef(null);
   const html = useRenderedMarkdown(passage.markdown);
+  // React writes the HTML again for a new object, even with the same HTML in it.
+  const markup = useMemo(() => ({ __html: html }), [html]);
   useMermaidDiagrams(textRef, { contentKey: html });
 
   const handleClick = (event) => {
@@ -31,7 +33,7 @@ const PassageText = ({ passage, onNavigateSource, onNotify }) => {
     else onNavigateSource?.({ documentId: target.documentId || passage.documentId, anchor: target.anchor });
   };
 
-  return <div className="markdown-body" ref={textRef} onClick={handleClick} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className="markdown-body" ref={textRef} onClick={handleClick} dangerouslySetInnerHTML={markup} />;
 };
 
 const Passage = ({ passage, startsOpen, onNavigateSource, onNotify }) => {
@@ -53,8 +55,8 @@ const Passage = ({ passage, startsOpen, onNavigateSource, onNotify }) => {
 
 /**
  * One turn of On-device Lite's conversation: the passages a question found in
- * the lessons, the best one open. It takes the focus when it arrives, so the
- * conversation's live region doesn't read it out as well.
+ * the lessons, the best one open. It takes the focus when it arrives, or a
+ * status names it, so the conversation's live region doesn't read it out as well.
  */
 export default function LessonPassages({ message, downloading, onNavigateSource, onNotify }) {
   const headingId = useId();

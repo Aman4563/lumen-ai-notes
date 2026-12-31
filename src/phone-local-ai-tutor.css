@@ -310,6 +310,10 @@
 @media (max-width: 719px) {
   .is-loaded .phone-tutor__send-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+  /* The mode and the grounding shape a model's answer; finding passages uses
+     neither. Until a model is loaded they leave their room to the welcome. */
+  .phone-tutor:not(.is-loaded) :is(.phone-tutor__mode-select, .phone-tutor__mode-description, .phone-tutor__sources) { display: none; }
+
   /* Without a model the button's words show at every width: it sits in the
      row with Options, under the whole width of the question. Moved here, not
      in the page, so that it keeps the focus when a model has loaded. */

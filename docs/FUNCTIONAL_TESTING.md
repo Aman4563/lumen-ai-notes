@@ -5097,10 +5097,12 @@ keyboard.
 **The tutor opens on what works here.** A first visitor to a copy without an AI
 server was met by the card that says so, one press away from On-device Lite. The
 tutor now opens on On-device Lite there, once the server's address has answered
-that nothing is behind it, and takes along what has been typed, its mode and the
-focus. It never writes that choice down: an engine the learner picked stays,
-Mac local with its card included, and so does Mac local after a 500, a 503 or no
-answer. A question longer than On-device Lite's box takes stays where it is.
+that nothing is behind it, and takes along what has been typed, its mode, the
+focus and the cursor. The question moves: it leaves the Mac tutor's draft and
+goes below an unsent one that On-device Lite still keeps for this tab. The tutor
+never writes that choice down: an engine the learner picked stays, Mac local
+with its card included, and so does Mac local after a 500, a 503 or no answer. A
+question longer than On-device Lite's box takes stays where it is.
 `src/lib/tutorEngine.test.mjs` covers the choice;
 `LUMEN_AI_UI_CASES=no-server npm run audit:ai-ui` covers the switch on three
 kinds of hosts, typing while the check runs, and a browser without storage.
@@ -5113,8 +5115,10 @@ word, the first one open, as the lesson page draws them. A turn of passages has
 none of an answer's controls and never reaches the model as conversation. On 32
 questions, 16 of them not looked at while choosing the order, 85 of the 125
 passages shown fit the question, and the first one did for 26. An index or a
-lesson that can't be read is not called "no match", and ending a search never
-ends a download. With a model the button names what it does ("Make a quiz").
+lesson that can't be loaded is not called "no match": the message offers a
+reload, because a browser keeps a failed download until then, and the question
+is still in the box afterwards. Ending a search never ends a download. With a
+model the button names what it does ("Make a quiz").
 `src/lib/lessonPassages.test.mjs` covers the choice of passages;
 `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui` covers the
 states, the app's own lessons, a blocked index, a note with a script in it, odd
@@ -5126,10 +5130,13 @@ a download would be needed, its approval and button now sit behind one line,
 "Want a written answer? Load a small model (about 710 MB)": closed on a phone,
 open from 720 px. Turning the phone closes nothing that was opened, and the
 panel stays the same element, because drawing it anew would end a download. It
-says to stay on the page until the download has finished. "Built with Llama"
-stands in the panel in every state. A browser that can't run the model gets a
-plain note instead of a red alert, with the reasons behind "Why not?", and
-finds passages like any other; only an iPhone or iPad is told to update Safari.
-The card on Mac local promises only what holds in every browser. The cases are
-in `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui` and
-`src/lib/phoneLocalAi.test.mjs`.
+says to stay on the page until the download has finished. On a phone the mode
+and the grounding appear once a model is loaded: they shape its answers, and
+finding passages uses neither. "Built with Llama" stands in the panel in every
+state. A browser that can't run the model gets a plain note instead of a red
+alert, with the reasons behind "Why not?", and finds passages like any other.
+The note and the badge name what is missing: the browser's support, the device's
+memory or free storage, in that order; only an iPhone or iPad is told to update
+Safari. The card on Mac local promises only what holds in every browser. The
+cases are in `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui`
+and `src/lib/phoneLocalAi.test.mjs`.

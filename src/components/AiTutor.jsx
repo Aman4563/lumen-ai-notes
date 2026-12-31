@@ -105,6 +105,7 @@ import {
 import { TUTOR_SPEECH_LABEL } from "../lib/speech.js";
 import { useMermaidDiagrams } from "../lib/useMermaidDiagrams.js";
 import { learnerErrorText } from "../lib/learnerError.js";
+import { withoutBlankEdges } from "../lib/passageText.js";
 import { safeLocalStorage, safeSessionStorage } from "../lib/safeStorage.js";
 import "../ai-tutor.css";
 
@@ -281,9 +282,10 @@ const asTrimmedString = (value, maximum = 100_000) => (
   typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim().slice(0, maximum) : ""
 );
 
-const sourceText = (source) => asTrimmedString(
-  source?.text ?? source?.content ?? source?.excerpt ?? source?.markdown ?? "",
-);
+const sourceText = (source) => {
+  const text = source?.text ?? source?.content ?? source?.excerpt ?? source?.markdown;
+  return typeof text === "string" ? withoutBlankEdges(text).slice(0, 100_000) : "";
+};
 
 const stableTextHash = (value) => {
   let hash = 0x811c9dc5;
@@ -1248,7 +1250,8 @@ export default function AiTutor({
   const [configState, setConfigState] = useState({ status: "checking", config: null, message: "Checking secure AI configuration…" });
   const [configAttempt, setConfigAttempt] = useState(0);
   // The first time no server answers, the host is told, with a way to read the
-  // question box: it may open another engine instead and take the question.
+  // question box: it may open another engine instead and take the question. It
+  // resolves to true when it did.
   const onNoServerRef = useRef(onNoServer);
   onNoServerRef.current = onNoServer;
   const hostToldRef = useRef(false);
@@ -1396,9 +1399,12 @@ export default function AiTutor({
         if (controller.signal.aborted) return;
         if (aiServerIsMissing(error)) {
           if (!hostToldRef.current) {
-            hostToldRef.current = true;
-            await onNoServerRef.current?.(() => (controller.signal.aborted ? null : readQuestionRef.current()));
+            const moved = await onNoServerRef.current?.(() => (controller.signal.aborted ? null : readQuestionRef.current()));
+            // The question has moved, so it must not come back here as a draft.
+            if (moved) rememberTutorDraft({ ...readTutorDraft(), prompt: "" });
+            // A newer check, started meanwhile, tells the host instead.
             if (controller.signal.aborted) return;
+            hostToldRef.current = true;
           }
           setConfigState({ status: "disabled", reason: "no-server", config: null, checkedAt: Date.now(), message: "No AI server on this copy." });
           return;
@@ -3171,12 +3177,16 @@ export default function AiTutor({
   const [pendingPrefill, setPendingPrefill] = useState(null);
   const keepPrefillDraftRef = useRef(null);
   // What the learner would ask: the box and, below a draft, a prepared question
-  // that still waits, which also sets the mode.
-  readQuestionRef.current = () => ({
-    prompt: pendingPrefill ? [prompt.trim(), pendingPrefill.prompt].filter(Boolean).join("\n\n") : prompt,
-    modeId: pendingPrefill ? pendingPrefill.modeId : modeId,
-    focused: Boolean(pendingPrefill) || document.activeElement === promptRef.current,
-  });
+  // that still waits, which also sets the mode. The cursor of the box alone.
+  readQuestionRef.current = () => (pendingPrefill
+    ? { prompt: [prompt.trim(), pendingPrefill.prompt].filter(Boolean).join("\n\n"), modeId: pendingPrefill.modeId, focused: true }
+    : {
+      prompt,
+      modeId,
+      focused: document.activeElement === promptRef.current,
+      selectionStart: promptRef.current?.selectionStart,
+      selectionEnd: promptRef.current?.selectionEnd,
+    });
   // "From mistake notebook: “Why …?”", ended as a sentence.
   const prefillOrigin = (prefill) => {
     const origin = `From ${prefill.origin || "another screen"}${prefill.label ? `: “${prefill.label}”` : ""}`;

@@ -7,6 +7,8 @@
  * network request or sends the library to an inference service.
  */
 
+import { withoutBlankEdges } from "./passageText.js";
+
 export const LIBRARY_RETRIEVAL_LIMITS = Object.freeze({
   queryCharacters: 2_000,
   documents: 1_000,
@@ -212,7 +214,7 @@ const splitMarkdownSections = (markdown) => {
   let inFence = false;
 
   const flush = (endLine) => {
-    const text = active.lines.join("\n").trim();
+    const text = withoutBlankEdges(active.lines.join("\n"));
     if (text) sections.push({ ...active, endLine, markdown: text });
   };
 
@@ -254,8 +256,11 @@ const splitLargeBlock = (block, targetCharacters) => {
     const candidate = remaining.slice(0, targetCharacters);
     const breakAt = Math.max(candidate.lastIndexOf("\n"), candidate.lastIndexOf(". "), candidate.lastIndexOf("; "));
     const end = breakAt >= Math.floor(targetCharacters * 0.55) ? breakAt + 1 : targetCharacters;
-    pieces.push(remaining.slice(0, end).trim());
-    remaining = remaining.slice(end).trim();
+    pieces.push(withoutBlankEdges(remaining.slice(0, end)));
+    // A cut inside a line leaves the space after the word; one after a line
+    // must not take the next line's indentation.
+    const rest = remaining.slice(end);
+    remaining = withoutBlankEdges(remaining[end - 1] === "\n" ? rest : rest.replace(/^[^\S\n]+/u, ""));
   }
   if (remaining) pieces.push(remaining);
   return pieces;
@@ -263,7 +268,7 @@ const splitLargeBlock = (block, targetCharacters) => {
 
 const sectionPassages = (section, targetCharacters = 1_800) => {
   const blocks = section.markdown.split(/\n\s*\n/u)
-    .flatMap((block) => splitLargeBlock(block.trim(), targetCharacters))
+    .flatMap((block) => splitLargeBlock(withoutBlankEdges(block), targetCharacters))
     .filter(Boolean);
   const results = [];
   let current = [];
@@ -323,7 +328,7 @@ const makeCandidatePassages = (record, markdown, personalNote, query, selectedDo
         title: cleanText(record.document?.title || "Untitled source", 240).trim(),
         section: cleanText(section.section || record.document?.partTitle || "", 300).trim(),
         anchor: cleanText(section.anchor, 240),
-        text: text.trim(),
+        text: withoutBlankEdges(text),
         startLine: section.startLine,
         endLine: section.endLine,
         revision: section.section === "Personal note" ? `${revision}:personal-note:${hashText(personalNote)}` : revision,

@@ -17,6 +17,14 @@ const formatBytes = (value) => {
 };
 
 const MODEL_SIZE = formatBytes(PHONE_LOCAL_MODEL.approximateDownloadBytes);
+// Rounded up: less than the check asks for would not do.
+const SPACE_NEEDED = `${(Math.ceil(PHONE_LOCAL_MODEL.minimumFreeStorageBytes / 1024 ** 3 * 10) / 10).toFixed(1)} GB`;
+// Why there are no written answers, by the kind of shortage the check found.
+const CANNOT_RUN = Object.freeze({
+  browser: ["Not in this browser", "This browser can't run the small model, so there are no written answers here. Finding passages in your lessons works."],
+  memory: ["Not on this device", "This device has too little memory for the small model, so there are no written answers here. Finding passages in your lessons works."],
+  storage: ["Needs space", `This browser has too little free storage for the small model. Free about ${SPACE_NEEDED} and reload to get written answers. Finding passages in your lessons works.`],
+});
 // On a phone the download would fill the first screen, so it waits behind
 // one line there.
 const PHONE_WIDTH = "(max-width: 719px)";
@@ -153,7 +161,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
   const controlsBusy = busy || Boolean(operationState) || interactionBusy;
   const displayState = operationState || status.state;
   const storageAvailable = Number(status.storage?.available) || 0;
-  const cannotRun = phoneModelCannotRun(status);
+  const cannotRun = phoneModelCannotRun(status) ? CANNOT_RUN[status.blockedBy] || CANNOT_RUN.browser : null;
   const canLoad = status.supported && !status.loaded && status.state !== "loading";
   const needsDownload = canLoad && !status.cached;
   const loadButton = canLoad && <button type="button" className="button primary" ref={loadButtonRef} onClick={load} disabled={controlsBusy || (needsDownload && !status.consented && !consentChecked)}><Download size={16} />{status.cached ? "Load model" : `Download & load (~${MODEL_SIZE})`}</button>;
@@ -168,7 +176,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
         <span className="phone-local-ai-icon" aria-hidden="true"><Cpu size={20} /></span>
         <span><strong id="phone-local-ai-title">On-device Lite</strong><small>Built with Llama · {PHONE_LOCAL_MODEL.label}</small></span>
         <span className={`phone-local-ai-badge ${status.loaded ? "ready" : status.supported ? "available" : cannotRun ? "absent" : "blocked"}`}>
-          {displayState === "deleting" ? "Deleting" : displayState === "releasing" ? "Releasing" : status.loaded ? "Loaded" : displayState === "checking" ? "Checking" : status.supported ? "Available" : cannotRun ? "Not in this browser" : "Unsupported"}
+          {displayState === "deleting" ? "Deleting" : displayState === "releasing" ? "Releasing" : status.loaded ? "Loaded" : displayState === "checking" ? "Checking" : status.supported ? "Available" : cannotRun ? cannotRun[0] : "Unsupported"}
         </span>
       </div>
 
@@ -195,7 +203,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
 
       {/* Nothing is broken: a question still finds passages in the lessons. */}
       {cannotRun && <div className="phone-local-ai-note">
-        <p>This browser can't run the small model, so there are no written answers here. Finding passages in your lessons works.</p>
+        <p>{cannotRun[1]}</p>
         <details><summary>Why not?</summary><ul>{status.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul></details>
       </div>}
 

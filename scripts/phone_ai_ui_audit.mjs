@@ -569,7 +569,7 @@ const FOUND = {
     { id: "bp-6", documentId: "notes/part-07/03-backpropagation.md", title: "Neural networks and backpropagation", section: "Neural networks and backpropagation › 6. Reverse-mode backpropagation", anchor: "6-reverse-mode-backpropagation", text: "## 6. Reverse-mode backpropagation\n\nOne backward pass gives ∂L/∂w<sub>1</sub> and every other slope. See [the chain rule](#5-chain-rule), [the loss](../part-05/01-loss.md#squared-error) or [a paper](https://example.org/backprop).\n\n| Step | Cost of the pass on a phone |\n| --- | --- |\n| Forward | one evaluation of every layer |\n| Backward | about the same again |\n\n```python\nloss.backward()\n```\n\n<math display=\"block\"><mi>δ</mi><mo>=</mo><mi>W</mi><mi>δ</mi></math>" },
     { id: "bp-1", documentId: "notes/part-07/03-backpropagation.md", title: "Neural networks and backpropagation", section: "Neural networks and backpropagation › 1. From linear model to multilayer network", anchor: "1-from-linear-model", text: "Stacking layers needs a nonlinear step between them, or the whole network is still one linear map." },
     { id: "rnn-4", documentId: "notes/part-08/01-sequences.md", title: "Sequence models", section: "Sequence models › Backpropagation through time (BPTT)", anchor: "backpropagation-through-time-bptt", text: "Unrolling the network over the steps turns it into a deep one that shares its weights." },
-    { id: "note", documentId: "notes/part-09/02-attention.md", title: "Attention", section: "Personal note", anchor: "personal-note", text: "My reminder: <img src=x onerror=\"window.__PASSAGE_XSS__ = true\"><script>window.__PASSAGE_XSS__ = true</script> queries ask, keys answer, values are what is read." },
+    { id: "note", documentId: "notes/part-09/02-attention.md", title: "Attention", section: "Personal note", anchor: "personal-note", text: "My reminder: <img src=x alt=\"\" onerror=\"window.__PASSAGE_XSS__ = true\"><script>window.__PASSAGE_XSS__ = true</script> queries ask, keys answer, values are what is read." },
   ],
   trace: { query: { terms: ["backpropagation"] }, corpus: { searchIndex: "ready" }, selection: { failedDocuments: [] } },
 };
@@ -595,7 +595,10 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
       page.on("request", (request) => {
         sent.push(request.url());
         if (!blocked) return;
-        if (blocked(request.url())) void request.abort("internetdisconnected");
+        // "hold" leaves a request without an answer.
+        const verdict = blocked(request.url());
+        if (verdict === "hold") return;
+        if (verdict) void request.abort("internetdisconnected");
         else void request.continue();
       });
       await page.evaluateOnNewDocument((large) => {
@@ -634,6 +637,22 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
   const waitForWords = (page, words) => page.waitForFunction((expected) => document.querySelector(".phone-tutor__request-state span")?.textContent === expected, { timeout: 10_000 }, words)
     .catch(async () => assert.fail(`the page never said “${words}”, but ${JSON.stringify(await state(page))}`));
   const landed = (page) => page.waitForSelector(turn, { timeout: 15_000 });
+  const LOAD_FAILED = "Your lessons couldn't be loaded. Reload to try again.";
+  const NOT_SAVED = "Your lessons aren't all saved on this device yet. Reconnect, then reload.";
+  const boxText = (page) => page.$eval(field, (node) => node.value);
+  const focusIsOn = (page, words, message) => page.waitForFunction((expected) => document.activeElement !== document.body && document.activeElement.textContent.trim() === expected, { timeout: 3_000 }, words).catch(() => assert.fail(message));
+  // Reload in the message draws the page anew; the unsent question stays.
+  const pressReload = async (page, question) => {
+    await page.evaluate(() => { window.lumenBefore = true; });
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "networkidle2", timeout: 45_000 }),
+      page.$eval(".phone-tutor__request-state button", (node) => { setTimeout(() => node.click(), 0); }),
+    ]);
+    await page.waitForSelector(".phone-tutor__composer", { timeout: 20_000 });
+    await page.waitForFunction(() => !/Checking/.test(document.querySelector(".phone-local-ai-badge")?.textContent || "Checking"), { timeout: 15_000 });
+    assert.equal(await page.evaluate(() => window.lumenBefore), undefined, "Reload did not reload the page");
+    assert.equal(await boxText(page), question, "the question was gone after Reload");
+  };
   // Two frames after the last change: smooth scrolling is over.
   const still = (page) => page.evaluate(() => new Promise((resolve) => {
     let last = NaN;
@@ -765,24 +784,109 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
     // The index or a lesson could not be read: that is not "no match".
     await engine(page, `(audit) => { audit.found = ${JSON.stringify(NOT_READABLE)}; }`);
     await page.click(button);
-    await waitForWords(page, "Your lessons couldn't be searched. Reconnect and try again.");
-    assert.equal((await state(page)).button, "Retry");
+    await waitForWords(page, LOAD_FAILED);
+    assert.equal((await state(page)).button, "Reload");
+    await pressReload(page, "zzqxv again");
     await engine(page, `(audit) => { audit.found = ${JSON.stringify(FOUND)}; }`);
-    await clickByText(page, ".phone-tutor__request-state button", "Retry");
+    await page.click(button);
     await landed(page);
-    assert.deepEqual(await page.$$eval(".phone-tutor__message.is-user .phone-tutor__user-text", (nodes) => nodes.map((node) => node.textContent)), ["zzqxv again"], "Retry left the unanswered questions in the conversation");
+    assert.deepEqual(await page.$$eval(".phone-tutor__message.is-user .phone-tutor__user-text", (nodes) => nodes.map((node) => node.textContent)), ["zzqxv again"]);
 
-    // The search tool isn't on this device yet; anything else that fails.
+    // The search tool isn't on this device yet, and there is no connection.
     await engine(page, (audit) => { audit.failNextRetrieval = true; });
+    await page.evaluate(() => { Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }); });
     await ask(page, "What is a gradient?");
-    await waitForWords(page, "This tool isn't saved on this device yet. Reconnect once, and it will work offline.");
-    assert.equal((await state(page)).button, "Retry");
-    await engine(page, (audit) => { audit.breakNextRetrieval = true; });
-    await clickByText(page, ".phone-tutor__request-state button", "Retry");
-    await waitForWords(page, "The search stopped because of a problem in Lumen. Try again.");
-    await clickByText(page, ".phone-tutor__request-state button", "Retry");
-    await page.waitForFunction((selector) => document.querySelectorAll(selector).length === 2, { timeout: 5_000 }, turn);
+    await waitForWords(page, `${NOT_SAVED} Reloading clears this conversation.`);
+    assert.equal((await state(page)).button, "Reload");
+    await pressReload(page, "What is a gradient?");
+  });
+
+  // Anything else that fails can be tried again as it is, by keyboard too: the
+  // focus stays with what the learner can press next.
+  await scenario("a search tried again", async (page) => {
+    const FAILED = "The search stopped because of a problem in Lumen. Try again.";
+    const action = ".phone-tutor__request-state button";
+    // Presses Retry, holds the search and says where the focus is meanwhile.
+    const again = async (prepare) => {
+      await engine(page, prepare);
+      await page.focus(action);
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(".phone-tutor__working");
+      await focusIsOn(page, "Cancel", "Retry lost the focus while it searched");
+      await engine(page, (audit) => audit.releaseRetrieval());
+    };
+    const fail = async (question) => {
+      await engine(page, (audit) => { audit.breakNextRetrieval = true; });
+      await ask(page, question);
+      await waitForWords(page, FAILED);
+      assert.equal((await state(page)).button, "Retry");
+    };
+    await fail("What is a gradient?");
+    await again((audit) => { audit.holdNextRetrieval = true; audit.breakNextRetrieval = true; });
+    await waitForWords(page, FAILED);
+    await focusIsOn(page, "Retry", "the focus was lost when the search failed again");
+    await again(`(audit) => { audit.holdNextRetrieval = true; audit.found = ${JSON.stringify(NOTHING_FOUND)}; }`);
+    await waitForWords(page, "No passage matches. Try other words, or search the library.");
+    await focusIsOn(page, "Search the library", "the focus was lost when nothing matched");
+    await fail("What is a slope?");
+    await again(`(audit) => { audit.holdNextRetrieval = true; audit.found = ${JSON.stringify(FOUND)}; }`);
+    await landed(page);
+    await still(page);
+    assert.equal(await page.evaluate((selector) => document.activeElement === document.querySelector(selector), turn), true, "the passages of a second try did not take the focus");
+    assert.deepEqual(await page.$$eval(".phone-tutor__message.is-user .phone-tutor__user-text", (nodes) => nodes.map((node) => node.textContent)), ["What is a slope?"], "unanswered questions stayed in the conversation");
     assert.equal(await engine(page, (audit) => audit.modelLoads), 0, "a retried search loaded the model");
+  });
+
+  // Passages arrive while the learner already writes the next question: the
+  // focus and the page stay, and the page says that they are there.
+  await scenario("passages while writing", async (page) => {
+    const hold = async (question, meanwhile) => {
+      await engine(page, (audit) => { audit.holdNextRetrieval = true; });
+      await ask(page, question);
+      await page.waitForSelector(".phone-tutor__working");
+      await page.focus(field);
+      if (meanwhile) await type(page, meanwhile);
+      await still(page);
+      const place = await page.evaluate(() => scrollY);
+      await engine(page, (audit) => audit.releaseRetrieval());
+      return place;
+    };
+    const said = () => page.$$eval(".phone-tutor__conversation .visually-hidden[role=status]", (nodes) => nodes.map((node) => node.textContent).join(""));
+    const place = await hold("What is backpropagation?", "And what is a gradient?");
+    await landed(page);
+    await still(page);
+    const after = await page.evaluate((selector) => ({ writing: document.activeElement === document.querySelector(selector), text: document.querySelector(selector).value, place: scrollY, pill: document.querySelector(".phone-tutor__jump")?.textContent.trim() }), field);
+    assert.deepEqual([after.writing, after.text, after.pill], [true, "And what is a gradient?", "Passages found"], "passages took the box from somebody writing, or nothing says they are there");
+    assert.ok(Math.abs(after.place - place) <= 2, `the page moved under somebody writing: ${place} to ${after.place}`);
+    assert.equal(await said(), "Passages found", "a screen reader does not hear that the passages are there");
+    await page.click(".phone-tutor__jump");
+    await still(page);
+    const jumped = await page.evaluate((selector) => ({ focused: document.activeElement === document.querySelector(selector), below: Math.round(document.querySelector(selector).getBoundingClientRect().top - document.querySelector(".app-topbar").getBoundingClientRect().bottom), room: Math.round(document.documentElement.scrollHeight - innerHeight - scrollY) }), turn);
+    assert.ok(jumped.focused && jumped.below >= 0 && (jumped.below <= 20 || jumped.room <= 1), `“Passages found” did not lead to the passages: ${JSON.stringify(jumped)}`);
+    // The box with the question that was sent: nobody writes, so they take the focus.
+    await hold("What is a gradient?");
+    await page.waitForFunction((selector) => document.querySelectorAll(selector).length === 2 && document.activeElement === document.querySelectorAll(selector)[1], { timeout: 5_000 }, turn).catch(() => assert.fail("passages did not take the focus from a box with the question that was sent"));
+    assert.equal(await said(), "", "the passages are named twice");
+  });
+
+  // The page draws itself again with every key and every notice; an open
+  // passage stays the same elements.
+  await scenario("an open passage stays as it is", async (page) => {
+    await ask(page, "What is backpropagation?");
+    await landed(page);
+    await still(page);
+    await page.evaluate((selector) => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } });
+      window.lumenCopy = document.querySelector(`${selector} .code-copy`);
+      window.lumenCopy.focus();
+    }, turn);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.lumenCopy.textContent === "Copied", { timeout: 1_400 }).catch(() => assert.fail("Copy did not say “Copied”"));
+    const copy = () => page.evaluate(() => [window.lumenCopy.isConnected, document.activeElement === window.lumenCopy]);
+    assert.deepEqual(await copy(), [true, true], "the notice replaced the button that was pressed");
+    assert.deepEqual(await engine(page, (audit) => audit.notifications.map(([message]) => message)), ["Code copied to the clipboard."]);
+    await type(page, "And what is a gradient?");
+    assert.deepEqual(await copy(), [true, true], "typing drew the open passage anew");
   });
 
   // Two presses in the same moment.
@@ -814,6 +918,9 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
     await page.focus(field);
     await page.keyboard.press("Escape");
     await engine(page, (audit) => { audit.releaseRetrieval(); });
+    await engine(page, `(audit) => { audit.found = ${JSON.stringify(NOT_READABLE)}; }`);
+    await ask(page, "What is a slope?");
+    await waitForWords(page, `${LOAD_FAILED} Reloading stops the download and clears this conversation.`);
     assert.equal(await engine(page, (audit) => audit.cancelCalls), 0, "ending a search reached the model's download");
     await engine(page, (audit) => audit.releaseLoad());
     await page.waitForFunction(() => document.querySelector(".phone-local-ai-badge")?.textContent.includes("Loaded"), { timeout: 10_000 });
@@ -825,6 +932,20 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
     assert.deepEqual(payload.history.map(({ content }) => content.split("\n")[0]), ["Question 1: why does gradient descent step against the gradient?", "## Answer 1"], "the passages, or their question, reached the model as conversation");
     assert.doesNotMatch(JSON.stringify(payload), /backpropagation/i);
   }, { url: `${fixtureUrl}/__phone-ai-audit?shell&history=1` });
+
+  // A model already on this device is only loaded: nothing downloads that a
+  // lesson or a reload could stop.
+  await scenario("while a model on this device loads", async (page) => {
+    await engine(page, (audit) => { audit.holdNextLoad = true; });
+    await page.click(".phone-local-ai-actions .button.primary");
+    await page.waitForSelector(".phone-local-ai-progress");
+    await ask(page, "What is backpropagation?");
+    await landed(page);
+    await engine(page, `(audit) => { audit.found = ${JSON.stringify(NOT_READABLE)}; }`);
+    await ask(page, "What is a slope?");
+    await waitForWords(page, `${LOAD_FAILED} Reloading clears this conversation.`);
+    assert.doesNotMatch(await page.$eval(".phone-tutor__conversation", (node) => node.textContent), /stops the download/, "a model on this device is called a download");
+  }, { url: `${fixtureUrl}/__phone-ai-audit?shell&cached` });
 
   // With a model the button names what it does.
   await scenario("the button with a model", async (page) => {
@@ -912,6 +1033,7 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
       const welcome = () => page.$eval(".phone-tutor__welcome p", (node) => node.textContent);
       const checking = await panel(page);
       assert.deepEqual([checking.badge, checking.offer, checking.buttons, await page.$(".phone-local-ai-note")], ["Checking", null, [], null], "the panel said something before the check was over");
+      assert.equal(await welcome(), "Ask a question and Lumen shows the passages in your lessons that match.", "the welcome offered a written answer before the check was over");
       await engine(page, (audit) => audit.releaseInspect());
       await page.waitForSelector(".phone-local-ai-note", { timeout: 5_000 });
       const shown = await panel(page);
@@ -931,6 +1053,32 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
       await landed(page);
       assert.equal(await engine(page, (audit) => audit.modelLoads), 0);
     }, { url: `${fixtureUrl}/__phone-ai-audit?shell&unsupported&checking`, viewport: { width, height }, checking: true });
+  }
+
+  await scenario("the welcome waits for the check", async (page) => {
+    const welcome = () => page.$eval(".phone-tutor__welcome p", (node) => node.textContent);
+    assert.doesNotMatch(await welcome(), /written answer/, "the welcome offered a written answer before the check was over");
+    await engine(page, (audit) => audit.releaseInspect());
+    await page.waitForFunction(() => document.querySelector(".phone-tutor__welcome p").textContent.endsWith("For a written answer, load the small model."), { timeout: 5_000 }).catch(async () => assert.fail(`after the check the welcome said “${await welcome()}”`));
+  }, { url: `${fixtureUrl}/__phone-ai-audit?shell&checking`, checking: true });
+
+  // What is missing, named by the app's own check; of several, the first.
+  const NO_MEMORY = ["Not on this device", "This device has too little memory for the small model, so there are no written answers here. Finding passages in your lessons works."];
+  const NO_SPACE = ["Needs space", "This browser has too little free storage for the small model. Free about 1.2 GB and reload to get written answers. Finding passages in your lessons works."];
+  for (const [short, [badge, words], reasons] of [
+    ["browser", ["Not in this browser", CANNOT], 1],
+    ["memory", NO_MEMORY, 1],
+    ["storage", NO_SPACE, 1],
+    ["memory,storage", NO_MEMORY, 2],
+  ]) {
+    await scenario(`short of ${short}`, async (page) => {
+      await page.waitForSelector(".phone-local-ai-note", { timeout: 5_000 });
+      const shown = await panel(page);
+      assert.deepEqual([shown.badge, shown.offer, shown.buttons, shown.alerts], [badge, null, [], 0]);
+      assert.deepEqual(await page.$eval(".phone-local-ai-note", (node) => [node.querySelector("p").textContent, node.querySelector("summary").textContent.trim(), node.querySelectorAll("li").length]), [words, "Why not?", reasons]);
+      await ask(page, "What is backpropagation?");
+      await landed(page);
+    }, { url: `${fixtureUrl}/__phone-ai-audit?shell&short=${short}` });
   }
 
   // Sizes, in the first visit, the result and nothing found.
@@ -1045,15 +1193,51 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
   }, realApp);
 
   // Without the search index these words, which no title has, find nothing,
-  // and that is not the learner's fault. A new try works.
+  // and that is not the learner's fault. A reload brings it back.
   let connected = false;
   await scenario("the search index is out of reach", async (page) => {
     await ask(page, "vanishing curvature");
-    await waitForWords(page, "Your lessons couldn't be searched. Reconnect and try again.");
+    await waitForWords(page, LOAD_FAILED);
     connected = true;
-    await clickByText(page, ".phone-tutor__request-state button", "Retry");
-    await landed(page).catch(async () => assert.fail(`Retry did not work once the index was in reach: ${JSON.stringify(await state(page))}`));
+    await pressReload(page, "vanishing curvature");
+    await page.click(button);
+    await landed(page).catch(async () => assert.fail(`the question found nothing once the index was in reach: ${JSON.stringify(await state(page))}`));
+    await page.waitForFunction((selector) => document.querySelector(selector).value === "", { timeout: 5_000 }, field);
   }, { ...realApp, blocked: (url) => !connected && /content-search|lumen-probe/.test(url) });
+
+  // A question whose search is still running stays in the box when the learner
+  // leaves the page, changes the engine or reloads.
+  await scenario("leaving during a search", async (page) => {
+    const question = "vanishing curvature";
+    const engineOption = (id) => page.$eval(`[data-ai-engine-option="${id}"]`, (node) => node.click());
+    const search = async () => {
+      await page.click(button);
+      await page.waitForSelector(".phone-tutor__working", { timeout: 5_000 });
+    };
+    const backWith = async (what) => {
+      await page.waitForSelector(field, { timeout: 15_000 });
+      assert.equal(await boxText(page), question, `${what}: the question was gone`);
+      assert.equal(await page.$(".phone-tutor__message"), null, `${what}: the unanswered question stayed in the conversation`);
+    };
+    await type(page, question);
+    await search();
+    await page.evaluate(() => { location.hash = "#/home"; });
+    await page.waitForSelector(".phone-tutor", { hidden: true, timeout: 10_000 });
+    await page.evaluate(() => { location.hash = "#/ai"; });
+    await backWith("another page and back");
+    await search();
+    // Until the Mac tutor's file has arrived, On-device Lite waits behind it with
+    // its search; only then has the learner left it.
+    await engineOption("mac-local");
+    await page.waitForSelector(".ai-tutor", { timeout: 15_000 });
+    await engineOption("phone-local");
+    await backWith("the other engine and back");
+    await search();
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 45_000 });
+    await backWith("a reload");
+    const kept = await page.evaluate(() => [Object.keys(localStorage).some((key) => (localStorage.getItem(key) || "").includes("vanishing curvature")), Object.keys(sessionStorage).filter((key) => sessionStorage.getItem(key).includes("vanishing curvature"))]);
+    assert.deepEqual(kept, [false, ["lumen.ai.lite-draft.v1"]], "the unsent question is kept somewhere else than in this tab");
+  }, { ...realApp, blocked: (url) => (/content-search/.test(url) ? "hold" : false) });
 };
 
 try {

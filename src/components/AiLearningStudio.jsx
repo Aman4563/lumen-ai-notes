@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import { flushSync } from "react-dom";
 import { Cpu, Info, Laptop } from "lucide-react";
 import { recoverableImport } from "../lib/chunkRecovery.js";
+import { questionForLite, readLiteDraft } from "../lib/liteDraft.js";
 import { safeLocalStorage } from "../lib/safeStorage.js";
 import { TUTOR_BRIDGE_PROMPT_CHARS } from "../lib/tutorBridge.js";
 import { openingEngine } from "../lib/tutorEngine.js";
@@ -52,19 +53,22 @@ export default function AiLearningStudio(props) {
   // This copy has no AI server, and the learner has chosen no engine: open the
   // one that works here. Its file loads first, while the learner can go on
   // typing. The question box is read only then and both tutors change places in
-  // the same step, so no key is lost. A question too long for On-device Lite
-  // stays where it is. Nothing is stored: only a press is a choice.
+  // the same step, so no key is lost. The question goes below one that
+  // On-device Lite still keeps; too long for its box, it stays where it is. No
+  // choice is stored: only a press is one. Resolves to true when the tutor moved.
   const openLiteInstead = useCallback(async (readQuestion) => {
-    if (engineToOpen(true) !== "phone-local") return;
+    if (engineToOpen(true) !== "phone-local") return false;
     let Tutor;
-    try { Tutor = (await loadPhoneLocalAiTutor()).default; } catch { return; }
-    const question = readQuestion();
-    if (!question || question.prompt.length > TUTOR_BRIDGE_PROMPT_CHARS || engineToOpen(true) !== "phone-local") return;
+    try { Tutor = (await loadPhoneLocalAiTutor()).default; } catch { return false; }
+    const moved = readQuestion();
+    const question = moved && questionForLite(moved, readLiteDraft());
+    if (!question || question.prompt.length > TUTOR_BRIDGE_PROMPT_CHARS || engineToOpen(true) !== "phone-local") return false;
     serverMissing = true;
     flushSync(() => {
       setHandover({ ...question, Tutor });
       setEngineModeState("phone-local");
     });
+    return true;
   }, []);
   const LiteTutor = handover?.Tutor || PhoneLocalAiTutor;
 
@@ -110,6 +114,7 @@ export default function AiLearningStudio(props) {
             initialPrompt={handover?.prompt}
             initialModeId={handover?.modeId}
             initialFocus={handover?.focused}
+            initialSelection={handover && [handover.selectionStart, handover.selectionEnd]}
             sources={props.sources}
             insertPrompt={props.insertPrompt}
             onInsertConsumed={props.onInsertConsumed}

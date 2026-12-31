@@ -112,6 +112,29 @@ test("known storage and memory shortages block a new model download", async () =
   assert.match(status.reasons.join(" "), /storage headroom/);
 });
 
+test("the check says what kind of shortage it is: the browser before memory before storage", async () => {
+  const blockedBy = async ({ gpu = true, memory = 8, free = 3 * 1024 ** 3, cached = false } = {}) => {
+    const environment = supportedEnvironment();
+    environment.navigator = {
+      ...environment.navigator,
+      ...(gpu ? {} : { gpu: undefined }),
+      deviceMemory: memory,
+      storage: { ...environment.navigator.storage, estimate: async () => ({ usage: 100, quota: 100 + free }) },
+    };
+    const status = await inspectPhoneLocalAiCapability({ environment, cached });
+    assert.equal(status.supported, status.blockedBy === "");
+    return status.blockedBy;
+  };
+  const little = 200 * 1024 ** 2;
+  assert.equal(await blockedBy(), "");
+  assert.equal(await blockedBy({ gpu: false }), "browser");
+  assert.equal(await blockedBy({ memory: 2 }), "memory");
+  assert.equal(await blockedBy({ free: little }), "storage");
+  assert.equal(await blockedBy({ free: little, cached: true }), "", "a model already on the device needs no more room");
+  assert.equal(await blockedBy({ memory: 2, free: little }), "memory");
+  assert.equal(await blockedBy({ gpu: false, memory: 2, free: little }), "browser");
+});
+
 test("action planner accepts only the bounded answer or search schema", () => {
   assert.deepEqual(validateLocalActionPlan({ action: "answer", query: "", reason: "Stable lesson concept" }), { action: "answer", query: "", reason: "Stable lesson concept" });
   assert.deepEqual(validateLocalActionPlan('{"action":"search_web","query":"Safari 26 WebGPU support","reason":"Current browser support can change"}'), {

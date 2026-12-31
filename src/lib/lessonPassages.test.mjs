@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { passagesToShow, searchFailed } from "./lessonPassages.js";
+import { passagesToShow, reloadCost, searchFailed, searchProblem } from "./lessonPassages.js";
+import { WarmToolUnavailableError } from "./warmTools.js";
 
 const BODY = "Reverse-mode differentiation reuses every local derivative once.";
 const passage = (id, { documentId = `notes/${id}.md`, title = `Lesson ${id}`, section = `Lesson ${id} › Part`, anchor = `${id}-anchor`, text = BODY } = {}) => ({ id, documentId, title, section, anchor, text, score: 1, matchedTerms: 1 });
@@ -87,4 +88,33 @@ test("a search failed only if it found nothing and could not read something", ()
     assert.equal(searchFailed(retrieval([passage("a")], searchIndex, failed)), false, "something was found");
   }
   assert.equal(searchFailed({ passages: [] }), false);
+});
+
+test("a passage that begins with indented code keeps the first line's spaces", () => {
+  const code = "    for step in range(10):\n        optimizer.step()\n        scheduler.step()";
+  for (const text of [`## 5. Loop\n\n${code}\n`, `\n\n${code}\n\n`]) assert.equal(passagesToShow([{ id: "a", documentId: "a", title: "T", section: "T › 5. Loop", anchor: "x", text }])[0].markdown, code);
+});
+
+test("what could not be loaded needs a reload, in words that fit the connection", () => {
+  const noIndex = { passages: [], trace: { corpus: { searchIndex: "unavailable" } } };
+  const noLesson = { passages: [], trace: { corpus: { searchIndex: "ready" }, selection: { failedDocuments: ["notes/a.md"] } } };
+  const noTool = { error: new WarmToolUnavailableError(new TypeError("Importing a module script failed.")) };
+  const oldTool = { error: new WarmToolUnavailableError(new TypeError("Importing a module script failed."), { stale: true }) };
+  for (const outcome of [noIndex, noLesson, noTool, oldTool]) {
+    assert.deepEqual(searchProblem({ ...outcome, online: true }), { message: "Your lessons couldn't be loaded. Reload to try again.", reload: true });
+    assert.deepEqual(searchProblem({ ...outcome, online: false }), { message: "Your lessons aren't all saved on this device yet. Reconnect, then reload.", reload: true });
+  }
+});
+
+test("a reload says what it ends: a download, a conversation, both or nothing", () => {
+  assert.equal(reloadCost({ downloading: false, conversation: false }), "");
+  assert.equal(reloadCost({ downloading: false, conversation: true }), "Reloading clears this conversation.");
+  assert.equal(reloadCost({ downloading: true, conversation: false }), "Reloading stops the download.");
+  assert.equal(reloadCost({ downloading: true, conversation: true }), "Reloading stops the download and clears this conversation.");
+});
+
+test("any other failure can be tried again as it is, and no match is no failure", () => {
+  assert.deepEqual(searchProblem({ error: new TypeError("Cannot read properties of undefined (reading 'raw')"), online: true }), { message: "The search stopped because of a problem in Lumen. Try again.", reload: false });
+  assert.equal(searchProblem({ passages: [], trace: { corpus: { searchIndex: "ready" }, selection: { failedDocuments: [] } }, online: false }), null);
+  assert.equal(searchProblem({ passages: [passage("a")], trace: { corpus: { searchIndex: "unavailable" } }, online: true }), null, "passages were found all the same");
 });

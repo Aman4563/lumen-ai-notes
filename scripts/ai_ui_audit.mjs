@@ -842,6 +842,84 @@ const auditOpensOnLite = async () => {
     assert.equal(await storedEngine(page), null);
   });
 
+  // The cursor stands in the question, or part of it is selected: the next key
+  // lands there in On-device Lite too.
+  for (const [label, start, end, expected] of [
+    ["a cursor in the middle", 8, 8, "What is really backpropagation?"],
+    ["a selection", 8, 23, "What is really ?"],
+  ]) {
+    const { release, configReply } = heldReply();
+    await scenario(label, { configReply }, async (page) => {
+      await page.goto(`${baseUrl}#/ai`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector(macField, { timeout: 15_000 });
+      await setComposerPrompt(page, "What is backpropagation?");
+      await page.focus(macField);
+      await page.$eval(macField, (field, from, to) => field.setSelectionRange(from, to), start, end);
+      release();
+      await openedOnLite(page, label);
+      assert.deepEqual(await page.$eval(liteField, (field) => [document.activeElement === field, field.selectionStart, field.selectionEnd]), [true, start, end], `${label}: it did not stay where it was`);
+      await page.keyboard.type("really ");
+      assert.equal((await boxOf(page, liteField)).value, expected, `${label}: the next keys landed somewhere else`);
+    });
+  }
+
+  // Coming back to the tab asks for a server again while On-device Lite's file
+  // is still on its way: the tutor goes there all the same, once.
+  await scenario("a second check while On-device Lite loads", { slowLiteMs: 1_500, configReply: () => hostReply }, async (page, calls) => {
+    await page.setBypassServiceWorker(true);
+    const liteRequested = page.waitForRequest((request) => /\/assets\/PhoneLocalAiTutor-[^/]+\.js$/.test(request.url()), { timeout: 15_000 });
+    await page.goto(`${baseUrl}#/ai`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.waitForSelector(macField, { timeout: 15_000 });
+    await page.focus(macField);
+    await liteRequested;
+    const asked = calls.config.length;
+    await page.keyboard.type("What is ");
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    for (const started = Date.now(); calls.config.length === asked && Date.now() - started < 1_000;) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(calls.config.length, asked + 1, "a second check while On-device Lite loads: coming back did not ask again, so the case shows nothing");
+    assert.equal(await page.$eval(".ai-learning-studio", (studio) => studio.dataset.aiEngine), "mac-local", "a second check while On-device Lite loads: the file had already arrived, so the case shows nothing");
+    await page.keyboard.type("backpropagation?", { delay: 20 });
+    await openedOnLite(page, "a second check while On-device Lite loads");
+    assert.deepEqual(await opening(page), { engines: ["mac-local", "phone-local"], card: false }, "a second check while On-device Lite loads: the tutor did not go to On-device Lite once");
+    assert.deepEqual(await boxOf(page, liteField), { value: "What is backpropagation?", focused: true }, "a second check while On-device Lite loads: something typed was lost");
+  });
+
+  // The question has moved: answered there, it doesn't come back from the Mac
+  // tutor's draft after a reload. Unanswered, it stays, and a new one goes below.
+  {
+    let gate = heldReply();
+    await scenario("a moved question and a reload", { configReply: () => gate.configReply() }, async (page) => {
+      await page.goto(`${baseUrl}#/ai`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector(macField, { timeout: 15_000 });
+      await setComposerPrompt(page, "What is backpropagation?");
+      gate.release();
+      await openedOnLite(page, "a moved question");
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 30_000 });
+      await openedOnLite(page, "a moved question, after a reload");
+      assert.equal((await boxOf(page, liteField)).value, "What is backpropagation?", "a moved question: a reload lost it, or brought it twice");
+      await page.click(".phone-tutor__send");
+      await page.waitForSelector(".phone-tutor__message.is-passages", { timeout: 15_000 });
+      await page.waitForFunction((selector) => document.querySelector(selector).value === "", { timeout: 5_000 }, liteField);
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 30_000 });
+      await openedOnLite(page, "an answered question, after a reload");
+      assert.equal((await boxOf(page, liteField)).value, "", "a moved question came back after it had been answered");
+
+      await page.focus(liteField);
+      await page.keyboard.type("My own draft.");
+      gate = heldReply();
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector(macField, { timeout: 15_000 });
+      assert.equal((await boxOf(page, macField)).value, "", "the Mac tutor kept the question that had moved");
+      await page.focus(macField);
+      await page.keyboard.type("What is a norm");
+      gate.release();
+      await openedOnLite(page, "a second question");
+      await page.keyboard.type("?");
+      assert.deepEqual(await boxOf(page, liteField), { value: "My own draft.\n\nWhat is a norm?", focused: true }, "a second question did not go below the unsent one, with its cursor");
+      assert.equal(await storedEngine(page), null);
+    });
+  }
+
   // A mode only the Mac tutor has becomes Explain, and a box without the focus
   // doesn't take it.
   {

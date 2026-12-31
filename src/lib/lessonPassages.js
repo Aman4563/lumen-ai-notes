@@ -4,9 +4,13 @@
  * search itself and its ranking are in libraryRetrieval.js.
  */
 
+import { learnerErrorText } from "./learnerError.js";
+import { withoutBlankEdges } from "./passageText.js";
+import { isWarmToolUnavailable } from "./warmTools.js";
+
 const MIN_PASSAGE_CHARS = 40;
 
-const withoutLeadingHeadings = (text) => String(text ?? "").replace(/^(?:\s*#{1,6}\s[^\n]*\n?)+/, "").trim();
+const withoutLeadingHeadings = (text) => withoutBlankEdges(String(text ?? "").replace(/^(?:(?:[^\S\n]*\n)* {0,3}#{1,6}\s[^\n]*\n?)+/, ""));
 
 const words = (text) => String(text ?? "").toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
@@ -48,3 +52,24 @@ export const passagesToShow = (passages, terms = [], { limit = 4, perLesson = 2 
  */
 export const searchFailed = ({ passages, trace } = {}) => !passages?.length
   && (trace?.corpus?.searchIndex === "unavailable" || Boolean(trace?.selection?.failedDocuments?.length));
+
+/**
+ * What to say about a search that showed nothing because something went wrong,
+ * or null when nothing did. A browser keeps a failed download for the life of
+ * the page, so what could not be loaded comes back only with a reload.
+ */
+export const searchProblem = ({ error, passages, trace, online }) => {
+  if (error ? isWarmToolUnavailable(error) : searchFailed({ passages, trace })) {
+    return {
+      message: online ? "Your lessons couldn't be loaded. Reload to try again." : "Your lessons aren't all saved on this device yet. Reconnect, then reload.",
+      reload: true,
+    };
+  }
+  return error ? { message: learnerErrorText(error, "The search stopped because of a problem in Lumen. Try again."), reload: false } : null;
+};
+
+/** What a reload ends besides the page, or "" when it costs nothing. */
+export const reloadCost = ({ downloading, conversation }) => {
+  const ends = [downloading && "stops the download", conversation && "clears this conversation"].filter(Boolean);
+  return ends.length ? `Reloading ${ends.join(" and ")}.` : "";
+};
