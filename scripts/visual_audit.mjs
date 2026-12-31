@@ -387,6 +387,53 @@ const roomToDraw = async (page, title) => {
 // A learner's own title can be longer than a phone's whiteboard has room for.
 // It scrolls in its place: a finger and the keyboard reach its last word, a
 // screen reader gets all of it, and the drawing surface stays.
+// With the focus on a title that scrolls, the arrow keys scroll it. They move
+// the selected object only while the focus is elsewhere on the board.
+const titleKeepsItsArrowKeys = async (page, id, at) => {
+  const heights = () => page.evaluate((key) => new Promise((resolve, reject) => {
+    const request = indexedDB.open("lumen-ai-notes", 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const read = request.result.transaction("study-data", "readonly").objectStore("study-data").get(key);
+      read.onsuccess = () => { request.result.close(); resolve((read.result?.pages?.[0]?.objects || []).map((object) => object.points[0].y)); };
+      read.onerror = () => { request.result.close(); reject(read.error); };
+    };
+  }), `board:${id}`);
+  const stored = async (matches) => {
+    for (const started = Date.now(); Date.now() - started < 5_000;) {
+      if (matches(await heights())) return true;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
+  };
+  const canvas = await page.$eval(".board-canvas", (node) => node.getBoundingClientRect().toJSON());
+  await page.mouse.move(canvas.x + canvas.width * 0.3, canvas.y + canvas.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width * 0.6, canvas.y + canvas.height * 0.6, { steps: 8 });
+  await page.mouse.up();
+  assert(await stored((found) => found.length === 1), `drawing under a very long whiteboard title ${at} stored no object`);
+  const [before] = await heights();
+  await page.focus(".board-canvas");
+  await page.keyboard.press("Tab");
+  await page.waitForSelector(".board-selection-actions", { timeout: 5_000 });
+
+  await page.$eval(".board-header h1", (node) => { node.scrollTop = 0; node.focus(); });
+  await page.keyboard.press("ArrowDown");
+  const scrolled = await page.waitForFunction(() => document.querySelector(".board-header h1").scrollTop > 0, { timeout: 3_000 }).then(() => true, () => false);
+  assert(scrolled, `ArrowDown does not scroll a very long whiteboard title that has the focus ${at}`);
+
+  // One step up from the drawing and one from a tool's button: the object only
+  // ends two steps above its first place if the key in the title left it alone.
+  for (const place of [".board-canvas", '.board-toolbar button[aria-pressed="true"]']) {
+    await page.focus(place);
+    await page.keyboard.press("ArrowUp");
+  }
+  const kept = await stored(([now]) => Math.abs(now - (before - 0.02)) < 0.002);
+  assert(kept, `the arrow keys took the selected object from ${before} to ${await heights()} instead of two steps up, with one ArrowDown in a very long whiteboard title ${at}`);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".board-selection-actions", { hidden: true, timeout: 5_000 });
+};
+
 const longBoardTitle = async (page, at) => {
   const id = "custom/long-title.md";
   // Lumen keeps 180 characters of a title. Wide ones, and a word without an
@@ -426,6 +473,7 @@ const longBoardTitle = async (page, at) => {
   await page.$eval(".board-header h1", (node) => { node.focus(); });
   await page.keyboard.press("End");
   assert(await reached(), `the End key does not reach the end of a very long whiteboard title ${at}`);
+  await titleKeepsItsArrowKeys(page, id, at);
   const heading = await page.$(".board-header h1");
   const spoken = await page.accessibility.snapshot({ root: heading, interestingOnly: false });
   assert(spoken?.role === "heading" && spoken.name === title, `a screen reader gets “${String(spoken?.name).slice(0, 60)}…” as the whiteboard's title ${at}`);

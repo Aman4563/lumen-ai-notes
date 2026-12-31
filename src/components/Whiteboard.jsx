@@ -1588,7 +1588,8 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
     else if (command && lower === "v" && clipboardRef.current.length) { event.preventDefault(); pasteClipboard(); }
     else if (command && lower === "a") { event.preventDefault(); selectAll(); }
     else if ((key === "Delete" || key === "Backspace") && selectedIds.length) { event.preventDefault(); deleteSelected(); }
-    else if (key.startsWith("Arrow")) {
+    // A long title that has the focus scrolls with the arrow keys.
+    else if (key.startsWith("Arrow") && target !== titleRef.current) {
       const step = event.shiftKey ? 0.05 : 0.01;
       const deltaX = key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0;
       const deltaY = key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0;
