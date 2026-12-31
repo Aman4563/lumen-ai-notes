@@ -488,7 +488,18 @@ const replayReviewAttempt = (item, attempt, scheduling = {}) => {
  * card. Replay every unique attempt delta onto the common base, and rewrite
  * the new attempts' undo snapshots to match that deterministic order.
  */
-const reconcileReviewAttemptDeltas = (baseItems, mergedItems, baseAttempts, mergedAttempts, ignoredRemovedAttemptIds = new Set(), scheduling = {}) => {
+// The grades of one card (or one day) as one comparable text.
+const attemptsBy = (attempts, field) => {
+  const groups = new Map();
+  attempts.forEach((attempt) => {
+    const key = attempt?.[field];
+    if (key) groups.set(key, [...(groups.get(key) || []), attempt]);
+  });
+  return groups;
+};
+const eventsText = (attempts = []) => attempts.map((attempt) => stableString(reviewAttemptEvent(attempt))).sort().join("\n");
+
+const reconcileReviewAttemptDeltas = (baseItems, mergedItems, baseAttempts, mergedAttempts, ignoredRemovedAttemptIds = new Set(), scheduling = {}, sides = []) => {
   const baseItemsById = new Map(baseItems.map((item) => [item.id, item]));
   const mergedItemsById = new Map(mergedItems.map((item) => [item.id, item]));
   const baseAttemptsById = new Map(baseAttempts.map((attempt) => [attempt.id, attempt]));
@@ -509,9 +520,25 @@ const reconcileReviewAttemptDeltas = (baseItems, mergedItems, baseAttempts, merg
   if (!changedCardIds.size) return { items: mergedItems, attempts: mergedAttempts };
 
   const reconciledAttempts = new Map(mergedAttempts.map((attempt) => [attempt.id, attempt]));
+  const mergedByCard = attemptsBy(mergedAttempts, "reviewItemId");
+  const sidesByCard = sides.map((side) => ({
+    items: new Map(side.reviewItems.map((item) => [item.id, item])),
+    attempts: attemptsBy(side.reviewAttempts, "reviewItemId"),
+  }));
   changedCardIds.forEach((cardId) => {
     const mergedItem = mergedItemsById.get(cardId);
     if (!mergedItem) return;
+    // Only two sides that each graded the card need a replay. Where one side
+    // already holds every surviving grade, its schedule is the one the learner got.
+    const wanted = eventsText(mergedByCard.get(cardId));
+    const rewritten = baseAttempts.some((attempt) => attempt.reviewItemId === cardId && mergedAttemptsById.has(attempt.id)
+      && !equal(reviewAttemptEvent(attempt), reviewAttemptEvent(mergedAttemptsById.get(attempt.id))));
+    const complete = rewritten ? [] : sidesByCard.filter((side) => side.items.has(cardId) && eventsText(side.attempts.get(cardId)) === wanted);
+    if (complete.length === 1) {
+      mergedItemsById.set(cardId, applyReviewSchedule(mergedItem, complete[0].items.get(cardId)));
+      return;
+    }
+    if (complete.length === 2) return;
     const baseItem = baseItemsById.get(cardId);
     const removed = baseAttempts
       .filter((attempt) => {
@@ -566,7 +593,7 @@ const sessionCounterField = (attempt) => (
     : attempt.sessionKind === "crunch" ? "crunchCompleted" : "reviewCompleted"
 );
 
-const reconcileReviewSessionCounters = (baseSessions, mergedSessions, baseAttempts, mergedAttempts, ignoredRemovedAttemptIds = new Set()) => {
+const reconcileReviewSessionCounters = (baseSessions, mergedSessions, baseAttempts, mergedAttempts, ignoredRemovedAttemptIds = new Set(), sides = []) => {
   const baseAttemptsById = new Map(baseAttempts.map((attempt) => [attempt.id, attempt]));
   const mergedAttemptsById = new Map(mergedAttempts.map((attempt) => [attempt.id, attempt]));
   const deltas = new Map();
@@ -585,10 +612,29 @@ const reconcileReviewSessionCounters = (baseSessions, mergedSessions, baseAttemp
     const baseline = baseAttemptsById.get(attempt.id);
     if (!baseline || !equal(reviewAttemptEvent(baseline), reviewAttemptEvent(attempt))) addDelta(attempt, 1);
   });
-  if (!deltas.size) return mergedSessions;
-
   const baseById = new Map(baseSessions.map((session) => [session.id, session]));
+  const mergedByDay = attemptsBy(mergedAttempts, "sessionKey");
+  const tally = (attempts = []) => attempts.reduce((count, attempt) => {
+    count[sessionCounterField(attempt)] += 1;
+    return count;
+  }, { newIntroduced: 0, reviewCompleted: 0, crunchCompleted: 0 });
+  const sidesByDay = sides.map((side) => ({
+    sessions: new Map(side.reviewSessions.map((session) => [session.id, session])),
+    attempts: attemptsBy(side.reviewAttempts, "sessionKey"),
+  }));
   return mergedSessions.map((session) => {
+    // Without a common version, a day's count is what one side counted plus
+    // the grades only the other side has.
+    if (!baseById.has(session.id) && sidesByDay.length) {
+      const together = tally(mergedByDay.get(session.id));
+      const totals = sidesByDay.filter((side) => side.sessions.has(session.id)).map((side) => {
+        const own = side.sessions.get(session.id);
+        const held = tally(side.attempts.get(session.id));
+        return Object.fromEntries(Object.keys(together).map((key) => [key, (own[key] || 0) + together[key] - held[key]]));
+      });
+      const most = (key) => Math.max(0, ...totals.map((count) => count[key]));
+      return { ...session, newIntroduced: most("newIntroduced"), reviewCompleted: most("reviewCompleted"), crunchCompleted: most("crunchCompleted") };
+    }
     const delta = deltas.get(session.id);
     if (!delta) return session;
     const baseline = baseById.get(session.id) || {};
@@ -731,6 +777,7 @@ export const mergeProfileVersions = (baseValue, localValue, remoteValue, options
     attempts.records,
     rolledOffAttemptIds,
     { scheduler: mergedReviewSettings.scheduler, requestRetention: mergedReviewSettings.requestRetention, weights: mergedReviewSettings.fsrsWeights },
+    [local, remote],
   );
   const reconciledReviewSessions = reconcileReviewSessionCounters(
     base.reviewSessions,
@@ -738,6 +785,7 @@ export const mergeProfileVersions = (baseValue, localValue, remoteValue, options
     base.reviewAttempts,
     reconciledReviews.attempts,
     rolledOffAttemptIds,
+    [local, remote],
   );
 
   const maximumRevision = Math.max(base.syncMeta.revision, local.syncMeta.revision, remote.syncMeta.revision);

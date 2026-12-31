@@ -3,6 +3,7 @@ import test from "node:test";
 import { initialProfile, normalizeProfile } from "./db.js";
 import { isProfileReplacementNewer, mergeProfileVersions, prepareProfileReplacement } from "./profileSync.js";
 import { createReviewItem, gradeReviewItem, recordReviewUsage, restoreReviewItemFromAttempt, reverseReviewUsage } from "./review.js";
+import { foldPeerSnapshots } from "./syncVault.js";
 
 const NOW = "2026-08-23T10:00:00.000Z";
 const earlier = "2026-08-23T09:00:00.000Z";
@@ -763,4 +764,124 @@ test("cross-tab attempt replay under the merged FSRS scheduler is deterministic 
   const cardAgain = again.reviewItems.find((item) => item.id === "fsrs-card");
   assert.equal(cardAgain.stability, cardForward.stability, "re-merging must be idempotent for FSRS state");
   assert.equal(cardAgain.fsrsState, cardForward.fsrsState);
+});
+
+// Invented study data: weeks of grades that both sides share, for merges in
+// which nobody knows the version both were built on.
+const DAY = 86_400_000;
+const STUDY_START = Date.parse("2026-06-01T09:00:00.000Z");
+const at = (days, milliseconds = 0) => new Date(STUDY_START + days * DAY + milliseconds).toISOString();
+const studyProfile = (cards) => normalizeProfile({
+  ...initialProfile,
+  personalNotes: { n1: "one", n2: "two" },
+  bookmarks: ["A", "B"],
+  reviewItems: Array.from({ length: cards }, (_, index) => ({ ...reviewRecord(`c${index}`, `Question ${index}`), dueAt: at(0), createdAt: at(0), updatedAt: at(0) })),
+});
+const SCHEDULE = ["dueAt", "intervalDays", "ease", "repetitions", "reviewCount", "lapses", "stability", "difficulty", "fsrsState", "lastReviewedAt"];
+const schedules = (profile) => Object.fromEntries(profile.reviewItems
+  .map((card) => [card.id, Object.fromEntries(SCHEDULE.map((field) => [field, card[field]]))])
+  .sort(([left], [right]) => left.localeCompare(right)));
+const dayCounts = (profile) => Object.fromEntries(profile.reviewSessions
+  .map((day) => [day.id, [day.newIntroduced, day.reviewCompleted, day.crunchCompleted]])
+  .sort(([left], [right]) => left.localeCompare(right)));
+const attemptIds = (profile) => profile.reviewAttempts.map((attempt) => attempt.id).sort();
+
+// Thirty days of grades. A part of the old grades is gone, as after a change of
+// scheduler or a trimmed history, and one card was moved by hand.
+const sharedHistory = () => {
+  let shared = studyProfile(20);
+  let serial = 0;
+  for (let day = 0; day < 30; day += 1) {
+    for (let card = day % 4; card < 20; card += 4) {
+      serial += 1;
+      shared = gradeProfile(shared, `c${card}`, ["good", "good", "easy", "hard"][(day + card) % 4], at(day, card * 60_000), `a${serial}`);
+    }
+  }
+  return normalizeProfile({
+    ...shared,
+    syncMeta: { ...shared.syncMeta, revision: 7, writerId: "tab-a" },
+    reviewSettings: { ...shared.reviewSettings, scheduler: "fsrs", requestRetention: 0.95 },
+    reviewAttempts: shared.reviewAttempts.filter((_, index) => index % 7 !== 3),
+    reviewItems: shared.reviewItems.map((card) => card.id === "c11" ? { ...card, dueAt: at(200) } : card),
+  });
+};
+
+test("without a known common version, two tabs merge to the dates and counts the true one gives, in either order", () => {
+  const shared = sharedHistory();
+  const tabA = normalizeProfile({
+    ...gradeProfile(shared, "c3", "good", at(29, 3_600_000), "a-tab-a"),
+    personalNotes: { ...shared.personalNotes, n3: "typed in tab A" },
+    syncMeta: { ...shared.syncMeta, revision: 8, writerId: "tab-a" },
+  });
+  const tabB = normalizeProfile({
+    ...gradeProfile(shared, "c7", "hard", at(29, 3_660_000), "a-tab-b"),
+    personalNotes: { ...shared.personalNotes, n4: "typed in tab B" },
+    syncMeta: { ...shared.syncMeta, revision: 8, writerId: "tab-b" },
+  });
+  const merge = (base, left, right) => mergeProfileVersions(base, left, right, { now: at(30), writerId: "merge" }).profile;
+  const known = merge(shared, tabA, tabB);
+
+  // What each tab showed its learner is what the merge keeps.
+  const shown = { ...schedules(shared), c3: schedules(tabA).c3, c7: schedules(tabB).c7 };
+  assert.deepEqual(schedules(known), shown, "a card graded in one tab only keeps the date that tab gave it");
+  for (const [label, merged] of [["A then B", merge(undefined, tabA, tabB)], ["B then A", merge(undefined, tabB, tabA)]]) {
+    assert.deepEqual(schedules(merged), shown, `${label}: every card keeps its date`);
+    assert.deepEqual(dayCounts(merged), dayCounts(known), `${label}: every day keeps its counts`);
+    assert.deepEqual(attemptIds(merged), attemptIds(known), `${label}: every grade is there once`);
+    assert.deepEqual(merged.personalNotes, { n1: "one", n2: "two", n3: "typed in tab A", n4: "typed in tab B" }, label);
+  }
+});
+
+test("merging a stored profile with an empty one, or with itself, moves no date and no count", () => {
+  const stored = gradeProfile(sharedHistory(), "c7", "hard", at(29, 3_660_000), "a-last");
+  for (const [label, other] of [["an empty profile", normalizeProfile(undefined)], ["itself", stored]]) {
+    for (const [left, right] of [[other, stored], [stored, other]]) {
+      const merged = mergeProfileVersions(undefined, left, right, { now: at(30), writerId: "merge" }).profile;
+      assert.deepEqual(schedules(merged), schedules(stored), `${label}: dates`);
+      assert.deepEqual(dayCounts(merged), dayCounts(stored), `${label}: counts`);
+      assert.deepEqual(attemptIds(merged), attemptIds(stored), `${label}: grades`);
+      assert.deepEqual(merged.personalNotes, stored.personalNotes, `${label}: notes`);
+      assert.deepEqual(merged.bookmarks, stored.bookmarks, `${label}: bookmarks`);
+    }
+  }
+});
+
+test("the first sync of two devices with a shared history moves no date both agreed on", () => {
+  let shared = studyProfile(12);
+  let serial = 0;
+  for (let day = 0; day < 24; day += 1) {
+    if (day === 16) shared = normalizeProfile({ ...shared, reviewSettings: { ...shared.reviewSettings, scheduler: "fsrs" } });
+    for (let card = day % 4; card < 12; card += 4) {
+      serial += 1;
+      shared = gradeProfile(shared, `c${card}`, ["good", "easy", "hard"][(day + card) % 3], at(day, card * 60_000), `a${serial}`);
+    }
+  }
+  const laptop = gradeProfile(shared, "c1", "good", at(25), "a-laptop");
+  const phone = gradeProfile(shared, "c2", "good", at(25, 60_000), "a-phone");
+  const fold = (local, localId, peer, peerId) => foldPeerSnapshots({ baselineRecords: null, localRecords: { profile: local }, peers: [{ deviceId: peerId, records: { profile: peer } }], writerId: localId, now: at(26) }).profile;
+  const expected = { ...schedules(shared), c1: schedules(laptop).c1, c2: schedules(phone).c2 };
+  const onLaptop = fold(laptop, "laptop", phone, "phone");
+  const onPhone = fold(phone, "phone", laptop, "laptop");
+  assert.deepEqual(schedules(onLaptop), expected, "on the laptop");
+  assert.deepEqual(schedules(onPhone), expected, "on the phone");
+  assert.deepEqual(dayCounts(onLaptop), dayCounts(onPhone), "both devices count the same reviews");
+  assert.deepEqual(attemptIds(onLaptop), [...attemptIds(shared), "a-laptop", "a-phone"].sort());
+  const counted = Object.values(dayCounts(onLaptop)).flat().reduce((sum, count) => sum + count, 0);
+  assert.equal(counted, onLaptop.reviewAttempts.length, "every grade is counted once");
+});
+
+test("two devices that each graded the same card before their first sync still agree on it", () => {
+  let shared = studyProfile(2);
+  shared = gradeProfile(shared, "c0", "good", at(0), "a1");
+  shared = gradeProfile(shared, "c1", "easy", at(0, 60_000), "a2");
+  const laptop = gradeProfile(shared, "c0", "good", at(2), "a-laptop");
+  const phone = gradeProfile(shared, "c0", "again", at(2, 60_000), "a-phone");
+  const merge = (left, right) => mergeProfileVersions(undefined, left, right, { now: at(3), writerId: "merge" }).profile;
+  const forward = merge(laptop, phone);
+  const reverse = merge(phone, laptop);
+  assert.deepEqual(schedules(forward), schedules(reverse));
+  assert.deepEqual(dayCounts(forward), dayCounts(reverse));
+  assert.deepEqual(attemptIds(forward), ["a-laptop", "a-phone", "a1", "a2"]);
+  assert.deepEqual(schedules(forward).c0, schedules(gradeProfile(laptop, "c0", "again", at(2, 60_000), "a-phone")).c0, "both grades count, in the order they were given");
+  assert.deepEqual(schedules(forward).c1, schedules(shared).c1, "the other card stays where it was");
 });
