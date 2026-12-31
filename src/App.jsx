@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -38,7 +38,7 @@ import {
 } from "lucide-react";
 import { documentMap, documents, guides, loadDocumentSearchIndex, loadDocumentSource, makeCustomDocument, parts } from "./lib/content";
 import { deleteData, getAllData, getData, initialProfile, normalizeProfile, replaceAllData, updateData } from "./lib/db";
-import { isProfileReplacementNewer, keptTwoTexts, mergeProfileVersions, onTwoTexts, prepareProfileReplacement, profilePayloadEqual, PROFILE_REPLACEMENT_EVENT, PROFILE_SYNC_CHANNEL, PROFILE_SYNC_SIGNAL_KEY } from "./lib/profileSync.js";
+import { isProfileReplacementNewer, keptTwoTexts, mergeProfileVersions, prepareProfileReplacement, profilePayloadEqual, PROFILE_REPLACEMENT_EVENT, PROFILE_SYNC_CHANNEL, PROFILE_SYNC_SIGNAL_KEY, takeTwoTexts } from "./lib/profileSync.js";
 import { useSaveRetry } from "./hooks/useSaveRetry.js";
 import { useSpeech } from "./hooks/useSpeech";
 import { TUTOR_SPEECH_LABEL } from "./lib/speech.js";
@@ -48,7 +48,8 @@ import { createId } from "./lib/id.js";
 import { customDocumentBytes, isEpubFileName, isHtmlFileName, MAX_CUSTOM_DOCUMENT_BYTES, selectUploadFiles, utf8Bytes } from "./lib/uploads.js";
 import { addTrashEntry, appendRevision, applyBatchDelete, applyBatchOrganize, documentFromTrashEntry, findDuplicateDocument, purgeExpiredTrash, recordActivityEntry, revisionForDocument, trashEntryForDocument, TRASH_RETENTION_DAYS } from "./lib/contentOps.js";
 import { importReviewCards, parseCardInterchange } from "./lib/cardInterchange.js";
-import { mergeBoardVersions } from "./lib/boardSync.js";
+import { BOARD_SYNC_SIGNAL_KEY, mergeBoardVersions } from "./lib/boardSync.js";
+import { boardSaver } from "./lib/boardSaver.js";
 import { adoptVaultConfig, clearSyncBaseline, clearVaultConfig, createVaultConfig, getDeviceId, readVaultConfig, recordVaultSync, syncFileNameFor, vaultMembershipStored } from "./lib/syncIdentity.js";
 import { durableLocalStorage, safeLocalStorage } from "./lib/safeStorage.js";
 // Actions load these tools on use; the service worker warms them (issue #95).
@@ -1179,14 +1180,28 @@ export default function App() {
   }, [notify]);
 
   const reportSyncConflicts = useCallback((conflicts) => {
-    const fresh = (conflicts || []).filter((conflict) => conflict?.id && !reportedSyncConflictsRef.current.has(conflict.id));
+    const fresh = (conflicts || []).filter((conflict) => conflict?.id && !keptTwoTexts(conflict) && !reportedSyncConflictsRef.current.has(conflict.id));
     if (!fresh.length) return;
     fresh.forEach((conflict) => reportedSyncConflictsRef.current.add(conflict.id));
-    notify(fresh.some(keptTwoTexts)
-      ? "The same text was changed in two places. One version is in its place, the other was kept as a recovered note."
-      : `Reconciled ${fresh.length} concurrent tab change${fresh.length === 1 ? "" : "s"}.`, "warning", 8000);
+    notify(`Reconciled ${fresh.length} concurrent tab change${fresh.length === 1 ? "" : "s"}.`, "warning", 8000);
   }, [notify]);
-  useEffect(() => onTwoTexts(reportSyncConflicts), [reportSyncConflicts]);
+  // Two texts of one note: told only when nothing waits to be saved any more, so
+  // that it is true. There is one message at a time, so this one also says what
+  // it would replace.
+  const tellTwoTexts = useCallback((savedAgain = false) => {
+    if (profileRef.current !== profileBaseRef.current || !takeTwoTexts(profileBaseRef.current).length) return;
+    notify(`${savedAgain ? "Your changes are saved now. " : ""}The same text was changed in two places. One version is in its place, the other was kept as a recovered note.`, "warning", 8000);
+  }, [notify]);
+
+  // Whiteboards that were left before their drawing could be saved.
+  useEffect(() => boardSaver.listen({
+    onLeftUnsaved: (error) => notify(error instanceof StorageBudgetError
+      ? `${learnerErrorText(error)} Your drawing on the whiteboard you left is not saved. Keep this tab open and ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "export a backup" : "reduce local data"}.`
+      : "Your drawing on the whiteboard you left is not saved in this browser yet. Keep this tab open: Lumen tries again by itself.", "error", 9000),
+    // Other tabs that show this board read it again.
+    onLeftStored: (documentId, board) => durableLocalStorage.setItem(BOARD_SYNC_SIGNAL_KEY, JSON.stringify({ documentId, revision: board.syncMeta.revision, at: Date.now() })),
+  }), [notify]);
+  const drawingUnsaved = useSyncExternalStore(boardSaver.subscribe, boardSaver.failing);
 
   // Boards of deleted documents, until the stores have taken their deletion.
   // The profile that names the document as deleted is stored first, and is
@@ -1340,14 +1355,19 @@ export default function App() {
     if (profile === profileBaseRef.current && !boardsToDelete.current.size) {
       setSaveStatus("saved");
       saveRetry.saved();
+      tellTwoTexts();
       return undefined;
     }
     const sequence = ++saveSequence.current;
     // After a failure the status stays "error" until something is saved.
     if (!saveRetry.failing) setSaveStatus("saving");
+    let savedAgain = false;
     const allSaved = () => {
       lastPersistenceErrorRef.current = "";
-      if (saveRetry.failing) notify("Your changes are saved now.");
+      if (saveRetry.failing) {
+        savedAgain = true;
+        notify("Your changes are saved now.");
+      }
       saveRetry.saved();
     };
     saveTimer.current = setTimeout(() => {
@@ -1403,6 +1423,7 @@ export default function App() {
           if (profileReplacementRef.current) return;
           await deleteBoards();
           allSaved();
+          tellTwoTexts(savedAgain);
           if (sequence === saveSequence.current && profileRef.current === profileBaseRef.current) setSaveStatus("saved");
         })
         .catch((error) => {
@@ -1414,13 +1435,12 @@ export default function App() {
     // the typing debounce so a quick reload has a much smaller loss window.
     }, profile.aiTutorHistory !== profileBaseRef.current.aiTutorHistory ? 0 : 400);
     return () => clearTimeout(saveTimer.current);
-  }, [deleteBoards, hydrated, notify, profile, reportPersistenceError, reportSyncConflicts, saveAttempt, saveRetry]);
+  }, [deleteBoards, hydrated, notify, profile, reportPersistenceError, reportSyncConflicts, saveAttempt, saveRetry, tellTwoTexts]);
 
   useEffect(() => {
     const flush = () => {
       if (!hydrated || profileReplacementRef.current || profileRef.current === profileBaseRef.current) return;
       let localSnapshot = null;
-      let mergeConflicts = [];
       saveQueue.current = saveQueue.current
         .catch(() => {})
         .then(() => {
@@ -1430,11 +1450,9 @@ export default function App() {
           localSnapshot = profileRef.current;
           const baseSnapshot = profileBaseRef.current;
           if (localSnapshot === baseSnapshot) return null;
-          return updateData("profile", (stored) => {
-            const result = mergeProfileVersions(baseSnapshot, localSnapshot, stored, { writerId: profileWriterIdRef.current });
-            mergeConflicts = result.conflicts;
-            return result.profile;
-          });
+          return updateData("profile", (stored) => mergeProfileVersions(baseSnapshot, localSnapshot, stored, {
+            writerId: profileWriterIdRef.current,
+          }).profile);
         })
         .then((committedValue) => {
           if (!committedValue) return;
@@ -1442,7 +1460,6 @@ export default function App() {
           const current = profileRef.current;
           profileBaseRef.current = committed;
           signalProfileSyncRef.current(committed);
-          reportSyncConflicts(mergeConflicts.filter(keptTwoTexts));
           if (current === localSnapshot) {
             profileRef.current = committed;
             setProfile(committed);
@@ -1466,7 +1483,7 @@ export default function App() {
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [hydrated, reportSyncConflicts]);
+  }, [hydrated]);
 
   const replaceProfileData = useCallback(async (records, reason) => {
     profileReplacementRef.current = true;
@@ -2165,12 +2182,9 @@ export default function App() {
     // Commit the deletion tombstone before the final board delete. A stale tab
     // then fails its generation/document guard instead of recreating private
     // whiteboard content after deletion.
-    let mergeConflicts = [];
-    saveQueue.current = saveQueue.current.catch(() => {}).then(() => updateData("profile", (stored) => {
-      const result = mergeProfileVersions(baseSnapshot, localSnapshot, stored, { writerId: profileWriterIdRef.current });
-      mergeConflicts = result.conflicts;
-      return result.profile;
-    })).then(async (committedValue) => {
+    saveQueue.current = saveQueue.current.catch(() => {}).then(() => updateData("profile", (stored) => mergeProfileVersions(baseSnapshot, localSnapshot, stored, {
+      writerId: profileWriterIdRef.current,
+    }).profile)).then(async (committedValue) => {
       const committed = normalizeProfile(committedValue);
       const current = profileRef.current;
       profileBaseRef.current = committed;
@@ -2186,7 +2200,6 @@ export default function App() {
         reportSyncConflicts(rebased.conflicts);
       }
       signalProfileSyncRef.current(committed);
-      reportSyncConflicts(mergeConflicts.filter(keptTwoTexts));
       await deleteBoards();
       if (sequence === saveSequence.current) setSaveStatus("saved");
     }).catch((error) => {
@@ -2937,6 +2950,7 @@ export default function App() {
         { advanceRevision: false, writerId: profileWriterIdRef.current, now: exportedAt },
       );
       data.profile = snapshotMerge.profile;
+      boardSaver.join(data);
       reportSyncConflicts(snapshotMerge.conflicts);
       result = await createBackup(data, { exportedAt, secureContext: window.isSecureContext });
       if (password) {
@@ -3039,6 +3053,7 @@ export default function App() {
       // durable writerId marks this device per the sync design.
       const snapshotMerge = mergeProfileVersions(profileBaseRef.current, profileRef.current, data.profile, { advanceRevision: false, writerId: deviceId, now: exportedAt });
       data.profile = snapshotMerge.profile;
+      boardSaver.join(data);
       reportSyncConflicts(snapshotMerge.conflicts);
       const result = await createBackup(data, { exportedAt, secureContext: window.isSecureContext });
       const { blobParts } = await encryptBackupJson(result.json, passphrase, { exportedAt, vaultId: config.vaultId, deviceId });
@@ -3105,12 +3120,15 @@ export default function App() {
       const data = await getAllData();
       const preMerge = mergeProfileVersions(profileBaseRef.current, profileRef.current, data.profile, { advanceRevision: false, writerId: deviceId, now });
       const localRecords = { ...data, profile: preMerge.profile };
+      boardSaver.join(localRecords);
       const folded = foldPeerSnapshots({ baselineRecords, localRecords, peers, writerId: deviceId, now });
 
       const localAtCommit = profileRef.current;
       let commitConflicts = [];
       const committedValue = await updateData("profile", (stored) => {
-        const merged = mergeProfileVersions(localRecords.profile, folded.profile, stored, { writerId: deviceId, now });
+        // The base is what was read. With unsaved work in it, that work would
+        // count as deleted in the store.
+        const merged = mergeProfileVersions(data.profile, folded.profile, stored, { writerId: deviceId, now });
         commitConflicts = merged.conflicts;
         return merged.profile;
       });
@@ -3129,7 +3147,7 @@ export default function App() {
       reportSyncConflicts([...folded.conflicts, ...commitConflicts]);
 
       for (const [key, board] of Object.entries(folded.boards)) {
-        await updateData(key, (stored) => mergeBoardVersions(localRecords[key] ?? null, board, stored, { writerId: deviceId, now }).board);
+        await updateData(key, (stored) => mergeBoardVersions(data[key] ?? null, board, stored, { writerId: deviceId, now }).board);
       }
       // The fold result becomes the new vault baseline (design §5) so the
       // next import three-ways against what this vault last agreed on.
@@ -3190,7 +3208,7 @@ export default function App() {
     try {
       if (backupCandidate.recoveryPreparedAt) {
         const latestData = await getAllData();
-        const durableUnchanged = recoveryRevisionSignature(latestData) === backupCandidate.recoveryRevisionSignature;
+        const durableUnchanged = recoveryRevisionSignature(latestData) + boardSaver.join(latestData) === backupCandidate.recoveryRevisionSignature;
         const localUnchanged = profilePayloadEqual(profileRef.current, profileBaseRef.current);
         if (!durableUnchanged || !localUnchanged) {
           const { recoveryPreparedAt: _prepared, recoveryRevisionSignature: _signature, ...preflight } = backupCandidate;
@@ -3257,6 +3275,9 @@ export default function App() {
         ...recoveryMerge.profile,
         backupMeta: { ...recoveryMerge.profile.backupMeta, lastRecoveryAt: recoveryAt },
       };
+      // Drawings that are not saved go into the file, too. One that is made or
+      // changed after this counts as changed study data.
+      const recoverySignature = recoveryRevisionSignature(currentData) + boardSaver.join(currentData);
       const recovery = await createRecoverySnapshot(currentData, {
         exportedAt: recoveryAt,
         secureContext: window.isSecureContext,
@@ -3266,7 +3287,7 @@ export default function App() {
       setBackupCandidate({
         ...backupCandidate,
         recoveryPreparedAt: recoveryAt,
-        recoveryRevisionSignature: recoveryRevisionSignature(currentData),
+        recoveryRevisionSignature: recoverySignature,
       });
       setBackupBusy(false);
       notify("Recovery file requested. Verify it is saved, then return to this dialog and confirm the restore. No local data has been replaced.", "warning", 9000);
@@ -3378,7 +3399,7 @@ export default function App() {
         </nav>
       </div>
 
-      {settingsOpen && <div className="settings-overlay" inert={installOpen || shortcutsOpen} aria-hidden={installOpen || shortcutsOpen ? "true" : undefined}><button className="modal-scrim" onClick={() => setSettingsOpen(false)} aria-label="Close settings" type="button" /><div ref={settingsDialogRef} className="settings-drawer" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div className="settings-drawer-header"><h1 id="settings-title">Settings</h1><button className="icon-button settings-close" onClick={() => setSettingsOpen(false)} aria-label="Close settings" type="button"><X size={20} /></button></div><ErrorBoundary inline headingLevel={2} onHome={() => { setSettingsOpen(false); changeView("home"); }}><Suspense fallback={<div className="view-loading" role="status">Opening settings…</div>}><SettingsView settings={profile.settings} backupMeta={profile.backupMeta} aiHistoryCount={profile.aiTutorHistory?.length || 0} onClearAiHistory={clearAiTutorHistory} onSettingsChange={updateSettings} onResetSettings={resetSettings} onResetApp={resetApplication} onExport={exportBackup} onImport={importBackup} onInstall={() => setInstallOpen(true)} onShowShortcuts={() => setShortcutsOpen(true)} onNotify={notify} online={online} secureContext={window.isSecureContext} saveStatus={saveStatus} wakeLock={wakeLock} storagePersisted={storagePersisted} onRequestStorage={requestPersistentStorage} syncVault={syncVaultConfig} syncDeviceId={syncDeviceIdRef.current} onCreateSyncVault={createSyncVaultAction} onLeaveSyncVault={leaveSyncVaultAction} onSyncExport={exportSyncFile} onSyncImport={importSyncFiles} /></Suspense></ErrorBoundary></div></div>}
+      {settingsOpen && <div className="settings-overlay" inert={installOpen || shortcutsOpen} aria-hidden={installOpen || shortcutsOpen ? "true" : undefined}><button className="modal-scrim" onClick={() => setSettingsOpen(false)} aria-label="Close settings" type="button" /><div ref={settingsDialogRef} className="settings-drawer" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div className="settings-drawer-header"><h1 id="settings-title">Settings</h1><button className="icon-button settings-close" onClick={() => setSettingsOpen(false)} aria-label="Close settings" type="button"><X size={20} /></button></div><ErrorBoundary inline headingLevel={2} onHome={() => { setSettingsOpen(false); changeView("home"); }}><Suspense fallback={<div className="view-loading" role="status">Opening settings…</div>}><SettingsView settings={profile.settings} backupMeta={profile.backupMeta} aiHistoryCount={profile.aiTutorHistory?.length || 0} onClearAiHistory={clearAiTutorHistory} onSettingsChange={updateSettings} onResetSettings={resetSettings} onResetApp={resetApplication} onExport={exportBackup} onImport={importBackup} onInstall={() => setInstallOpen(true)} onShowShortcuts={() => setShortcutsOpen(true)} onNotify={notify} online={online} secureContext={window.isSecureContext} saveStatus={drawingUnsaved ? "error" : saveStatus} wakeLock={wakeLock} storagePersisted={storagePersisted} onRequestStorage={requestPersistentStorage} syncVault={syncVaultConfig} syncDeviceId={syncDeviceIdRef.current} onCreateSyncVault={createSyncVaultAction} onLeaveSyncVault={leaveSyncVaultAction} onSyncExport={exportSyncFile} onSyncImport={importSyncFiles} /></Suspense></ErrorBoundary></div></div>}
       {installOpen && <InstallSheet secureContext={window.isSecureContext} onClose={() => setInstallOpen(false)} />}
       <BackupImportDialog candidate={backupCandidate} busy={backupBusy} onClose={() => { if (!backupBusy) setBackupCandidate(null); }} onConfirm={confirmBackupImport} />
       <CreateNoteDialog open={createOpen} onClose={() => setCreateOpen(false)} onCreate={createNote} />

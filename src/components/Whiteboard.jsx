@@ -41,7 +41,7 @@ import {
 import ReadFailure from "./ReadFailure.jsx";
 import { useSaveRetry } from "../hooks/useSaveRetry.js";
 import { getData, normalizeBoardDocument } from "../lib/db";
-import { createBoardDraft, createBoardSaver, draftChanged } from "../lib/boardSaver.js";
+import { boardSaver, createBoardDraft, draftBusy, draftChanged } from "../lib/boardSaver.js";
 import { createId } from "../lib/id.js";
 import { boardPageToSvg } from "../lib/boardSvg.js";
 import { exportBoardDocument, mergeImportedPages, parseBoardInterchange } from "../lib/boardInterchange.js";
@@ -438,9 +438,6 @@ function RenamePageDialog({ page, onClose, onRename }) {
   return <div className="modal-layer board-text-layer"><button className="modal-scrim" onClick={onClose} aria-label="Cancel page rename" type="button" /><form ref={dialogRef} className="board-rename-dialog" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onRename(name.trim()); }} role="dialog" aria-modal="true" aria-labelledby="board-rename-title"><div className="popover-heading"><div><span className="eyebrow">Whiteboard page</span><strong id="board-rename-title">Rename page</strong></div><button className="icon-button small" onClick={onClose} aria-label="Cancel page rename" type="button"><X size={17} /></button></div><label><span>Page name</span><input ref={inputRef} value={name} maxLength={60} onChange={(event) => setName(event.target.value)} aria-label="Whiteboard page name" /></label><div className="modal-actions"><button className="button ghost" onClick={onClose} type="button">Cancel</button><button className="button primary" disabled={!name.trim()} type="submit">Save name</button></div></form></div>;
 }
 
-// One for the page: a board may be opened again while its last save is under way.
-const boardSaver = createBoardSaver();
-
 export default function Whiteboard({ documentId, documentTitle, notify }) {
   const rootRef = useRef(null);
   const toolbarRef = useRef(null);
@@ -568,8 +565,8 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   const persistBoard = useCallback((draft) => {
     // Null: a save of this board waits already and will take the latest drawing.
     boardSaver.save(draft, boardWriterIdRef.current)?.then(({ committed, conflicts }) => {
-      if (committed) signalBoardSyncRef.current(draft.documentId, committed);
       if (draft.left) return;
+      if (committed) signalBoardSyncRef.current(draft.documentId, committed);
       if (draft.stopped) {
         clearTimeout(saveTimerRef.current);
         return;
@@ -577,13 +574,9 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
       saveRetry.saved();
       reportBoardConflicts(conflicts);
       if (committed) setBoard(draft.board);
-      if (!draftChanged(draft)) setSaveStatus("saved");
+      if (!draftChanged(draft) && !draftBusy(draft)) setSaveStatus("saved");
     }).catch((error) => {
-      if (draft.stopped || draft.queued) return;
-      if (draft.left) {
-        if (draftChanged(draft)) notify?.("Your last changes on the whiteboard you left could not be saved in this browser.", "error", 9000);
-        return;
-      }
+      if (draft.stopped || draft.queued || draft.left) return;
       if (!draftChanged(draft)) {
         // What could not be saved has been undone meanwhile.
         saveRetry.saved();
@@ -594,7 +587,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
       // One message for one failure, not one for every new try.
       if (!saveRetry.failing) notify?.(error instanceof StorageBudgetError
         ? `${learnerErrorText(error)} This board change remains visible only in the current tab until ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "storage access recovers" : "you reduce local data"}.`
-        : "Your drawing could not be saved in this browser. It stays on this screen, so keep this board open. Lumen tries again by itself.", "error", 9000);
+        : "Your drawing could not be saved in this browser. It stays in this tab, so keep it open. Lumen tries again by itself.", "error", 9000);
       saveRetry.failed();
     });
   }, [notify, reportBoardConflicts, saveRetry]);
@@ -614,18 +607,22 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
 
   useEffect(() => {
     let active = true;
+    const boardWriterId = boardWriterIdRef.current;
     draftRef.current = createBoardDraft("", draftRef.current.board);
     saveRetry.saved();
     setLoaded(false);
     setSelectedId("");
-    boardSaver.settled(documentId)
+    // Until the board is really read, what is kept for it is only claimed: the
+    // empty board on the screen must never take its place.
+    boardSaver.returnTo(documentId)
       .then(() => Promise.all([getData(`board:${documentId}`), getData("profile")]))
       .then(([saved, storedProfile]) => {
         if (!active) return;
-        const normalized = normalizeBoardDocument(saved);
-        draftRef.current = createBoardDraft(documentId, normalized, storedProfile?.syncMeta?.generation || "");
-        setBoard(normalized);
-        knownConflictIdsRef.current = new Set(normalized.syncMeta.conflicts.map((conflict) => conflict.id));
+        const draft = boardSaver.open(documentId, saved, storedProfile);
+        draftRef.current = draft;
+        setBoard(draft.board);
+        knownConflictIdsRef.current = new Set(draft.base.syncMeta.conflicts.map((conflict) => conflict.id));
+        reportBoardConflicts(draft.board.syncMeta.conflicts);
         historyRef.current = { past: [], future: [] };
         syncHistoryCounts();
         setLoaded(true);
@@ -637,13 +634,14 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
         const empty = createBoard();
         setBoard(empty);
         draftRef.current = createBoardDraft("", empty);
+        boardSaver.leave(documentId, boardWriterId);
         setReadFailure((current) => ({ documentId, attempt: readAttempt, failures: current?.documentId === documentId ? current.failures + 1 : 1 }));
       });
     return () => {
       active = false;
-      draftRef.current.left = true;
+      boardSaver.leave(documentId, boardWriterId);
     };
-  }, [documentId, readAttempt, saveRetry]);
+  }, [documentId, readAttempt, reportBoardConflicts, saveRetry]);
 
   // The button that was pressed is gone; the keyboard goes on in the drawing.
   useEffect(() => {
@@ -680,7 +678,6 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
           if (!localDirty) {
             draft.board = remote;
             setBoard(remote);
-            setSaveStatus("saved");
           } else {
             const rebased = mergeBoardVersions(base, current, remote, {
               advanceRevision: false,
@@ -743,8 +740,15 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
     if (!loaded || draft.documentId !== documentId || draft.stopped) return undefined;
     clearTimeout(saveTimerRef.current);
     if (boardPayloadEqual(board, draft.base)) {
+      if (draftBusy(draft)) {
+        // The store may still get what was undone here. When that save ends,
+        // the status follows, or the board is saved once more.
+        setSaveStatus("saving");
+        return undefined;
+      }
       setSaveStatus("saved");
       saveRetry.saved();
+      boardSaver.undone(draft);
       return undefined;
     }
     if (!saveRetry.failing) setSaveStatus("saving");
@@ -1941,7 +1945,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
       {selectedObjects.length > 0 && <div className={`board-selection-actions placement-${selectionPlacement}`} role="toolbar" aria-label="Selection actions">{editableSelection && <button onClick={() => openEditor(selectedObject)} aria-label={selectedObject.tool === "sticky" ? "Edit sticky note" : "Edit text"} title="Edit (Enter or double-click)" type="button"><PencilLine size={18} /></button>}<button onClick={bringForward} disabled={allLocked} aria-label="Bring selection forward" title="Bring forward" type="button"><ArrowUpToLine size={18} /></button><button onClick={sendBackward} disabled={allLocked} aria-label="Send selection backward" title="Send backward" type="button"><ArrowDownToLine size={18} /></button><button className={allLocked ? "active" : ""} onClick={toggleLockSelected} aria-label={allLocked ? "Unlock selection" : "Lock selection"} title={allLocked ? "Unlock (allow edits again)" : "Lock (prevent accidental edits)"} type="button">{allLocked ? <Lock size={18} /> : <LockOpen size={18} />}</button><button onClick={duplicateSelected} aria-label="Duplicate selected object" title="Duplicate selection" type="button"><Copy size={18} /></button><button onClick={deleteSelected} aria-label="Delete selected object" title="Delete selection (Delete)" type="button"><Trash2 size={18} /></button></div>}
       <p id={helpId} className="visually-hidden">Tab and Shift+Tab select objects; arrow keys move the selection, Enter edits text, Delete removes it, and Escape deselects.</p>
     </div>
-    {!unreadable && <p className="board-hint"><strong>{hintText}</strong><span>{visibleObjectCount} object{visibleObjectCount === 1 ? "" : "s"} · {board.pages.length} page{board.pages.length === 1 ? "" : "s"} · <span role="status">{saveStatus === "saving" ? "Saving…" : saveStatus === "error" ? "Not saved yet. Lumen tries again by itself." : "Saved"}</span></span></p>}
+    {!unreadable && <p className="board-hint"><strong>{hintText}</strong><span>{loaded ? <>{visibleObjectCount} object{visibleObjectCount === 1 ? "" : "s"} · {board.pages.length} page{board.pages.length === 1 ? "" : "s"} · <span role="status">{saveStatus === "saving" ? "Saving…" : saveStatus === "error" ? "Not saved yet. Lumen tries again by itself." : "Saved"}</span></> : "Opening…"}</span></p>}
     <p className="visually-hidden" role="status">{announcement}</p>
     <section className="visually-hidden" aria-label="Whiteboard keyboard shortcuts"><dl>{BOARD_SHORTCUTS.map(([keys, action]) => <div key={keys}><dt>{keys}</dt><dd>{action}</dd></div>)}</dl></section>
     <TextEntryDialog key={pendingText ? `${pendingText.mode}-${pendingText.id || "new"}` : "closed"} pending={pendingText} onClose={() => setPendingText(null)} onSubmit={submitText} />

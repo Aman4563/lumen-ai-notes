@@ -5046,26 +5046,35 @@ again after 5 seconds, then every 30, and when the tab comes back or the network
 returns. That goes for a deletion too, and for a drawing on the board of a note
 that is not stored yet. A database that doesn't answer is given 8 seconds. The
 whiteboard saves what is on it when its turn comes, and a board that was left is
-saved with its own last drawing. If two texts of one note are joined, the learner
-is told so.
+saved with its own last drawing. A drawing that is not saved stays in the tab when
+its board is left: Lumen saves it again by itself, shows it when the board is
+opened again, and doesn't call it saved in Settings. A backup, a sync file and the
+recovery file before a restore hold it, on the screen or left. A reset, a restore
+or the deletion of its note ends it. If two texts of one note are joined, the
+learner is told so once, after both are stored.
 
 **What is checked.** `src/lib/db.test.mjs` runs several tabs on one simulated
 browser (`scripts/simulated_storage.mjs`) whose database fails in several ways, for
 one step or for good, and compares ids, texts and review dates after a fresh
 start. `src/lib/saveRetry.test.mjs` covers the new tries, `src/lib/boardSaver.test.mjs`
-the order of whiteboard saves while one gets no answer: a line undone, a line
-moved, a board left. In Chrome,
+the order of whiteboard saves while one gets no answer (a line undone, a line
+moved, a board left), and drawings neither store took: opened again, stored later,
+in a backup, and ended by a reset, a restore or a deletion. In Chrome,
 `audit:storage-blocked` stores a profile and a board and lets the database fail at
 the start, in the middle of a visit, and together with the reserve store, at 390
 and 1440 px; and at 1440 px a line undone while its save hangs, a board left
-meanwhile, the board of a note not stored yet, a deletion neither store took
-and two texts of one note. `audit:sync` deletes a document while something else is
+meanwhile, the board of a note not stored yet, a deletion neither store took,
+two texts of one note, a drawing neither store took (in a backup made over its
+board and after leaving it), such a drawing with a sync file, a restore and a
+reset, and a sync file imported right after a failure. `audit:sync` deletes a document while something else is
 changed.
 
 **Known and not covered.**
 
 - If another tab saved in the meantime, something you deleted during a failure
-  can come back, and a board object that both tabs changed is there twice.
+  can come back, and a board object that both tabs changed is there twice. It can
+  also come back if the reserve store took a change and is full or blocked by the
+  time the database works again.
   A setting you put back to its default can return to its earlier value.
 - If both tabs changed the same note, one text stays in its place and the other
   becomes a document called "Recovered personal note conflict". That can also
@@ -5083,9 +5092,8 @@ changed.
   can erase a waiting change unread.
 - The last half second of typing before a tab is closed can be lost during a
   failure, and up to 8 seconds of it while the database gives no answer. So can a
-  change that neither store took, when its tab is closed, and a drawing that
-  neither store took or whose note is not stored yet, when its board is left;
-  Lumen then says that the drawing could not be saved.
+  change that neither store took, when its tab is closed. That goes for a drawing
+  too, on the screen or on a board that was left.
 - If a tab is closed before the board of a deleted document could be removed, that
   board stays in the database.
 - If the first read fails, the record list is missing too and the stored work was

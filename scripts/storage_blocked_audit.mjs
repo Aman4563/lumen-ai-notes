@@ -3,11 +3,12 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import puppeteer from "puppeteer-core";
 
 import { AI_REQUEST_CONTRACT_ID } from "../src/lib/aiContract.js";
 import { createBackup } from "../src/lib/backup.js";
-import { encryptBackupJson } from "../src/lib/backupCrypto.js";
+import { decryptBackupFile, encryptBackupJson } from "../src/lib/backupCrypto.js";
 import { initialProfile, normalizeBoardDocument, normalizeProfile } from "../src/lib/db.js";
 import { gradeReviewItem, recordReviewUsage } from "../src/lib/review.js";
 import { pollValue, waitForTheme } from "./audit_waits.mjs";
@@ -40,8 +41,9 @@ import { installSpeechMock } from "./speech_mock.mjs";
 // the middle of a visit, and together with the reserve store. Ids and texts of
 // notes, cards, bookmarks and board objects are compared before and after. At
 // 1440 px also: a line undone while its save hangs, a board left meanwhile, the
-// board of a note that is not stored yet, a deletion neither store took, and
-// two texts of one note.
+// board of a note that is not stored yet, a deletion neither store took, two
+// texts of one note, and a drawing neither store took: in the files made over its
+// board and after leaving it, with a restore, a reset and a sync import.
 const axeSource = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const baseUrl = (process.env.LUMEN_URL || "http://127.0.0.1:4173/").replace(/\/$/, "");
 const chromePath = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -1002,6 +1004,25 @@ const injectedHealthFailureFlows = async ({ page, open, calls }) => {
 // --- Stored work and a database that fails for a while ---------------------
 
 const UNREADABLE = "Your saved work could not be read. Nothing was changed.";
+// Each of the two sentences has a line of its own, at every width.
+const assertSentencesApart = async (page, where) => {
+  const lines = await page.$eval(".read-failure :is(h1, h2)", (heading) => {
+    const topOf = (text) => {
+      const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const start = walker.currentNode.data.indexOf(text);
+        if (start < 0) continue;
+        const range = document.createRange();
+        range.setStart(walker.currentNode, start);
+        range.setEnd(walker.currentNode, start + text.length);
+        return range.getBoundingClientRect().top;
+      }
+      return NaN;
+    };
+    return ["Your", "read.", "Nothing", "changed."].map((text) => Math.round(topOf(text)));
+  });
+  assert.ok(lines[0] === lines[1] && lines[1] < lines[2] && lines[2] === lines[3], `${where}: the message breaks inside a sentence (${JSON.stringify(lines)})`);
+};
 const STORED_NOTE = "The holdout stays closed until the end.";
 const NOTE_FIELD = ".personal-note-panel textarea";
 const WIDE = { width: 1440, height: 900, deviceScaleFactor: 1 };
@@ -1010,19 +1031,21 @@ const NARROW = { width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, 
 // `window.__lumenAudit.database` and `.reserve` say whether each store works;
 // sessionStorage carries the first across a reload. A failing database refuses
 // to open and aborts every transaction; one that "hangs" takes every write and
-// never answers. `keeps` names a record whose deletion is undone. The audit
+// never answers. `keeps` names a record whose deletion is undone, `refuses` one
+// that is never stored, and with `reads` "hang" no read is answered. The audit
 // itself reads and writes through the browser's own functions, whatever the
 // page is told.
 const installDatabaseFailure = () => {
   if (location.protocol === "about:") return; // the blank page between two routes has no storage
-  const audit = { database: sessionStorage.getItem("lumen-audit-database") || "works", reserve: "works", keeps: "", hung: 0, open: IDBFactory.prototype.open, transaction: IDBDatabase.prototype.transaction };
+  const audit = { database: sessionStorage.getItem("lumen-audit-database") || "works", reserve: "works", keeps: "", refuses: "", reads: "work", hung: 0, open: IDBFactory.prototype.open, transaction: IDBDatabase.prototype.transaction };
   window.__lumenAudit = audit;
   IDBFactory.prototype.open = function open(name, ...rest) {
     if (audit.database === "fails" && name === "lumen-ai-notes") throw new DOMException("Internal error opening backing store for indexedDB.open.", "UnknownError");
     return audit.open.call(this, name, ...rest);
   };
   IDBDatabase.prototype.transaction = function transaction(...parameters) {
-    if (audit.database === "hangs" && this.name === "lumen-ai-notes" && parameters[1] === "readwrite") {
+    const writes = parameters[1] === "readwrite";
+    if (this.name === "lumen-ai-notes" && (writes ? audit.database === "hangs" : audit.reads === "hang")) {
       audit.hung += 1;
       const silent = () => ({});
       return { objectStore: () => ({ get: silent, put: silent, delete: silent, clear: silent, getAll: silent, getAllKeys: silent }), abort() {} };
@@ -1035,6 +1058,11 @@ const installDatabaseFailure = () => {
   IDBObjectStore.prototype.delete = function kept(key) {
     if (audit.keeps && audit.keeps === key) queueMicrotask(() => { try { this.transaction.abort(); } catch { /* already finished */ } });
     return remove.call(this, key);
+  };
+  const { put } = IDBObjectStore.prototype;
+  IDBObjectStore.prototype.put = function refused(value, key) {
+    if (audit.refuses && audit.refuses === key) queueMicrotask(() => { try { this.transaction.abort(); } catch { /* already finished */ } });
+    return put.call(this, value, key);
   };
   const { setItem } = Storage.prototype;
   Storage.prototype.setItem = function guarded(key, value) {
@@ -1123,7 +1151,7 @@ const typeAfterNote = async (page, text) => {
 };
 const noteStatus = (page) => page.$eval(".personal-note-panel > span", (node) => node.textContent);
 const waitForStoredWork = async (page, expected, message, timeout = 15_000) => {
-  const work = await pollValue(async () => workIn(await storedRecords(page)), (current) => JSON.stringify(current) === JSON.stringify(expected), { timeout });
+  const work = await pollValue(async () => workIn(await storedRecords(page)), (current) => isDeepStrictEqual(current, expected), { timeout });
   assert.deepEqual(work, expected, message);
 };
 const tabTo = async (page, selector) => {
@@ -1153,6 +1181,7 @@ const unreadableStartFlows = async ({ page, open }) => {
   assert.equal(await page.$eval(".read-failure h1", (heading) => heading.textContent), UNREADABLE);
   assert.ok((await page.$eval(".read-failure", (node) => node.textContent)).includes("If this stays, close every Lumen tab and restart the browser."), "the screen did not say what to do if it stays");
   assert.equal(await page.$(".app-shell"), null, "an empty workspace stood behind the message");
+  await assertSentencesApart(page, "the screen for unreadable work");
   await assertFits(page, "the screen for unreadable work");
   await assertAccessible(page, ".app-loading", "the screen for unreadable work");
   await tabTo(page, ".read-failure button");
@@ -1204,6 +1233,9 @@ const failingVisitFlows = async ({ page, context, open }) => {
   assert.equal(await page.$eval(".board-unreadable h2", (heading) => heading.textContent), UNREADABLE);
   assert.ok(await page.$eval(".board-toolbar", (toolbar) => toolbar.inert), "the drawing tools worked on a board that was not read");
   assert.equal(await page.$(".board-hint"), null, "a board that was not read said “Saved”");
+  await assertSentencesApart(page, "the board that could not be read");
+  const dimmed = await page.$$eval(".board-header-actions, .board-pagebar, .board-toolbar", (groups) => groups.map((group) => [group.inert, Number(getComputedStyle(group).opacity) <= 0.5]));
+  assert.deepEqual(dimmed, [[true, true], [true, true], [true, true]], "the tools of a board that was not read look as if they worked");
   await assertFits(page, "the board that could not be read");
   await assertAccessible(page, ".board-canvas-wrap", "the board that could not be read");
   await tabTo(page, ".board-unreadable button");
@@ -1305,6 +1337,9 @@ const hangingSaveFlows = async ({ page, open }) => {
   const revision = async () => (await storedRecords(page))[`board:${BOARD_DOCUMENT}`].syncMeta.revision;
   const before = await revision();
   await drawWhileHanging("4 objects", 0.1, settled);
+  await boardShows(page, "3 objects", "the second arrow was not undone");
+  await delay(600);
+  assert.equal(await page.$eval(".board-hint [role='status']", (node) => node.textContent), "Saving…", "the board said it is saved while a save of it was under way");
   await goTo(page, boardRoute(LECTURE));
   await databaseWorks(page, true);
   await boardShows(page, "0 objects", "the second board did not open");
@@ -1389,6 +1424,212 @@ const twoTextsFlows = async ({ page, open }) => {
   assert.deepEqual([after.cards, after.grades, after.bookmarks, after.board], [work.cards, work.grades, work.bookmarks, work.board]);
 };
 
+// The two texts are joined in a save that is then refused: nothing is told, for
+// nothing was kept. It is told once, after the save that kept both.
+const twoTextsRefusedFlows = async ({ page, open }) => {
+  await storeWork(page, open);
+  await openNote(page, open);
+  await databaseWorks(page, false);
+  await typeAfterNote(page, " Typed while it failed.");
+  assert.deepEqual(await pollValue(() => reserveKeys(page), (keys) => keys.length === 1), ["profile"]);
+  const { profile, ...others } = await storedRecords(page);
+  await storedRecords(page, { ...others, profile: { ...profile, personalNotes: { ...profile.personalNotes, [LECTURE]: "Written in another tab." }, syncMeta: { ...profile.syncMeta, revision: profile.syncMeta.revision + 1, writerId: "another-tab" } } });
+  await dismissToasts(page);
+  await page.evaluate(() => {
+    const told = [];
+    window.__lumenAudit.told = told;
+    new MutationObserver(() => {
+      const text = document.querySelector(".toast")?.textContent.replace("Dismiss", "") || "";
+      if (text && told.at(-1) !== text) told.push(text);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    Object.assign(window.__lumenAudit, { database: "works", refuses: "profile", reserve: "fails" });
+  });
+  await typeAfterNote(page, " And more.");
+  await toastMatching(page, "Your changes could not be saved", "a refused save was not reported");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await delay(1_000);
+  const told = () => page.evaluate(() => window.__lumenAudit.told);
+  assert.deepEqual((await told()).filter((text) => text.includes("two places")), [], "the learner was told about two texts although no save had kept them");
+  await page.evaluate(() => {
+    Object.assign(window.__lumenAudit, { refuses: "", reserve: "works" });
+    window.dispatchEvent(new Event("online"));
+  });
+  await toastMatching(page, "changed in two places", "the learner was not told that a note has two versions");
+  const { documents, notes } = workIn(await storedRecords(page));
+  const texts = [notes[LECTURE], ...Object.values(documents)].join("\n");
+  assert.ok(texts.includes("Written in another tab.") && texts.includes(`${STORED_NOTE} Typed while it failed. And more.`), "the learner was told that both texts are kept, but one is gone");
+  await delay(1_000);
+  assert.deepEqual((await told()).filter((text) => text.includes("two places")), ["Warning: Your changes are saved now. The same text was changed in two places. One version is in its place, the other was kept as a recovered note."]);
+};
+
+// What a file made by Settings holds, as `workIn` names it.
+const fileMadeBy = async ({ page, context }, button, pattern, read = JSON.parse) => {
+  const downloads = await mkdtemp(join(profileDirectory, "downloads-"));
+  await (await page.createCDPSession()).send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads, browserContextId: context.id });
+  await dismissToasts(page);
+  await clickByText(page, button[0], button[1]);
+  const [file] = await waitForFiles(downloads, pattern);
+  assert.ok(file, `“${button[1]}” made no file (toasts: ${JSON.stringify(await page.$$eval(".toast", (nodes) => nodes.map((node) => node.textContent)))})`);
+  const content = await readFile(join(downloads, file));
+  return { path: join(downloads, file), work: workIn((await read(content)).data) };
+};
+const backupFile = (tab) => fileMadeBy(tab, [".settings-drawer button", "Export backup"], /^lumen-notes-backup-.*\.json$/);
+const NOT_SAVED = "Save status: error, not saved yet; Lumen tries again by itself ";
+const LEFT_BOARD = "Your drawing on the whiteboard you left is not saved";
+
+// Neither store takes a drawing. It is in the backup made over the board, in the
+// one made after the board was left, on the board when the learner comes back,
+// and in the stores once they work, without another stroke.
+const drawingNeitherTookFlows = async (tab) => {
+  const { page, open } = tab;
+  const work = await storeWork(page, open);
+  await open(boardRoute(BOARD_DOCUMENT), ".board-canvas");
+  await boardShows(page, "2 objects", "the stored board did not open");
+  await databaseWorks(page, false, false);
+  await drawArrow(page, "3 objects");
+  await toastMatching(page, "Your drawing could not be saved", "a drawing neither store took was not reported");
+  await openSettings(page);
+  const { work: over } = await backupFile(tab);
+  assert.deepEqual([Object.keys(over.board).slice(0, 2), Object.keys(over.board).length], [["b1", "b2"], 3], "the backup made over the board lacks the drawing");
+  const [added] = Object.keys(over.board).filter((id) => !work.board[id]);
+  assert.equal(over.board[added][0], "arrow");
+  assert.deepEqual(over, { ...work, board: { ...work.board, [added]: over.board[added] } }, "the backup changed something else");
+  assert.equal(await saveStatusLine(page), NOT_SAVED, "Settings called a drawing saved that neither store took");
+  await closeSettings(page);
+
+  await dismissToasts(page);
+  await goTo(page, "#/library");
+  await toastMatching(page, LEFT_BOARD, "the learner was not told about the drawing on the board that was left");
+  await openSettings(page);
+  assert.equal(await saveStatusLine(page), NOT_SAVED, "after the board was left, Settings called its drawing saved");
+  assert.deepEqual((await backupFile(tab)).work, over, "the backup made after the board was left lacks the drawing");
+  await closeSettings(page);
+  assert.deepEqual(workIn(await storedRecords(page)), work, "a backup stored something");
+
+  // Another board opens slowly: the failure of this one isn't told on it.
+  await goTo(page, boardRoute(BOARD_DOCUMENT));
+  await boardShows(page, "3 objects", "the drawing was gone when its board was opened again");
+  await boardShows(page, "Not saved yet.", "the board that was opened again called its drawing saved");
+  await page.evaluate(() => { Object.assign(window.__lumenAudit, { database: "works", reads: "hang" }); });
+  await goTo(page, boardRoute(LECTURE));
+  await page.waitForSelector(".board-loading", { timeout: 5_000 });
+  assert.ok(!(await page.$eval(".board-hint", (node) => node.textContent)).includes("Not saved yet."), "a board that was loading showed the failure of the board before");
+  await page.evaluate(() => { window.__lumenAudit.reads = "work"; });
+  await databaseWorks(page, true);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await waitForStoredWork(page, over, "the drawing on the board that was left was not stored after both stores worked again", 32_000);
+  await openSettings(page);
+  assert.equal(await pollValue(() => saveStatusText(page), (status) => status === "saved"), "saved", "everything is stored, but Settings said otherwise");
+  await open(boardRoute(BOARD_DOCUMENT), ".board-canvas");
+  await boardShows(page, "3 objects", "a fresh start did not show the drawing");
+  await waitForStoredWork(page, over, "a fresh start changed something");
+};
+
+// Only the board is refused, so everything else goes on: the sync file and the
+// recovery file before a restore hold the drawing, and what the restore brings
+// is not mixed with it.
+const drawingAndRestoreFlows = async (tab) => {
+  const { page, open } = tab;
+  const work = await storeWork(page, open);
+  await openSettings(page);
+  const older = await backupFile(tab);
+  assert.deepEqual(older.work, work);
+  await typePassphrase(page);
+  await createVault(page);
+  await open(boardRoute(BOARD_DOCUMENT), ".board-canvas");
+  await boardShows(page, "2 objects", "the stored board did not open");
+  await page.evaluate((key) => Object.assign(window.__lumenAudit, { refuses: key, reserve: "fails" }), `board:${BOARD_DOCUMENT}`);
+  await drawArrow(page, "3 objects");
+  await toastMatching(page, "Your drawing could not be saved", "a refused drawing was not reported");
+  await goTo(page, "#/library");
+  await openSettings(page);
+  await typePassphrase(page);
+  const unlock = async (content) => JSON.parse(await decryptBackupFile(new Uint8Array(content).buffer, SYNC_PASSPHRASE));
+  const { work: synced } = await fileMadeBy(tab, [".settings-drawer .sync-card button", "Export my sync file"], /\.lumenc$/, unlock);
+  assert.deepEqual([Object.keys(synced.board).slice(0, 2), Object.keys(synced.board).length], [["b1", "b2"], 3], "the sync file lacks the drawing");
+  assert.equal(await saveStatusLine(page), NOT_SAVED, "Settings called a refused drawing saved");
+
+  await (await page.$('.settings-drawer input[accept="application/json,.json,.lumenc"]')).uploadFile(older.path);
+  await page.waitForSelector(".backup-preflight-dialog", { timeout: 10_000 });
+  await page.click(".backup-acknowledgement input");
+  const recovery = await fileMadeBy(tab, [".backup-preflight-dialog button", "Create recovery file"], /^lumen-recovery-.*\.json$/);
+  assert.deepEqual(recovery.work.board, synced.board, "the recovery file made before a restore lacks the drawing");
+  await page.waitForFunction(() => document.querySelector(".backup-preflight-dialog h2")?.textContent === "Verify the recovery file", { timeout: 10_000 });
+  await page.click(".backup-acknowledgement input");
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 20_000 }),
+    page.evaluate(() => {
+      Object.assign(window.__lumenAudit, { refuses: "", reserve: "works" });
+      [...document.querySelectorAll(".backup-preflight-dialog button")].find((button) => button.textContent.includes("Restore now")).click();
+    }),
+  ]);
+  await open(boardRoute(BOARD_DOCUMENT), ".board-canvas");
+  await boardShows(page, "2 objects", "a drawing made before the restore came back");
+  await waitForStoredWork(page, work, "after the restore something differs from the backup");
+};
+
+// After a reset, a drawing that was not saved stays away like everything else.
+const drawingAndResetFlows = async ({ page, open }) => {
+  await storeWork(page, open);
+  await open(boardRoute(BOARD_DOCUMENT), ".board-canvas");
+  await boardShows(page, "2 objects", "the stored board did not open");
+  await databaseWorks(page, false, false);
+  await drawArrow(page, "3 objects");
+  await toastMatching(page, "Your drawing could not be saved", "a drawing neither store took was not reported");
+  await goTo(page, "#/library");
+  await openSettings(page);
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 20_000 }),
+    page.evaluate(() => {
+      Object.assign(window.__lumenAudit, { database: "works", reserve: "works" });
+      sessionStorage.setItem("lumen-audit-database", "works");
+      [...document.querySelectorAll(".settings-drawer .danger-zone button")].at(-1).click();
+    }),
+  ]);
+  await open(boardRoute(BOARD_DOCUMENT), ".board-canvas");
+  await boardShows(page, "0 objects", "a drawing came back after a reset");
+  await delay(1_000);
+  assert.deepEqual(await boardIn(page, BOARD_DOCUMENT), [], "a drawing was stored again after a reset");
+};
+
+// Both stores work again, and before the next try the learner imports a peer's
+// sync file: the note and the drawing that were not saved yet are stored too.
+const syncAfterFailureFlows = async ({ page, open }) => {
+  const work = await storeWork(page, open);
+  await open(boardRoute(BOARD_DOCUMENT), ".board-canvas");
+  await boardShows(page, "2 objects", "the stored board did not open");
+  await goTo(page, `#/read/${encodeURIComponent(LECTURE)}`);
+  await page.waitForSelector('.reader-view button[aria-label="Personal notes"]', { timeout: 10_000 });
+  await page.$eval('.reader-view button[aria-label="Personal notes"]', (button) => button.click());
+  await page.waitForSelector(NOTE_FIELD, { timeout: 5_000 });
+  await databaseWorks(page, false, false);
+  await typeAfterNote(page, " Typed before the import.");
+  await toastMatching(page, "Lumen tries again by itself", "a change neither store took was not reported");
+  await goTo(page, boardRoute(BOARD_DOCUMENT));
+  await boardShows(page, "2 objects", "the stored board did not open");
+  await drawArrow(page, "3 objects");
+  await toastMatching(page, "Your drawing could not be saved", "a drawing neither store took was not reported");
+  await goTo(page, "#/library");
+  await openSettings(page);
+  await typePassphrase(page);
+  // One more failed try: the next one by itself is 30 seconds away, so what the
+  // store holds after the import is the import's own work.
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await delay(500);
+  assert.deepEqual(workIn(await storedRecords(page)), work);
+  await databaseWorks(page, true);
+  await joinPeerVault(page);
+  const typed = `${STORED_NOTE} Typed before the import.`;
+  const after = workIn(await storedRecords(page));
+  assert.equal(after.notes[LECTURE], typed, "a note that was not saved yet was lost when a sync file was imported");
+  assert.equal(Object.keys(after.board).length, 3, "a drawing that was not saved yet was left out when a sync file was imported");
+  const [added] = Object.keys(after.board).filter((id) => !work.board[id]);
+  assert.deepEqual(after, { ...work, notes: { ...work.notes, [LECTURE]: typed }, board: { ...work.board, [added]: after.board[added] } }, "the import lost or doubled something");
+  await open(boardRoute(BOARD_DOCUMENT), ".board-canvas");
+  await boardShows(page, "3 objects", "a fresh start did not show the drawing");
+  await waitForStoredWork(page, after, "a fresh start changed something");
+};
+
 try {
   await writePeerSyncFile();
   browser = await puppeteer.launch({
@@ -1450,6 +1691,11 @@ try {
     ["the board of a note that neither store took", boardOfUnsavedNoteFlows],
     ["the deletion of a board that neither store took", boardDeletionFlows],
     ["one note changed in two tabs", twoTextsFlows],
+    ["two texts joined in a save that is refused", twoTextsRefusedFlows],
+    ["a drawing that neither store took", drawingNeitherTookFlows],
+    ["a refused drawing, a sync file and a restore", drawingAndRestoreFlows],
+    ["a refused drawing and a reset", drawingAndResetFlows],
+    ["a sync file imported right after a failure", syncAfterFailureFlows],
   ]) await runCase(`stored work and ${label}`, { install: installDatabaseFailure, viewport: WIDE }, flows);
 
   // Chrome's cookie blocking comes from the profile, so it needs a browser
@@ -1473,7 +1719,7 @@ try {
   }
 
   assert.deepEqual(failures, [], `blocked-storage failures:\n- ${failures.join("\n- ")}`);
-  console.log(`Blocked-storage audit passed: ${stats.cases} cases (${MODES.map((mode) => mode.name).join(" and ")} and Chrome's own cookie blocking at 393x852 and 1280x800, IndexedDB failing and recovering after Settings opens, a nearly full store, plus working storage) loaded ${stats.loads} routes as new documents (Home, Library, Reader with Listen, Review, Notebook, Board, both AI engines, device evidence, Settings) without “Lumen ${CRASH}”; library search, narration and bookmarks, review grading, whiteboard saving and a Mac tutor answer worked, and the engine choice and an unsent draft held for the visit; Settings announced the notice once through a region that was empty first and cleared after (never keeping a sentence the notice dropped), kept it on reopening, said study data is saved only after IndexedDB took a write and that it is not being saved when IndexedDB refused (and recovered with the next save), kept sync off, fit 320 px at 200% text and passed ${stats.axeRuns} axe runs in Paper, Night and Contrast; with IndexedDB blocked too, Export backup downloaded and said so and the whiteboard advised waiting for storage access; a nearly full store kept the notice off and sync on, and a vault it would not store, created or joined, said it lasts this visit only, in a toast and on the sync card; with working storage the engine choice survived a real reload and a created or joined vault was stored; Storage health, under Chrome's cookie blocking and with refused, full and failing Cache Storage injected, showed plain copy and never the browser's own error text, read Not measured for what it could not measure while keeping the quota estimate, announced each message once through a region that was empty first and cleared after, kept it on Refresh and reopening, wore the theme's tokens and fit 320 px at 200% text and phone landscape; device evidence recorded the error's name only; with stored work and a database failing at the start, in the middle of a visit and together with the reserve store, at 390 and 1440 px, every note, card, bookmark and board object was still there by id and text, “Try again” worked by keyboard, an incomplete backup was refused, and a change neither store took was saved without more typing; at 1440 px a line undone while its save hung stayed undone, also on a board that was left, a drawing on the board of a note not stored yet and a deletion neither store took were tried again until they were stored, and the learner was told about two texts of one note.`);
+  console.log(`Blocked-storage audit passed: ${stats.cases} cases (${MODES.map((mode) => mode.name).join(" and ")} and Chrome's own cookie blocking at 393x852 and 1280x800, IndexedDB failing and recovering after Settings opens, a nearly full store, plus working storage) loaded ${stats.loads} routes as new documents (Home, Library, Reader with Listen, Review, Notebook, Board, both AI engines, device evidence, Settings) without “Lumen ${CRASH}”; library search, narration and bookmarks, review grading, whiteboard saving and a Mac tutor answer worked, and the engine choice and an unsent draft held for the visit; Settings announced the notice once through a region that was empty first and cleared after (never keeping a sentence the notice dropped), kept it on reopening, said study data is saved only after IndexedDB took a write and that it is not being saved when IndexedDB refused (and recovered with the next save), kept sync off, fit 320 px at 200% text and passed ${stats.axeRuns} axe runs in Paper, Night and Contrast; with IndexedDB blocked too, Export backup downloaded and said so and the whiteboard advised waiting for storage access; a nearly full store kept the notice off and sync on, and a vault it would not store, created or joined, said it lasts this visit only, in a toast and on the sync card; with working storage the engine choice survived a real reload and a created or joined vault was stored; Storage health, under Chrome's cookie blocking and with refused, full and failing Cache Storage injected, showed plain copy and never the browser's own error text, read Not measured for what it could not measure while keeping the quota estimate, announced each message once through a region that was empty first and cleared after, kept it on Refresh and reopening, wore the theme's tokens and fit 320 px at 200% text and phone landscape; device evidence recorded the error's name only; with stored work and a database failing at the start, in the middle of a visit and together with the reserve store, at 390 and 1440 px, every note, card, bookmark and board object was still there by id and text, “Try again” worked by keyboard, an incomplete backup was refused, and a change neither store took was saved without more typing; at 1440 px a line undone while its save hung stayed undone, also on a board that was left, a drawing on the board of a note not stored yet and a deletion neither store took were tried again until they were stored, a drawing neither store took was in the backup, the sync file and the recovery file, on the screen and on a board that was left, and was gone after a reset or a restore, a sync import kept what was not saved yet, and the learner was told about two texts of one note once, after both were stored.`);
 } finally {
   await browser?.close();
   await rm(profileDirectory, { recursive: true, force: true });

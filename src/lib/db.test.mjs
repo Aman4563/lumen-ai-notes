@@ -4,7 +4,7 @@ import { createSimulatedBrowser, settleStorage } from "../../scripts/simulated_s
 import { mergeBoardVersions } from "./boardSync.js";
 import { initialProfile, normalizeBoardDocument, normalizeProfile } from "./db.js";
 import { learnerErrorText } from "./learnerError.js";
-import { mergeProfileVersions, onTwoTexts, prepareProfileReplacement } from "./profileSync.js";
+import { mergeProfileVersions, prepareProfileReplacement, takeTwoTexts } from "./profileSync.js";
 import { gradeReviewItem, recordReviewUsage } from "./review.js";
 
 // Saved work and a browser whose database fails for a moment. The study data is
@@ -909,24 +909,24 @@ test("the reserve store is looked at once more right before each change of it", 
 });
 
 test("the learner is told when a join kept two texts, at a start and in the middle of a save, and only then", async () => {
-  const told = [];
-  const listen = () => onTwoTexts((conflicts) => told.push(...conflicts.map(({ collection, recordId }) => [collection, recordId])));
-  let stop = listen();
-  const heard = async () => { await settleStorage(5); return told.splice(0); };
-  try {
+  // The app asks about every profile it has read or committed. The tabs of this
+  // file share one page's memory, so each round has its own texts.
+  const heard = (profile) => takeTwoTexts(profile).map(({ collection, recordId }) => [collection, recordId]);
+  {
     for (const inSave of [false, true]) {
+      const [fromA, fromB] = [`one, from A ${inSave}`, `one, from B ${inSave}`];
       const browser = await studiedBrowser();
       const tabA = await startedTab(browser, "a");
       const tabB = await startedTab(browser, "b");
       tabA.fail("request");
-      await tabB.save(note("n1", "one, from B"));
-      await tabA.save(note("n1", "one, from A"));
-      await tabA.save(theme("dark"));
-      assert.deepEqual(await heard(), [], "nothing is joined yet");
+      await tabB.save(note("n1", fromB));
+      await tabA.save(note("n1", fromA));
+      assert.deepEqual(heard(await tabA.save(theme("dark"))), [], "nothing is joined yet");
       const shown = inSave ? await tabB.save(note("n2", "two, later")) : await freshStart(browser);
-      assert.deepEqual([...new Set((await heard()).map(String))], ["personalNotes,n1"], inSave ? "in a save" : "at a start");
+      assert.deepEqual(heard(shown).map(String), ["personalNotes,n1"], inSave ? "in a save" : "at a start");
+      assert.deepEqual(heard(await freshStart(browser)), [], "once");
       const texts = [shown.personalNotes.n1, shown.customDocuments.find((document) => document.id !== CUSTOM)?.raw.split("\n").at(-1)];
-      assert.deepEqual(texts.sort(), ["one, from A", "one, from B"]);
+      assert.deepEqual(texts.sort(), [fromA, fromB]);
     }
 
     // Other work that is joined needs no message, not even a card with two wordings.
@@ -942,10 +942,9 @@ test("the learner is told when a join kept two texts, at a start and in the midd
     const joined = await freshStart(browser);
     assert.deepEqual(joined.personalNotes, { ...NOTES, n6: "from A", n7: "from B" });
     assert.deepEqual(joined.reviewItems.map((item) => item.front).filter((front) => front.startsWith("worded")).sort(), ["worded by A", "worded by B"]);
-    assert.deepEqual(await heard(), []);
+    assert.deepEqual(heard(joined), []);
 
-    // What was joined before the app listens is told once it does.
-    stop();
+    // What was joined is told whenever the app asks, also much later.
     tabA.heal();
     await tabA.save(theme("dark"));
     await tabB.start();
@@ -954,10 +953,42 @@ test("the learner is told when a join kept two texts, at a start and in the midd
     await tabA.save(note("n1", "one, from A"));
     const { shown } = await startedTab(browser, "c");
     assert.deepEqual([shown.personalNotes.n1, ...shown.customDocuments.filter((document) => document.id !== CUSTOM).map((document) => document.raw.split("\n").at(-1))].sort(), ["one, from A", "one, from B"]);
-    assert.deepEqual(await heard(), []);
-    stop = listen();
-    assert.deepEqual((await heard()).map(String), ["personalNotes,n1"]);
-  } finally {
-    stop();
+    await settleStorage(5);
+    assert.deepEqual(heard(shown).map(String), ["personalNotes,n1"]);
   }
+});
+
+test("two texts are told once, and only when the store or the reserve store has both", async () => {
+  const browser = await studiedBrowser();
+  const tabA = await startedTab(browser, "a");
+  const tabB = await startedTab(browser, "b");
+  tabA.fail("transaction");
+  await tabB.save(note("n1", "refused, from B"));
+  await tabA.save(note("n1", "refused, from A"));
+  // Now the database answers, the join is made, and then nothing takes it.
+  for (const color of ["dark", "paper"]) {
+    tabA.webStorage = "full";
+    tabA.fail("commit", 1);
+    await assert.rejects(tabA.save(theme(color)));
+    assert.deepEqual(takeTwoTexts(browser.stored("profile")), [], "told although nothing was saved");
+    assert.deepEqual(browser.stored("profile").customDocuments.map((document) => document.id), [CUSTOM]);
+    tabA.webStorage = "ok";
+  }
+  tabA.heal();
+  const saved = await tabA.save(theme("dark"));
+  const told = takeTwoTexts(saved);
+  assert.deepEqual(told.map(({ collection, recordId }) => [collection, recordId]), [["personalNotes", "n1"]], "one message for one conflict, however often the join was made");
+  const recovered = browser.stored("profile").customDocuments.find((document) => document.id === told[0].preservedRecordId);
+  assert.deepEqual([browser.stored("profile").personalNotes.n1, recovered.raw.split("\n").at(-1)].sort(), ["refused, from A", "refused, from B"]);
+  await tabA.save(theme("sepia"));
+  assert.deepEqual([takeTwoTexts(saved), takeTwoTexts(await freshStart(browser))], [[], []], "told again");
+
+  // A later try of the same join is the same conflict, and a new pair of texts another one.
+  const withText = (text) => normalizeProfile({ ...studied(), personalNotes: { n1: text } });
+  const joinAt = (now, text) => mergeProfileVersions(undefined, withText("one, here"), withText(text), { now });
+  const conflictAt = (now, text) => joinAt(now, text).conflicts.map(({ id }) => id);
+  assert.deepEqual(conflictAt("2026-07-01T10:00:00.000Z", "one, there"), conflictAt("2026-07-01T10:00:31.000Z", "one, there"));
+  assert.notDeepEqual(conflictAt("2026-07-01T10:00:00.000Z", "one, there"), conflictAt("2026-07-01T10:00:00.000Z", "one, elsewhere"));
+  assert.equal(takeTwoTexts(joinAt("2026-07-01T10:01:00.000Z", "one, there").profile).length, 1);
+  assert.deepEqual(takeTwoTexts(joinAt("2026-07-01T10:02:00.000Z", "one, there").profile), [], "told again after the join was made again");
 });

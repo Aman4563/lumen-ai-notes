@@ -832,6 +832,7 @@ export const mergeProfileVersions = (baseValue, localValue, remoteValue, options
     lastDocumentId: mergeObjectFields({ value: base.lastDocumentId }, { value: local.lastDocumentId }, { value: remote.lastDocumentId }).value,
   });
 
+  conflicts.filter(keptTwoTexts).forEach(({ id }) => { if (!toldTexts.has(id)) untoldTexts.add(id); });
   return { profile, conflicts };
 };
 
@@ -839,34 +840,24 @@ export const mergeProfileVersions = (baseValue, localValue, remoteValue, options
 export const keptTwoTexts = ({ recordId, preservedRecordId }) => preservedRecordId !== recordId
   && String(preservedRecordId || "").startsWith("custom/sync-conflict-");
 
-const untoldTexts = new Map();
-let tellTwoTexts = null;
-const tellUntold = () => {
-  if (!tellTwoTexts || !untoldTexts.size) return;
-  const conflicts = [...untoldTexts.values()];
-  untoldTexts.clear();
-  tellTwoTexts(conflicts);
-};
+// Conflicts of two texts that a merge on this page has made, by id. The id comes
+// from the texts, so it is the same when a refused save makes the merge again.
+const untoldTexts = new Set();
+const toldTexts = new Set();
 /**
- * db.js joins waiting work wherever it meets it: at a start, inside a save. The
- * app doesn't see that merge, so `listener` hears here when it kept two texts,
- * at once also about joins from before it was registered. The same conflict can
- * come more than once. Returns a function that ends it.
+ * What the learner has still to be told: the conflicts of two texts that this
+ * page has made and that stand in `profile`. Ask only about a profile that was
+ * read or committed: a merge whose save was refused has kept nothing. Each
+ * conflict is returned once.
  */
-export const onTwoTexts = (listener) => {
-  tellTwoTexts = listener;
-  tellUntold();
-  return () => { if (tellTwoTexts === listener) tellTwoTexts = null; };
+export const takeTwoTexts = (profile) => {
+  const conflicts = (profile?.syncMeta?.conflicts || []).filter(({ id }) => untoldTexts.delete(id));
+  conflicts.forEach(({ id }) => toldTexts.add(id));
+  return conflicts;
 };
 
 // db.js joins work that waited for the database with what is stored now.
-registerRecordMerge("profile", (waiting, stored, options) => {
-  const { profile, conflicts } = mergeProfileVersions(undefined, waiting, stored, options);
-  conflicts.filter(keptTwoTexts).forEach((conflict) => untoldTexts.set(conflict.id, conflict));
-  // Not from inside a database transaction.
-  queueMicrotask(tellUntold);
-  return profile;
-});
+registerRecordMerge("profile", (waiting, stored, options) => mergeProfileVersions(undefined, waiting, stored, options).profile);
 
 export const profilePayloadEqual = (left, right) => {
   if (left === right) return true;

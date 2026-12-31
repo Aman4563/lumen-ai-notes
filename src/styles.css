@@ -5026,6 +5026,8 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   text-wrap: balance;
 }
 
+.read-failure :is(h1, h2) span { display: block; }
+
 .read-failure p {
   margin: 0;
   color: var(--ink-soft);
