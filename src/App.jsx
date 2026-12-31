@@ -8,7 +8,6 @@ import {
   BrainCircuit,
   Check,
   CheckCircle2,
-  CircleUserRound,
   CircleX,
   Clock3,
   Keyboard,
@@ -22,7 +21,6 @@ import {
   LayoutGrid,
   List,
   Menu,
-  MoreVertical,
   NotebookPen,
   Palette,
   RefreshCw,
@@ -67,6 +65,9 @@ import { curriculumSummary, hasReviewWork, startLabels, studyPulse } from "./lib
 import { useMediaQuery } from "./lib/useMediaQuery.js";
 import { auditsLast, libraryCount, libraryFacets } from "./lib/libraryList.js";
 import { mapCaption, partLabel, partName } from "./lib/partNames.js";
+import { menuLabel, searchKeyHint, shortCount } from "./lib/topBar.js";
+import { servedByWorker } from "./lib/servedByWorker.js";
+import { currentPlatform } from "./lib/tutorKeyboard.js";
 import { actionableDueCount, buildDailySession, planPace, resumeTarget, SESSION_LENGTHS } from "./lib/plan.js";
 import { StorageBudgetError } from "./lib/storageBudget.js";
 import { aiClippingIds, isAiAuthoredClipping, isAiAuthoredReviewItem, materializeAiCardProvenance, materializeAiFlashcard, withAiDraftTag } from "./lib/aiProvenance.js";
@@ -1561,6 +1562,13 @@ export default function App() {
   };
   const currentOriginalSource = currentDocument.source === "custom" ? currentDocument.raw : (builtInSources[currentDocument.id] || "");
   const reviewDueCount = actionableReviewCount(profile);
+  // Until a lesson has been opened, "Read" means the one that Home offers. A
+  // lesson that came by its address is open already, as is one behind a board.
+  const nothingOpened = hydrated && !profile.lastDocumentId && currentDocumentId === initialDocumentId && view !== "reader";
+  const lessonToStart = useMemo(
+    () => (nothingOpened ? resumeTarget({ profile, documents: allDocuments })?.document || null : null),
+    [allDocuments, nothingOpened, profile],
+  );
   const aiFeaturesEnabled = profile.settings.aiFeaturesEnabled !== false;
   const aiHistoryRetention = [0, 10, 25, 50].includes(profile.settings.aiHistoryRetention) ? profile.settings.aiHistoryRetention : 50;
 
@@ -1577,6 +1585,15 @@ export default function App() {
       });
     return () => { active = false; };
   }, [builtInSources, currentDocument.id, currentDocument.source]);
+
+  useEffect(() => {
+    // Its text is loaded ahead, so "Read" opens it without a connection too.
+    // A failed load is repeated, and reported, when the lesson is opened.
+    if (lessonToStart?.source !== "builtin") return undefined;
+    let wanted = true;
+    servedByWorker().then(() => (wanted ? loadDocumentSource(lessonToStart.id) : null)).catch(() => {});
+    return () => { wanted = false; };
+  }, [lessonToStart?.id, lessonToStart?.source]);
 
   const isDark = profile.settings.theme === "dark" || (profile.settings.theme === "system" && systemDark);
 
@@ -1708,6 +1725,8 @@ export default function App() {
     window.addEventListener("hashchange", handleRoute);
     return () => window.removeEventListener("hashchange", handleRoute);
   }, [allDocumentMap, currentDocumentId, editorDirty, hydrated, notify]);
+
+  const openEntry = (id) => (id === "reader" && lessonToStart ? openDocument(lessonToStart.id) : changeView(id));
 
   const openFromLibrary = useCallback((id, list) => {
     // The mark goes on this entry of the browser's history, so only Back to
@@ -3331,10 +3350,10 @@ export default function App() {
         <nav className="sidebar-nav" aria-label="Main navigation">
           <div className="brand-lockup"><div className="brand-mark" aria-hidden="true">L</div><div><strong>Lumen</strong><span>AI Notes</span></div><button className="icon-button sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu" type="button"><X size={19} /></button></div>
           <div className="sidebar-primary">
-            {VIEW_ITEMS.filter(({ id }) => id !== "ai" || aiFeaturesEnabled).map(({ id, label, icon: Icon }) => <button className={view === id ? "active" : ""} onClick={() => changeView(id)} aria-current={view === id ? "page" : undefined} key={id} type="button"><Icon size={19} aria-hidden="true" /><span>{label}</span>{id === "notebook" && personalNoteCount > 0 && <small>{personalNoteCount}<span className="visually-hidden"> personal notes</span></small>}{id === "review" && reviewDueCount > 0 && <small>{Math.min(reviewDueCount, 999)}<span className="visually-hidden"> due</span></small>}</button>)}
+            {VIEW_ITEMS.filter(({ id }) => id !== "ai" || aiFeaturesEnabled).map(({ id, label, icon: Icon }) => <button className={view === id ? "active" : ""} onClick={() => openEntry(id)} aria-current={view === id ? "page" : undefined} key={id} type="button"><Icon size={19} aria-hidden="true" /><span>{label}</span>{id === "notebook" && personalNoteCount > 0 && <small>{personalNoteCount}<span className="visually-hidden"> personal notes</span></small>}{id === "review" && reviewDueCount > 0 && <small>{Math.min(reviewDueCount, 999)}<span className="visually-hidden"> due</span></small>}</button>)}
           </div>
           <div className="sidebar-divider" />
-          <div className="sidebar-section-title"><span id="sidebar-curriculum-title">Curriculum</span><button onClick={() => openWholeLibrary()} aria-label="Open library" type="button"><MoreVertical size={16} /></button></div>
+          <div className="sidebar-section-title"><span id="sidebar-curriculum-title">Curriculum</span><button onClick={() => openWholeLibrary()} aria-label="View all lessons in the library" type="button">View all</button></div>
           <div ref={sidebarPartsRef} className={sidebarPartsOverflow ? "sidebar-parts has-more" : "sidebar-parts"} role="group" aria-labelledby="sidebar-curriculum-title">
             {parts.map((part) => <button onClick={() => openDocument(part.startId)} key={part.number} type="button"><span>{String(part.number).padStart(2, "0")}</span><strong>{partName(part.title)}</strong></button>)}
           </div>
@@ -3345,13 +3364,14 @@ export default function App() {
 
       <div className="app-main">
         <header className="app-topbar" inert={appModalOpen} aria-hidden={hiddenBehindModal}>
-          <button ref={menuButtonRef} className="icon-button menu-button" onClick={() => setSidebarOpen((open) => !open)} aria-label={sidebarOpen ? "Close menu" : "Open menu"} aria-controls="application-sidebar" aria-expanded={sidebarOpen} type="button"><Menu size={21} /></button>
+          <button ref={menuButtonRef} className={view === "review" || view === "board" ? "icon-button menu-button active" : "icon-button menu-button"} onClick={() => setSidebarOpen((open) => !open)} aria-label={sidebarOpen ? "Close menu" : menuLabel(reviewDueCount)} aria-controls="application-sidebar" aria-expanded={sidebarOpen} type="button"><Menu size={21} />{reviewDueCount > 0 && <small aria-hidden="true">{shortCount(reviewDueCount)}</small>}</button>
           <button className="mobile-brand" onClick={() => changeView("home")} aria-label="Lumen home" type="button"><span aria-hidden="true">L</span><strong>Lumen</strong></button>
-          <button className="top-search" onClick={() => openWholeLibrary({ focus: ".library-search input" })} type="button"><Search size={18} /><span>Search lectures, formulas, tools…</span><kbd>⌘ K</kbd></button>
+          <button className="top-search" onClick={() => openWholeLibrary({ focus: ".library-search input" })} type="button"><Search size={18} /><span>Search lectures, formulas, tools…</span><kbd>{searchKeyHint(currentPlatform())}</kbd></button>
           <div className="topbar-actions">
+            <button className="icon-button topbar-search" onClick={() => openWholeLibrary({ focus: ".library-search input" })} aria-label="Search the library" type="button"><Search size={20} /></button>
             <button className="icon-button topbar-shortcuts" onClick={() => setShortcutsOpen(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" type="button"><Keyboard size={20} /></button>
             <button className="icon-button" onClick={() => changeView("notebook")} aria-label="Open notebook" type="button"><BookMarked size={20} /></button>
-            <button className="profile-button" onClick={() => setSettingsOpen(true)} aria-label="Open settings" type="button"><CircleUserRound size={22} /></button>
+            <button className="profile-button" onClick={() => setSettingsOpen(true)} aria-label="Open settings" type="button"><Settings size={21} /></button>
           </div>
           <div className="offline-status" role="status">{!online && <><WifiOff size={15} aria-hidden="true" />Offline — reading and notes work; AI and web search are unavailable</>}</div>
         </header>
@@ -3374,7 +3394,7 @@ export default function App() {
         </main>
 
         <nav className="bottom-nav" aria-label="Mobile navigation" inert={appModalOpen} aria-hidden={hiddenBehindModal}>
-          {BOTTOM_VIEW_ITEMS.filter(({ id }) => id !== "ai" || aiFeaturesEnabled).map(({ id, label, icon: Icon }) => <button className={view === id ? "active" : ""} onClick={() => changeView(id)} aria-current={view === id ? "page" : undefined} key={id} type="button"><Icon size={20} aria-hidden="true" /><span>{label}</span></button>)}
+          {BOTTOM_VIEW_ITEMS.filter(({ id }) => id !== "ai" || aiFeaturesEnabled).map(({ id, label, icon: Icon }) => <button className={view === id ? "active" : ""} onClick={() => openEntry(id)} aria-current={view === id ? "page" : undefined} key={id} type="button"><Icon size={20} aria-hidden="true" /><span>{label}</span></button>)}
         </nav>
       </div>
 

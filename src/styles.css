@@ -3133,7 +3133,12 @@ input[type="range"] {
 .review-rating { display: grid; min-height: 66px; place-content: center; gap: 2px; border: 1px solid var(--line); border-radius: 13px; color: var(--ink); background: var(--paper); box-shadow: var(--shadow-sm); cursor: pointer; }
 .review-rating:hover { border-color: var(--coral); transform: translateY(-1px); }
 .review-rating strong { font-size: 0.78rem; }
-.review-rating span { color: var(--ink-faint); font-size: 0.62rem; }
+.review-rating span { color: var(--ink-faint); font-size: 0.75rem; }
+.review-rating kbd { font: inherit; }
+/* No key is named where there is no keyboard: only a mouse or trackpad says so. */
+@media not all and (pointer: fine) and (hover: hover) {
+  .top-search kbd, .review-reveal kbd, .review-rating kbd { display: none; }
+}
 .review-rating { --rating-again: #b13d3d; --rating-hard: #9a5418; --rating-easy: #5f5396; }
 [data-theme="dark"] .review-rating { --rating-again: #f08f8f; --rating-hard: #e7a86b; --rating-easy: var(--violet); }
 @media (prefers-color-scheme: dark) {
@@ -3424,23 +3429,23 @@ input[type="range"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 10px 8px;
+  padding: 0 2px 4px 10px;
   color: var(--sidebar-ink-muted);
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .sidebar-section-title button {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
+  min-height: 44px;
+  padding: 0 8px;
   border-radius: 8px;
-  color: var(--sidebar-ink-muted);
+  color: var(--sidebar-ink);
   background: transparent;
   cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
 }
 
 .sidebar-parts {
@@ -3532,8 +3537,29 @@ input[type="range"] {
 }
 
 .menu-button,
-.mobile-brand {
+.mobile-brand,
+.topbar-actions .topbar-search {
   display: none;
+}
+
+.menu-button {
+  position: relative;
+}
+
+/* How many cards wait behind the menu. */
+.menu-button small {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 99px;
+  color: #172646;
+  background: var(--sidebar-accent);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
 }
 
 .top-search {
@@ -3566,7 +3592,7 @@ input[type="range"] {
   border-radius: 6px;
   color: var(--ink-faint);
   background: var(--paper-3);
-  font-size: 0.62rem;
+  font-size: 0.75rem;
 }
 
 .topbar-actions {
@@ -6365,6 +6391,8 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   .mobile-brand strong { display: none; }
   .top-search { display: none; }
   .topbar-actions .icon-button { display: none; }
+  .topbar-actions .topbar-search { display: inline-grid; }
+  .topbar-actions :is(.topbar-search, .profile-button) { width: 44px; height: 44px; }
 
   .view-container { min-height: calc(100vh - 58px - env(safe-area-inset-top)); }
 

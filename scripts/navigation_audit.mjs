@@ -5,6 +5,7 @@ import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import contentIndex from "../src/generated/content-index.json" with { type: "json" };
 import bodies from "../src/generated/content-search.json" with { type: "json" };
+import { createReviewItem } from "../src/lib/review.js";
 import { searchDocuments } from "../src/lib/search.js";
 import { settled, waitForTheme } from "./audit_waits.mjs";
 
@@ -209,8 +210,9 @@ const countSays = async (page, expected, message) => {
   await page.waitForFunction((selector, wanted) => document.querySelector(selector)?.textContent.trim() === wanted, { timeout: 15_000 }, COUNT, expected).catch(() => {});
   same(await textOf(page, COUNT).catch(() => "no count on the page"), expected, message);
 };
+const openNavigationTo = (page, name) => pressNamed(page, page.viewport().width <= 980 ? ".bottom-nav button" : ".sidebar-primary button", name);
 const openNavigation = async (page, name) => {
-  await pressNamed(page, page.viewport().width <= 980 ? ".bottom-nav button" : ".sidebar-primary button", name);
+  await openNavigationTo(page, name);
   await page.waitForSelector(name === "Home" ? ".dashboard-page" : ".library-page");
 };
 const openLibraryAt = async (page) => {
@@ -244,10 +246,12 @@ const sidebar = async (page, selector) => {
 // Whoever starts from one of these doors means the whole library.
 const wholeLibraryDoors = (width) => [
   ["Ctrl K", pressShortcut, true],
-  ...(width > 740 ? [["the search at the top", (page) => press(page, ".top-search"), true]] : []),
+  width > 740
+    ? ["the search at the top", (page) => press(page, ".top-search"), true]
+    : ["the search button at the top", (page) => press(page, '.app-topbar button[aria-label="Search the library"]'), true],
   ["“Open the library” on Home", (page) => press(page, ".mastery-section .section-heading .text-button"), false],
   ["the wide tile on Home", (page) => press(page, TILE), false],
-  ["the button beside “Curriculum”", (page) => sidebar(page, ".sidebar-section-title button"), false],
+  ["“View all” beside “Curriculum”", (page) => sidebar(page, '.sidebar-section-title button[aria-label="View all lessons in the library"]'), false],
 ];
 
 const libraryChecks = async (width) => {
@@ -411,10 +415,116 @@ const libraryChecks = async (width) => {
   });
 };
 
+const lessonTitle = (page) => page.waitForSelector(".reader-view .markdown-body h1", { timeout: 15_000 }).then((node) => node.evaluate((heading) => heading.textContent.trim()), () => "no lesson");
+const boardTitle = async (page) => {
+  if (page.viewport().width <= 980) await sidebar(page, ".sidebar-primary button:last-child");
+  else await pressNamed(page, ".sidebar-primary button", "Board");
+  await page.waitForSelector(".board-canvas", { timeout: 15_000 });
+  return page.evaluate(() => decodeURIComponent(location.hash).replace("#/board/", ""));
+};
+const dueCards = (count) => Array.from({ length: count }, (_, index) => createReviewItem({ front: `What does a holdout estimate? (${index})`, back: "Generalization.", documentId: chapters[0].id }));
+
+// The doors beside the library: Read, Board, the menu, and what the top bar shows.
+const doorChecks = async (width) => {
+  const at = `Doors at ${width}px`;
+  const phone = width <= 740;
+  const menu = async (page) => page.$eval(".menu-button", (button) => ({ name: button.getAttribute("aria-label"), here: button.classList.contains("active"), count: button.querySelector("small")?.textContent || "" }));
+
+  for (const offline of [false, true]) {
+    const where = `${at}, a first visit${offline ? " offline" : ""}`;
+    await visit(where, width, null, async (page) => {
+      // The screens and the first lesson arrive behind Home.
+      if (offline) {
+        const file = chapters[0].id.split("/").at(-1).replace(/\.md$/, "");
+        const stored = await page.waitForFunction(async (name) => {
+          const asset = performance.getEntriesByType("resource").find((entry) => entry.name.includes(`/assets/${name}-`));
+          return Boolean(navigator.serviceWorker.controller && asset && await caches.match(asset.name));
+        }, { timeout: 30_000, polling: 250 }, file).then(() => true, () => false);
+        assert(stored, `${where}: Home did not store the first lesson for reading offline`);
+        await page.setOfflineMode(true);
+      } else {
+        same(await boardTitle(page), "notes/00-roadmap.md", `${where}: the lesson of the board`);
+        await goHome(page);
+      }
+      await openNavigationTo(page, "Read");
+      assert(await arrived(page, routeOf(chapters[0].id)), `${where}: “Read” opened ${await page.evaluate(() => decodeURIComponent(location.hash))}`);
+      same(await lessonTitle(page), chapters[0].title, `${where}: the lesson behind “Read”`);
+    });
+  }
+
+  for (const [who, study, opens] of [
+    ["a chapter half read", { progress: { [chapters[4].id]: 0.4 }, recent: [chapters[4].id], lastDocumentId: chapters[4].id }, chapters[4]],
+    ["another lesson opened last", { progress: { [chapters[4].id]: 0.4 }, recent: [chapters[9].id, chapters[4].id], lastDocumentId: chapters[9].id }, chapters[9]],
+  ]) {
+    await visit(`${at}, ${who}`, width, study, async (page) => {
+      await openNavigationTo(page, "Read");
+      assert(await arrived(page, routeOf(opens.id)), `${at}, ${who}: “Read” opened ${await page.evaluate(() => decodeURIComponent(location.hash))}`);
+    });
+  }
+
+  // A lesson opened by its address stays the one that "Read" means.
+  await visit(`${at}, a shared address`, width, null, async (page) => {
+    await page.evaluate((hash) => { location.hash = hash; }, routeOf(chapters[30].id));
+    same(await lessonTitle(page), chapters[30].title, `${at}: the lesson of a shared address`);
+    await openNavigationTo(page, "Read");
+    same(await page.evaluate(() => location.hash), routeOf(chapters[30].id), `${at}: “Read” pressed in the lesson of a shared address`);
+    await goHome(page);
+    await openNavigationTo(page, "Read");
+    assert(await arrived(page, routeOf(chapters[30].id)), `${at}: “Read” after a shared address opened ${await page.evaluate(() => decodeURIComponent(location.hash))}`);
+  });
+
+  await visit(`${at}, the top bar`, width, null, async (page) => {
+    const icons = await page.$$eval(".topbar-actions button", (buttons) => buttons.filter((button) => button.checkVisibility()).map((button) => {
+      const { width: across, height } = button.getBoundingClientRect();
+      return { name: button.getAttribute("aria-label"), across, height, gear: Boolean(button.querySelector(".lucide-settings")) };
+    }));
+    assert(icons.some((icon) => icon.name === "Open settings" && icon.gear), `${at}: the button that opens Settings is not a gear`);
+    if (phone) assert(icons.every((icon) => icon.across >= 44 && icon.height >= 44), `${at}: top bar buttons under 44px (${JSON.stringify(icons)})`);
+    same(phone, icons.some((icon) => icon.name === "Search the library"), `${at}: a search button at the top`);
+    if (width <= 980) same(JSON.stringify(await menu(page)), JSON.stringify({ name: "Open menu", here: false, count: "" }), `${at}: the menu button on Home`);
+    await noSidewaysScroll(page, at);
+    if (width > 740) {
+      // Which keys there are depends on the computer; a touch screen has none.
+      assert(/^(⌘|Ctrl) K$/.test(await textOf(page, ".top-search kbd")), `${at}: the keys beside the search are “${await textOf(page, ".top-search kbd")}”`);
+    }
+    if (width <= 980) await press(page, ".menu-button");
+    const all = await page.$eval(".sidebar-section-title button", (button) => ({ words: button.textContent.trim(), name: button.getAttribute("aria-label"), height: button.getBoundingClientRect().height, size: Number.parseFloat(getComputedStyle(button).fontSize) }));
+    assert(all.words === "View all" && all.name === "View all lessons in the library" && all.height >= 44 && all.size >= 12, `${at}: the button beside “Curriculum” is ${JSON.stringify(all)}`);
+  });
+
+  await visit(`${at}, cards due`, width, { progress: finished(chapters.slice(0, 1)), recent: [chapters[0].id], lastDocumentId: chapters[0].id, reviewItems: dueCards(2) }, async (page) => {
+    if (width <= 980) {
+      for (const [hash, ready, here] of [["#/home", ".dashboard-page", false], ["#/review", ".review-center-page", true], [`#/board/${encodeURIComponent(chapters[0].id)}`, ".board-canvas", true]]) {
+        await page.evaluate((next) => { location.hash = next; }, hash);
+        await page.waitForSelector(ready, { timeout: 15_000 });
+        same(JSON.stringify(await menu(page)), JSON.stringify({ name: "Open menu, 2 cards due", here, count: "2" }), `${at}: the menu button on ${hash.split("/")[1]}`);
+        await readableSize(page, at, [".menu-button small"]);
+        await accessible(page, `${at}, ${hash.split("/")[1]} with two cards due`);
+      }
+      await press(page, ".menu-button");
+      same((await menu(page)).name, "Close menu", `${at}: the menu button while the menu is open`);
+      await accessible(page, `${at}, the open menu`);
+      await press(page, ".sidebar-close");
+    }
+    await page.evaluate(() => { location.hash = "#/review"; });
+    await page.waitForSelector(".review-hero button");
+    await pressNamed(page, ".review-hero button", "Start review");
+    await page.waitForSelector(".review-reveal");
+    const hints = () => page.$$eval(".top-search kbd, .review-session-page kbd", (keys) => keys.filter((key) => key.checkVisibility()).map((key) => key.textContent.trim()).join(" | "));
+    const revealHints = await hints();
+    await press(page, ".review-reveal");
+    await page.waitForSelector(".review-ratings");
+    const ratingHints = await hints();
+    if (phone) same(`${revealHints}${ratingHints}`, "", `${at}: keys named on a touch screen`);
+    else assert(/ K \| Space$/.test(revealHints) && /· 1 \| · 2 \| · 3 \| · 4$/.test(ratingHints), `${at}: the keys of a review session are “${revealHints}” and “${ratingHints}”`);
+  });
+};
+
 try {
   for (const width of WIDTHS) {
     await homeChecks(width);
     await libraryChecks(width);
+    await doorChecks(width);
   }
 } finally {
   await browser.close();
@@ -426,4 +536,4 @@ if (failures.length) {
   console.error(`Navigation audit failed:\n${failures.map((failure) => `- ${failure}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list.`);
+console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline, and the menu button tells what waits behind it.`);
