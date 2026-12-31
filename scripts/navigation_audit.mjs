@@ -1,16 +1,22 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import contentIndex from "../src/generated/content-index.json" with { type: "json" };
-import { settled } from "./audit_waits.mjs";
+import bodies from "../src/generated/content-search.json" with { type: "json" };
+import { searchDocuments } from "../src/lib/search.js";
+import { settled, waitForTheme } from "./audit_waits.mjs";
 
 // How someone finds the way: what the first screen says and where each of its
 // buttons leads, for a first visit and for a learner with progress.
 const baseUrl = process.env.LUMEN_URL || "http://127.0.0.1:4173/";
 const chromePath = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const profileDirectory = await mkdtemp(join(tmpdir(), "lumen-navigation-audit-"));
+const axeSource = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
 const failures = [];
+let axeRuns = 0;
 const runtimeErrors = [];
 const WIDTHS = [320, 390, 1440];
 
@@ -72,6 +78,14 @@ const visit = async (label, width, study, check) => {
 
 const textOf = (page, selector) => page.$eval(selector, (node) => node.innerText.replace(/\s+/g, " ").trim());
 const press = (page, selector) => page.$eval(selector, (node) => node.click());
+const pressNamed = async (page, selector, name) => {
+  const pressed = await page.$$eval(selector, (nodes, wanted) => {
+    const node = nodes.find((item) => item.checkVisibility() && item.textContent.replace(/\s+/g, " ").trim() === wanted);
+    node?.click();
+    return Boolean(node);
+  }, name);
+  if (!pressed) throw new Error(`no ${selector} says “${name}”`);
+};
 const arrived = (page, hash) => page.waitForFunction((wanted) => location.hash === wanted, { timeout: 10_000 }, hash).then(() => true, () => false);
 const goHome = async (page) => {
   await page.evaluate(() => { location.hash = "#/home"; });
@@ -89,6 +103,23 @@ const readableSize = async (page, where, selectors) => {
     return least < 12 ? [`${selector} is ${least}px`] : [];
   }), selectors);
   assert(small.length === 0, `${where}, text under 12px: ${small.join("; ")}`);
+};
+
+// The accessibility suite scans each screen at rest; here are the states only
+// a search, a filter or a card to review shows, in light and dark.
+const accessible = async (page, where) => {
+  if (!await page.evaluate(() => typeof window.axe !== "undefined")) await page.evaluate(axeSource);
+  for (const theme of ["paper", "dark"]) {
+    await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+    const themed = await waitForTheme(page, theme);
+    assert(themed.ok, `${where}, ${theme}: ${themed.reason}`);
+    const violations = await page.evaluate(async (tags) => {
+      const { violations: found } = await window.axe.run(document, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations"] });
+      return found.flatMap(({ id, nodes }) => nodes.map((node) => `${id} on ${node.target.join(" ")}`));
+    }, AXE_TAGS);
+    axeRuns += 1;
+    assert(violations.length === 0, `${where}, ${theme}: axe ${violations.join("; ")}`);
+  }
 };
 
 const HERO = ".welcome-block .button";
@@ -162,9 +193,228 @@ const homeChecks = async (width) => {
   });
 };
 
+const QUERY = "reinforcement learning";
+const corpus = contentIndex.map((doc) => ({ ...doc, partTitle: partPages.find((page) => page.partNumber === doc.partNumber)?.title || "Curriculum guides", searchText: bodies[doc.id] || "" }));
+const found = (query, inPart = null) => searchDocuments(corpus.filter((doc) => inPart === null || doc.partNumber === inPart), query);
+const results = (count) => `${count} ${count === 1 ? "result" : "results"}`;
+const inPart = (number) => `in Part ${number}: ${nameOf(partPages[number - 1])}`;
+const wholeLibrary = `${contentIndex.length} documents: ${chapters.length} chapters, ${partPages.length} part overviews and ${contentIndex.length - chapters.length - partPages.length} guides`;
+
+const COUNT = ".library-results-meta > span:first-child";
+const FIELD = ".library-search input";
+const PART_SELECT = '.filter-row select[aria-label="Choose a part"]';
+
+const countSays = async (page, expected, message) => {
+  // The full text is searched in the background, so the count settles late.
+  await page.waitForFunction((selector, wanted) => document.querySelector(selector)?.textContent.trim() === wanted, { timeout: 15_000 }, COUNT, expected).catch(() => {});
+  same(await textOf(page, COUNT).catch(() => "no count on the page"), expected, message);
+};
+const openNavigation = async (page, name) => {
+  await pressNamed(page, page.viewport().width <= 980 ? ".bottom-nav button" : ".sidebar-primary button", name);
+  await page.waitForSelector(name === "Home" ? ".dashboard-page" : ".library-page");
+};
+const openLibraryAt = async (page) => {
+  await page.evaluate(() => { location.hash = "#/library"; });
+  await page.waitForSelector(".library-page .document-card");
+};
+const choosePart = async (page, number) => {
+  if (await page.$(PART_SELECT)) await page.select(PART_SELECT, String(number));
+  else await pressNamed(page, ".filter-row button", `Part ${number} · ${nameOf(partPages[number - 1])}`);
+};
+const chosenPart = (page) => page.$eval(".filter-row", (row) => row.querySelector("select")?.value || row.querySelector('[aria-pressed="true"]')?.textContent.match(/Part (\d+)/)?.[1] || "none");
+const search = async (page, query) => {
+  await page.$eval(FIELD, (field) => { field.focus(); field.select(); });
+  await page.keyboard.type(query);
+  const typed = await page.$eval(FIELD, (field) => field.value);
+  if (typed !== query) throw new Error(`the field holds “${typed}”, not “${query}”`);
+};
+const pressShortcut = async (page) => {
+  await page.keyboard.down("Control");
+  await page.keyboard.press("k");
+  await page.keyboard.up("Control");
+};
+const sidebar = async (page, selector) => {
+  if (page.viewport().width <= 980) {
+    await press(page, ".menu-button");
+    await page.waitForSelector(".app-sidebar.open");
+  }
+  await press(page, selector);
+};
+
+// Whoever starts from one of these doors means the whole library.
+const wholeLibraryDoors = (width) => [
+  ["Ctrl K", pressShortcut, true],
+  ...(width > 740 ? [["the search at the top", (page) => press(page, ".top-search"), true]] : []),
+  ["“Open the library” on Home", (page) => press(page, ".mastery-section .section-heading .text-button"), false],
+  ["the wide tile on Home", (page) => press(page, TILE), false],
+  ["the button beside “Curriculum”", (page) => sidebar(page, ".sidebar-section-title button"), false],
+];
+
+const libraryChecks = async (width) => {
+  const at = `Library at ${width}px`;
+  await visit(at, width, null, async (page) => {
+    await openLibraryAt(page);
+    await countSays(page, wholeLibrary, `${at}: the count`);
+    const list = await page.$$eval(".document-card strong", (titles) => titles.map((title) => title.textContent));
+    const audits = contentIndex.filter((doc) => /coverage-audit/.test(doc.id)).map((doc) => doc.title);
+    assert(list.length === contentIndex.length && audits.length === 2 && list.slice(-2).every((title) => audits.includes(title)), `${at}: the two audits do not stand last (${list.slice(-2).join(" | ")})`);
+    if (width <= 740) {
+      const options = await page.$$eval(`${PART_SELECT} option`, (nodes) => nodes.map((node) => node.textContent));
+      same(options.join(" | "), ["Choose a part", ...partPages.map((doc) => `${doc.partNumber} · ${nameOf(doc)}`)].join(" | "), `${at}: the Parts to choose from`);
+    } else {
+      const names = await page.$$eval(".filter-row button", (nodes) => nodes.map((node) => node.textContent).filter((name) => /\d/.test(name)));
+      same(names.join(" | "), partPages.map((doc) => `Part ${doc.partNumber} · ${nameOf(doc)}`).join(" | "), `${at}: the Part filters`);
+    }
+    const low = await page.$$eval(".filter-row :is(button, select)", (nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 44).map((node) => node.textContent.slice(0, 20)));
+    assert(low.length === 0, `${at}: filters under 44px: ${low.join(", ")}`);
+    await readableSize(page, at, [".filter-row button", ".library-results-meta"]);
+    await noSidewaysScroll(page, at);
+
+    // Every Part's own page is one press away in the menu.
+    for (const page20 of [partPages[19], partPages[0]]) {
+      await sidebar(page, `.sidebar-parts button:nth-child(${page20.partNumber})`);
+      assert(await arrived(page, routeOf(page20.id)), `${at}: Part ${page20.partNumber} in the menu opened ${await page.evaluate(() => decodeURIComponent(location.hash))}`);
+    }
+    await openNavigation(page, "Library");
+    await countSays(page, wholeLibrary, `${at}: a Part opened from the menu must not filter the library; the count`);
+  });
+
+  await visit(`${at}, a filter and the doors`, width, null, async (page) => {
+    for (const [filter, choose, stays] of [
+      ["Part 1", (target) => choosePart(target, 1), async () => (await chosenPart(page)) === "1"],
+      ["Bookmarks", (target) => pressNamed(target, ".filter-row button", "Bookmarks"), async () => (await textOf(page, '.filter-row [aria-pressed="true"]')) === "Bookmarks"],
+    ]) {
+      for (const [door, open, toField] of wholeLibraryDoors(width)) {
+        const where = `${at}, ${filter} chosen, then ${door}`;
+        await openLibraryAt(page);
+        await choose(page);
+        await openNavigation(page, "Home");
+        await openNavigation(page, "Library");
+        assert(await stays(), `${where}: the Library entry lost the filter`);
+        await openNavigation(page, "Home");
+        await open(page);
+        await page.waitForSelector(".library-page");
+        same(await page.evaluate(() => document.activeElement?.matches(".library-search input") ? "the field" : document.activeElement?.tagName), toField ? "the field" : "H1", `${where}: the focus`);
+        await search(page, QUERY);
+        await countSays(page, results(found(QUERY).length), `${where}: the count`);
+        await press(page, ".search-clear");
+      }
+    }
+  });
+
+  await visit(`${at}, a search`, width, null, async (page) => {
+    await openLibraryAt(page);
+    await choosePart(page, 1);
+    await search(page, QUERY);
+    await countSays(page, `${results(found(QUERY, 1).length)} ${inPart(1)}`, `${at}: the count of a search in Part 1`);
+    await noSidewaysScroll(page, `${at} with a search in Part 1`);
+    await accessible(page, `${at} with a search in Part 1`);
+    // A typed query is never lost on the way through a door.
+    await pressShortcut(page);
+    await countSays(page, results(found(QUERY).length), `${at}: the count after Ctrl K with a typed query`);
+    same(await page.$eval(FIELD, (field) => field.value), QUERY, `${at}: the query after Ctrl K`);
+    same(await textOf(page, ".document-card strong"), partPages[19].title, `${at}: the first result for a Part's name`);
+
+    await choosePart(page, 1);
+    await countSays(page, `${results(found(QUERY, 1).length)} ${inPart(1)}`, `${at}: the count of a search in Part 1 again`);
+    await pressNamed(page, ".library-results-toolbar button", "Search all parts");
+    await countSays(page, results(found(QUERY).length), `${at}: the count after “Search all parts”`);
+    same(await page.evaluate(() => document.activeElement?.textContent), "All", `${at}: the focus after “Search all parts”`);
+
+    const facets = await page.$$eval(".library-facets button", (nodes) => nodes.map((node) => ({ name: node.textContent.replace(/\s+/g, " ").trim(), label: node.getAttribute("aria-label"), count: Number(node.querySelector("strong").textContent) })));
+    same(facets.reduce((sum, facet) => sum + facet.count, 0), found(QUERY).length, `${at}: the sum of the numbers under the search`);
+    assert(facets.every((facet) => !facet.label && /^(Part \d+ · \S.*|Guides) \d+ results?$/.test(facet.name)), `${at}: the names under the search (${facets.map((facet) => facet.name).join(" | ")})`);
+    assert(facets.at(-1).name.startsWith("Guides"), `${at}: Guides does not stand last under the search`);
+    await readableSize(page, at, [".library-facets button", ".library-facets strong"]);
+    await accessible(page, `${at} with a search of everything`);
+    await press(page, ".library-facets button:last-child");
+    await countSays(page, `${results(found(QUERY, 0).length)} in the guides`, `${at}: the count of a search in the guides`);
+
+    const empty = partPages.find((doc) => found("kubernetes", doc.partNumber).length === 0);
+    await choosePart(page, empty.partNumber);
+    await search(page, "kubernetes");
+    await countSays(page, `0 results ${inPart(empty.partNumber)}`, `${at}: the count of a search without a result in its Part`);
+    await pressNamed(page, ".empty-state button", "Search all parts");
+    await countSays(page, results(found("kubernetes").length), `${at}: the count after “Search all parts” from the empty list`);
+
+    // The longest name, at twice the text size.
+    await choosePart(page, 23);
+    await search(page, "capstone");
+    await countSays(page, `${results(found("capstone", 23).length)} ${inPart(23)}`, `${at}: the count of a search in Part 23`);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await settled(page, `${at} with 200% text`);
+    await noSidewaysScroll(page, `${at} with 200% text`);
+    await press(page, ".filter-row button");
+    await page.waitForSelector(".library-facets");
+    await settled(page, `${at} with 200% text and all Parts`);
+    await noSidewaysScroll(page, `${at} with 200% text and all Parts`);
+  });
+
+  await visit(`${at}, back from a lesson`, width, null, async (page) => {
+    const place = () => page.evaluate(() => ({ top: Math.round(scrollY), query: document.querySelector(".library-search input").value, sort: document.querySelector(".library-view-controls select").value, list: Boolean(document.querySelector(".document-grid.list-layout")) }));
+    const openCard = async (number) => {
+      const top = await page.evaluate((index) => {
+        const card = document.querySelectorAll(".document-card")[index];
+        card.scrollIntoView({ block: "center", behavior: "instant" });
+        const position = Math.round(scrollY);
+        (card.matches("button") ? card : card.querySelector("button")).click();
+        return position;
+      }, number);
+      await page.waitForSelector(".library-page", { hidden: true });
+      await page.waitForFunction(() => location.hash.startsWith("#/read/"));
+      return top;
+    };
+    const backAt = async (top) => {
+      await page.goBack();
+      await page.waitForSelector(".library-page .document-card");
+      await page.waitForFunction((wanted) => Math.abs(scrollY - wanted) <= 2, { timeout: 10_000 }, top).catch(() => {});
+    };
+    for (const query of ["", "gradient"]) {
+      const where = `${at}, back from a lesson${query ? " found by a search" : ""}`;
+      await openLibraryAt(page);
+      if (query) {
+        await search(page, query);
+        await countSays(page, results(found(query).length), `${where}: the count`);
+      }
+      await page.select(".library-view-controls select", "title");
+      await press(page, '[aria-label="List layout"]');
+      const top = await openCard(20);
+      assert(top > 400, `${where}: the list was not scrolled (${top}px), so this proves nothing`);
+      await backAt(top);
+      const back = await place();
+      assert(Math.abs(back.top - top) <= 2 && back.query === query && back.sort === "title" && back.list, `${where}: left at ${top}px, came back to ${JSON.stringify(back)}`);
+      // The entry in the navigation keeps the choices and opens at the top.
+      await openCard(20);
+      await openNavigation(page, "Library");
+      if (query) await countSays(page, results(found(query).length), `${where}, through the Library entry: the count`);
+      const entry = await place();
+      assert(entry.top === 0 && entry.query === query && entry.sort === "title" && entry.list, `${where}: the Library entry shows ${JSON.stringify(entry)}`);
+      // Another list than the one that was left opens at its top.
+      await choosePart(page, 20);
+      await page.goBack();
+      await page.goBack();
+      await page.waitForSelector(".library-page .document-card");
+      await settled(page, `${where}, with another list`);
+      same((await place()).top, 0, `${where}: the position in another list`);
+      await pressNamed(page, ".filter-row button", "All");
+    }
+  });
+
+  const documents = ["one", "two"].map((name) => ({ id: `custom/${name}.md`, title: `My note ${name}`, raw: `# My note ${name}\n\nReinforcement learning in my own words.` }));
+  await visit(`${at}, own documents`, width, { customDocuments: documents }, async (page) => {
+    await openLibraryAt(page);
+    await countSays(page, `${contentIndex.length + 2} documents: ${chapters.length} chapters, ${partPages.length} part overviews, 4 guides and 2 of your own`, `${at}: the count with own documents`);
+    await search(page, QUERY);
+    await countSays(page, results(found(QUERY).length + 2), `${at}: the count of a search that finds own documents`);
+    await pressNamed(page, ".library-facets button", "My uploads 2 results");
+    await countSays(page, "2 results in your uploads", `${at}: the count of own documents`);
+  });
+};
+
 try {
   for (const width of WIDTHS) {
     await homeChecks(width);
+    await libraryChecks(width);
   }
 } finally {
   await browser.close();
@@ -176,4 +426,4 @@ if (failures.length) {
   console.error(`Navigation audit failed:\n${failures.map((failure) => `- ${failure}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place.`);
+console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list.`);

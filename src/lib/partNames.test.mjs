@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import contentIndex from "../generated/content-index.json" with { type: "json" };
-import { mapCaption, partName } from "./partNames.js";
+import { mapCaption, partLabel, partName } from "./partNames.js";
 
 const partPages = contentIndex.filter((doc) => doc.partNumber > 0 && doc.isIndex);
 
@@ -12,6 +12,10 @@ test("every Part has a name without its number in front", () => {
     const name = partName(page.title);
     assert.ok(name && !/^Part \d/.test(name) && page.title.endsWith(name), page.title);
   }
+});
+
+test("a Part's filter shows its number and its name", () => {
+  assert.equal(partLabel(20, "Part 20 — Reinforcement Learning"), "20 · Reinforcement Learning");
 });
 
 test("the line under the map names the Part that is pointed at, otherwise the next one", () => {

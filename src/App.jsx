@@ -64,7 +64,9 @@ import { createLibrarySearchClient } from "./lib/librarySearchClient.js";
 import { categoryForReviewItem, recordMistake, reinsertRecord, updateMistake } from "./lib/mistakes.js";
 import { masteryByPart, PART_MASTERY_STATES } from "./lib/mastery.js";
 import { curriculumSummary, hasReviewWork, startLabels, studyPulse } from "./lib/homeSummary.js";
-import { mapCaption, partName } from "./lib/partNames.js";
+import { useMediaQuery } from "./lib/useMediaQuery.js";
+import { auditsLast, libraryCount, libraryFacets } from "./lib/libraryList.js";
+import { mapCaption, partLabel, partName } from "./lib/partNames.js";
 import { actionableDueCount, buildDailySession, planPace, resumeTarget, SESSION_LENGTHS } from "./lib/plan.js";
 import { StorageBudgetError } from "./lib/storageBudget.js";
 import { aiClippingIds, isAiAuthoredClipping, isAiAuthoredReviewItem, materializeAiCardProvenance, materializeAiFlashcard, withAiDraftTag } from "./lib/aiProvenance.js";
@@ -726,9 +728,9 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
   );
 }
 
-function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, allDocuments, customDocuments, onOpen, onSettingsChange }) {
-  const [sortBy, setSortBy] = useState("smart");
-  const [layout, setLayout] = useState("grid");
+function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, sortBy, setSortBy, layout, setLayout, returnTo, setReturnTo, allDocuments, customDocuments, onOpen, onSettingsChange }) {
+  // Up to this width the 23 Parts are one select instead of 23 buttons.
+  const phone = useMediaQuery("(max-width: 740px)");
   const [searchIndex, setSearchIndex] = useState(null);
   const [searchIndexError, setSearchIndexError] = useState("");
   const [workerResults, setWorkerResults] = useState(null);
@@ -842,7 +844,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
       // the main thread.
       results = searchDocuments(candidates, normalized);
     } else {
-      results = [...candidates];
+      results = selectedPart === "recent" ? [...candidates] : auditsLast(candidates);
     }
     if (sortBy === "smart") return results;
     if (sortBy === "title") return results.sort((a, b) => a.title.localeCompare(b.title));
@@ -853,11 +855,11 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
       const bIndex = profile.recent.indexOf(b.id);
       return (aIndex < 0 ? Number.MAX_SAFE_INTEGER : aIndex) - (bIndex < 0 ? Number.MAX_SAFE_INTEGER : bIndex);
     });
-    return results.sort((a, b) => a.partNumber - b.partNumber || a.chapterNumber - b.chapterNumber || a.title.localeCompare(b.title));
-  }, [candidates, normalized, profile.progress, profile.recent, sortBy, workerResults]);
+    return auditsLast(results.sort((a, b) => a.partNumber - b.partNumber || a.chapterNumber - b.chapterNumber || a.title.localeCompare(b.title)));
+  }, [candidates, normalized, profile.progress, profile.recent, selectedPart, sortBy, workerResults]);
 
   const capped = Boolean(normalized) && visible.length >= SEARCH_RESULT_LIMIT;
-  const countLabel = capped ? `Top ${SEARCH_RESULT_LIMIT} results` : `${visible.length} ${visible.length === 1 ? "result" : "results"}`;
+  const countLabel = libraryCount({ documents: visible, filter: selectedPart, parts, searching: Boolean(normalized) });
   // "Showing matches for …" appears only when every result needed a typo correction.
   const corrections = normalized && visible.length && visible.every((doc) => doc.corrections?.length) ? visible[0].corrections : null;
   const resultSummary = `${countLabel}${normalized ? ` for ${normalized}` : ""}`;
@@ -871,36 +873,46 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
     const timer = setTimeout(() => setAnnouncement(resultSummary), 700);
     return () => clearTimeout(timer);
   }, [resultSummary]);
-  const updateFilterCue = useCallback(() => {
-    const row = filterRowRef.current;
-    if (!row) return;
-    row.dataset.fadeStart = String(row.scrollLeft > 2);
-    row.dataset.fadeEnd = String(row.scrollWidth - row.clientWidth - row.scrollLeft > 2);
-  }, []);
   const hasUploads = customDocuments.length > 0;
+  const list = JSON.stringify([normalized, selectedPart, sortBy, layout]);
+  const listReady = !normalized || Boolean(workerResults || searchIndexError);
   useEffect(() => {
-    // Keep the selected chip in view (a sidebar Part jump selects Part 17).
-    const row = filterRowRef.current;
-    const active = row?.querySelector('[aria-pressed="true"]');
-    if (row && active && row.scrollWidth > row.clientWidth) row.scrollLeft = Math.max(0, active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2);
-    updateFilterCue();
-    window.addEventListener("resize", updateFilterCue);
-    return () => window.removeEventListener("resize", updateFilterCue);
-  }, [hasUploads, selectedPart, updateFilterCue]);
+    // Back from a lesson: the list stands where it was left, once a search has
+    // found its results again. A list that differs, or a learner who scrolls
+    // first, starts at the top.
+    if (!returnTo) return undefined;
+    const settle = () => setReturnTo(null);
+    if (returnTo.list !== list || listReady) {
+      if (returnTo.list === list) window.scrollTo({ top: returnTo.top, left: 0, behavior: "instant" });
+      settle();
+      return undefined;
+    }
+    const moves = ["wheel", "touchmove", "keydown"];
+    moves.forEach((move) => window.addEventListener(move, settle, { passive: true }));
+    return () => moves.forEach((move) => window.removeEventListener(move, settle));
+  }, [list, listReady, returnTo, setReturnTo]);
   const openResult = (id) => {
     if (normalized && visible.length) commitSearch(normalized);
-    onOpen(id);
+    onOpen(id, list);
   };
-  const chip = (value, label, { key, ...extra } = {}) => {
+  const chip = (value, label) => {
     const active = value === null ? !selectedPart : selectedPart === value;
-    return <button key={key} className={active ? "active" : ""} aria-pressed={active} onClick={() => setSelectedPart(value)} type="button" {...extra}>{label}</button>;
+    return <button key={value} className={active ? "active" : ""} aria-pressed={active} onClick={() => setSelectedPart(value)} type="button">{label}</button>;
+  };
+  // A number alone says nothing to a screen reader: "Part 20 · Reinforcement Learning".
+  const spokenPart = (label) => <>{/^\d/.test(label) && <span className="visually-hidden">Part </span>}{label}</>;
+  const chosenPart = parts.some((part) => String(part.number) === selectedPart) ? selectedPart : "";
+  const searchAllParts = () => {
+    setSelectedPart(null);
+    // The button that was pressed goes away; "All" is what it has chosen.
+    filterRowRef.current?.querySelector("button")?.focus();
   };
   const showAll = ["Show all lectures", () => setSelectedPart(null)];
   const empty = normalized
     ? {
       title: `No matches for “${normalized}”`,
-      body: /(^|\s)tag:/i.test(normalized) ? "Tags belong to your own notes; the built-in lectures have none." : selectedPart ? "Nothing in this filter matches. Search every Part, or check the spelling." : "Check the spelling, drop an excluded word or filter, or try a broader concept.",
-      actions: [["Clear search", () => setQuery("")], ...(selectedPart ? [["Search all Parts", () => setSelectedPart(null)]] : [])],
+      body: /(^|\s)tag:/i.test(normalized) ? "Tags belong to your own notes; the built-in lectures have none." : selectedPart ? "Nothing in this filter matches. Search all parts, or check the spelling." : "Check the spelling, drop an excluded word or filter, or try a broader concept.",
+      actions: [["Clear search", () => setQuery("")], ...(selectedPart ? [["Search all parts", searchAllParts]] : [])],
     }
     : selectedPart === "bookmarks" ? { title: "No bookmarks yet", body: "Tap the bookmark button while reading to keep a lecture here.", actions: [showAll] }
       : selectedPart === "progress" ? { title: "Nothing in progress", body: "Lectures you have started but not finished appear here.", actions: [showAll] }
@@ -917,26 +929,24 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
       <p className={normalized ? "library-search-tips is-searching" : "library-search-tips"} id="library-search-tips">Try <code>"exact phrase"</code> <code>-word</code> to exclude, <code>title:</code> <code>part:5</code> <code>has:code</code> <code>has:formula</code>, or <code>tag:</code> for your own notes.</p>
       {!normalized && (savedSearches.length > 0 || recentSearches.length > 0) && <div className="library-search-shortcuts" aria-label="Saved and recent searches">{savedSearches.map((entry) => <span className="search-chip is-saved" key={`saved-${entry}`}><button onClick={() => setQuery(entry)} aria-label={`Run saved search ${entry}`} type="button"><Star size={12} aria-hidden="true" /> <span className="search-chip-label">{entry}</span></button><button onClick={() => onSettingsChange?.({ savedSearches: savedSearches.filter((item) => item !== entry) })} aria-label={`Remove saved search ${entry}`} type="button"><X size={12} /></button></span>)}{recentSearches.filter((entry) => !savedSearches.includes(entry)).map((entry) => <span className="search-chip" key={`recent-${entry}`}><button onClick={() => setQuery(entry)} aria-label={`Repeat recent search ${entry}`} type="button"><History size={12} aria-hidden="true" /> <span className="search-chip-label">{entry}</span></button><button onClick={() => saveRecentSearches((current) => current.filter((item) => item !== entry))} aria-label={`Remove recent search ${entry}`} type="button"><X size={12} /></button></span>)}</div>}
       {searchIndexError && <p className="inline-warning">{searchIndexError}</p>}
-      <div className="filter-row" ref={filterRowRef} onScroll={updateFilterCue} role="group" aria-label="Filter lectures">
+      <div className="filter-row" ref={filterRowRef} role="group" aria-label="Filter lectures">
         {chip(null, "All")}
         {chip("guides", "Guides")}
         {chip("bookmarks", "Bookmarks")}
         {chip("progress", "In progress")}
         {chip("recent", "Recent")}
         {hasUploads && chip("uploads", "My uploads")}
-        {parts.map((part) => chip(String(part.number), `Part ${part.number}`, { key: part.number, "aria-label": `Part ${part.number}: ${partName(part.title)}`, title: part.title }))}
+        {phone
+          ? <select className={chosenPart ? "ui-select active" : "ui-select"} value={chosenPart} onChange={(event) => setSelectedPart(event.target.value || null)} aria-label="Choose a part"><option value="">Choose a part</option>{parts.map((part) => <option key={part.number} value={part.number}>{partLabel(part.number, part.title)}</option>)}</select>
+          : parts.map((part) => chip(String(part.number), spokenPart(partLabel(part.number, part.title))))}
       </div>
-      <div className="library-results-toolbar"><div className="library-results-meta"><span>{countLabel}</span>{normalized && <span>for “{query}”</span>}{capped && <span className="library-results-cap">· add a word or a Part filter to narrow</span>}</div><div className="library-view-controls"><label><span>Sort</span><select className="ui-select ui-select--sm" value={normalized || sortBy !== "curriculum" ? sortBy : "smart"} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort library results"><option value="smart">{normalized ? "Relevance" : "Curriculum order"}</option>{normalized && <option value="curriculum">Curriculum order</option>}<option value="recent">Recently opened</option><option value="progress">Most progress</option><option value="shortest">Shortest first</option><option value="title">Title A–Z</option></select></label><div role="group" aria-label="Library layout"><button className={layout === "grid" ? "active" : ""} aria-pressed={layout === "grid"} onClick={() => setLayout("grid")} aria-label="Grid layout" type="button"><LayoutGrid size={17} /></button><button className={layout === "list" ? "active" : ""} aria-pressed={layout === "list"} onClick={() => setLayout("list")} aria-label="List layout" type="button"><List size={18} /></button></div></div></div>
+      <div className="library-results-toolbar"><div className="library-results-meta"><span>{countLabel}</span>{normalized && <span>for “{query}”</span>}{capped && <span className="library-results-cap">· add a word or a Part filter to narrow</span>}{normalized && selectedPart && visible.length > 0 && <button className="text-button" onClick={searchAllParts} type="button">Search all parts</button>}</div><div className="library-view-controls"><label><span>Sort</span><select className="ui-select ui-select--sm" value={normalized || sortBy !== "curriculum" ? sortBy : "smart"} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort library results"><option value="smart">{normalized ? "Relevance" : "Curriculum order"}</option>{normalized && <option value="curriculum">Curriculum order</option>}<option value="recent">Recently opened</option><option value="progress">Most progress</option><option value="shortest">Shortest first</option><option value="title">Title A–Z</option></select></label><div role="group" aria-label="Library layout"><button className={layout === "grid" ? "active" : ""} aria-pressed={layout === "grid"} onClick={() => setLayout("grid")} aria-label="Grid layout" type="button"><LayoutGrid size={17} /></button><button className={layout === "list" ? "active" : ""} aria-pressed={layout === "list"} onClick={() => setLayout("list")} aria-label="List layout" type="button"><List size={18} /></button></div></div></div>
       <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
       {corrections && <p className="library-correction">Showing matches for {corrections.map(({ word }, index) => <span key={word}>{index ? ", " : ""}“<mark>{word}</mark>”</span>)} — nothing matched “{corrections.map(({ term }) => term).join(" ")}” exactly.</p>}
       {normalized && visible.length > 0 && !selectedPart && (() => {
-        const counts = new Map();
-        for (const doc of visible) {
-          const key = doc.source === "custom" ? "uploads" : doc.partNumber >= 1 ? String(doc.partNumber) : null;
-          if (key) counts.set(key, (counts.get(key) || 0) + 1);
-        }
-        if (counts.size < 2) return null;
-        return <div className="library-facets" aria-label="Results by Part">{[...counts.entries()].sort((left, right) => (left[0] === "uploads") - (right[0] === "uploads") || Number(left[0]) - Number(right[0])).map(([key, count]) => <button key={key} onClick={() => setSelectedPart(key)} aria-label={`${key === "uploads" ? "My uploads" : `Part ${key}`}: ${count} ${count === 1 ? "result" : "results"}`} type="button">{key === "uploads" ? "My uploads" : `Part ${key}`} <strong>{count}</strong></button>)}</div>;
+        const facets = libraryFacets(visible, parts);
+        if (facets.length < 2) return null;
+        return <div className="library-facets" role="group" aria-label="Results by Part">{facets.map(({ filter, label, count }) => <button key={filter} onClick={() => setSelectedPart(filter)} type="button">{spokenPart(label)} <strong>{count}</strong><span className="visually-hidden"> {count === 1 ? "result" : "results"}</span></button>)}</div>;
       })()}
       <div className={layout === "list" ? "document-grid list-layout" : "document-grid"}>
         {visible.map((doc) => <DocumentCard key={doc.id} doc={doc} profile={profile} onOpen={openResult} compact={layout === "list"} />)}
@@ -989,6 +999,12 @@ export default function App() {
   const [currentDocumentId, setCurrentDocumentId] = useState(() => parseRoute().documentId || initialDocumentId);
   const [query, setQuery] = useState("");
   const [selectedPart, setSelectedPart] = useState(null);
+  const [librarySort, setLibrarySort] = useState("smart");
+  const [libraryLayout, setLibraryLayout] = useState("grid");
+  // Where the library stood each time a lesson was opened from it, and that
+  // place again once Back has returned to it. Kept for the visit only.
+  const libraryPlacesRef = useRef(new Map());
+  const [libraryReturn, setLibraryReturn] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [installOpen, setInstallOpen] = useState(false);
@@ -1611,7 +1627,7 @@ export default function App() {
   }, [allDocumentMap, editorDirty, notify, speech.stop]);
 
   const changeView = useCallback((next, { focus = "h1" } = {}) => {
-    if (editorDirty && next !== "reader" && !window.confirm("Discard the unsaved editor changes and leave the reader?")) return;
+    if (editorDirty && next !== "reader" && !window.confirm("Discard the unsaved editor changes and leave the reader?")) return false;
     navigationApprovedRef.current = editorDirty && next !== "reader";
     if (next !== "reader") setEditorDirty(false);
     speech.stop();
@@ -1621,6 +1637,7 @@ export default function App() {
     if (next === view) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     const route = routeFor(next, currentDocumentId);
     if (window.location.hash !== route) window.location.hash = route;
+    return true;
   }, [currentDocumentId, editorDirty, speech.stop, view]);
 
   useLayoutEffect(() => {
@@ -1682,12 +1699,38 @@ export default function App() {
       } else setView(route.view);
       // Background profile saves rebuild the document map and revalidate this
       // effect. Only navigation should dismiss a menu the user just opened.
-      if (event?.type === "hashchange") setSidebarOpen(false);
+      if (event?.type === "hashchange") {
+        setSidebarOpen(false);
+        setLibraryReturn((route.view === "library" && libraryPlacesRef.current.get(history.state?.libraryPlace)) || null);
+      }
     };
     handleRoute();
     window.addEventListener("hashchange", handleRoute);
     return () => window.removeEventListener("hashchange", handleRoute);
   }, [allDocumentMap, currentDocumentId, editorDirty, hydrated, notify]);
+
+  const openFromLibrary = useCallback((id, list) => {
+    // The mark goes on this entry of the browser's history, so only Back to
+    // it, never the Library entry in the navigation, returns to the place.
+    const key = createId();
+    libraryPlacesRef.current = new Map([...libraryPlacesRef.current, [key, { list, top: window.scrollY }]].slice(-50));
+    window.history.replaceState({ ...window.history.state, libraryPlace: key }, "");
+    // The browser would scroll there itself, before a search has its results
+    // and animated by the page's smooth scrolling. The setting belongs to the
+    // entry it is made on, and the lesson's new entry takes it over.
+    window.history.scrollRestoration = "manual";
+    openDocument(id);
+    window.history.scrollRestoration = "auto";
+  }, [openDocument]);
+
+  // For every door that means the whole library: the search at the top, its
+  // shortcut and the buttons that say "library". A filter chosen earlier would
+  // hide results there; the Library entry in the navigation keeps it.
+  const openWholeLibrary = useCallback(({ query: words, focus } = {}) => {
+    if (!changeView("library", { focus })) return;
+    setSelectedPart(null);
+    if (words !== undefined) setQuery(words);
+  }, [changeView]);
 
   useEffect(() => {
     const handleShortcut = (event) => {
@@ -1697,14 +1740,14 @@ export default function App() {
         event.preventDefault();
         // Never change the route underneath an open dialog.
         if (document.querySelector('[aria-modal="true"]')) return;
-        changeView("library", { focus: ".library-search input" });
+        openWholeLibrary({ focus: ".library-search input" });
       } else if (!typing && event.key === "Escape") {
         setSidebarOpen(false);
       }
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [changeView]);
+  }, [openWholeLibrary]);
 
   useEffect(() => {
     const handleUpdate = (event) => setUpdateRegistration(event.detail);
@@ -3291,9 +3334,9 @@ export default function App() {
             {VIEW_ITEMS.filter(({ id }) => id !== "ai" || aiFeaturesEnabled).map(({ id, label, icon: Icon }) => <button className={view === id ? "active" : ""} onClick={() => changeView(id)} aria-current={view === id ? "page" : undefined} key={id} type="button"><Icon size={19} aria-hidden="true" /><span>{label}</span>{id === "notebook" && personalNoteCount > 0 && <small>{personalNoteCount}<span className="visually-hidden"> personal notes</span></small>}{id === "review" && reviewDueCount > 0 && <small>{Math.min(reviewDueCount, 999)}<span className="visually-hidden"> due</span></small>}</button>)}
           </div>
           <div className="sidebar-divider" />
-          <div className="sidebar-section-title"><span id="sidebar-curriculum-title">Curriculum</span><button onClick={() => changeView("library")} aria-label="Open library" type="button"><MoreVertical size={16} /></button></div>
+          <div className="sidebar-section-title"><span id="sidebar-curriculum-title">Curriculum</span><button onClick={() => openWholeLibrary()} aria-label="Open library" type="button"><MoreVertical size={16} /></button></div>
           <div ref={sidebarPartsRef} className={sidebarPartsOverflow ? "sidebar-parts has-more" : "sidebar-parts"} role="group" aria-labelledby="sidebar-curriculum-title">
-            {parts.map((part) => <button onClick={() => { setSelectedPart(String(part.number)); changeView("library"); }} key={part.number} type="button"><span>{String(part.number).padStart(2, "0")}</span><strong>{partName(part.title)}</strong></button>)}
+            {parts.map((part) => <button onClick={() => openDocument(part.startId)} key={part.number} type="button"><span>{String(part.number).padStart(2, "0")}</span><strong>{partName(part.title)}</strong></button>)}
           </div>
           <button className="sidebar-settings" onClick={() => { setSidebarOpen(false); setSettingsOpen(true); }} type="button"><Settings size={19} aria-hidden="true" /><span>Settings</span>{!online && <WifiOff className="connection-icon" size={15} aria-hidden="true" />}<span className={online ? "online-dot" : "offline-dot"} aria-hidden="true" /><span className="visually-hidden">{online ? " (online)" : " (offline)"}</span></button>
         </nav>
@@ -3304,7 +3347,7 @@ export default function App() {
         <header className="app-topbar" inert={appModalOpen} aria-hidden={hiddenBehindModal}>
           <button ref={menuButtonRef} className="icon-button menu-button" onClick={() => setSidebarOpen((open) => !open)} aria-label={sidebarOpen ? "Close menu" : "Open menu"} aria-controls="application-sidebar" aria-expanded={sidebarOpen} type="button"><Menu size={21} /></button>
           <button className="mobile-brand" onClick={() => changeView("home")} aria-label="Lumen home" type="button"><span aria-hidden="true">L</span><strong>Lumen</strong></button>
-          <button className="top-search" onClick={() => changeView("library", { focus: ".library-search input" })} type="button"><Search size={18} /><span>Search lectures, formulas, tools…</span><kbd>⌘ K</kbd></button>
+          <button className="top-search" onClick={() => openWholeLibrary({ focus: ".library-search input" })} type="button"><Search size={18} /><span>Search lectures, formulas, tools…</span><kbd>⌘ K</kbd></button>
           <div className="topbar-actions">
             <button className="icon-button topbar-shortcuts" onClick={() => setShortcutsOpen(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" type="button"><Keyboard size={20} /></button>
             <button className="icon-button" onClick={() => changeView("notebook")} aria-label="Open notebook" type="button"><BookMarked size={20} /></button>
@@ -3317,8 +3360,8 @@ export default function App() {
 
         <main id="main-content" className="view-container" inert={appModalOpen} aria-hidden={hiddenBehindModal} onBlur={releaseMainContent} onPointerDownCapture={releaseMainContent}>
           <ErrorBoundary inline resetKey={`${view}:${currentDocument.id}`} onHome={view === "home" ? undefined : () => changeView("home")}>
-          {view === "home" && <Dashboard profile={profile} allDocuments={allDocuments} onOpen={openDocument} onLibrary={() => changeView("library")} onNotebook={() => changeView("notebook")} onReview={() => changeView("review")} onStartAssessment={startAssessment} onGoalsChange={(goals) => setProfile((current) => ({ ...current, goals: { ...current.goals, ...goals } }))} />}
-          {view === "library" && <LibraryView profile={profile} query={query} setQuery={setQuery} selectedPart={selectedPart} setSelectedPart={setSelectedPart} allDocuments={allDocuments} customDocuments={customDocuments} onOpen={openDocument} onSettingsChange={updateSettings} />}
+          {view === "home" && <Dashboard profile={profile} allDocuments={allDocuments} onOpen={openDocument} onLibrary={() => openWholeLibrary()} onNotebook={() => changeView("notebook")} onReview={() => changeView("review")} onStartAssessment={startAssessment} onGoalsChange={(goals) => setProfile((current) => ({ ...current, goals: { ...current.goals, ...goals } }))} />}
+          {view === "library" && <LibraryView profile={profile} query={query} setQuery={setQuery} selectedPart={selectedPart} setSelectedPart={setSelectedPart} sortBy={librarySort} setSortBy={setLibrarySort} layout={libraryLayout} setLayout={setLibraryLayout} returnTo={libraryReturn} setReturnTo={setLibraryReturn} allDocuments={allDocuments} customDocuments={customDocuments} onOpen={openFromLibrary} onSettingsChange={updateSettings} />}
           {view === "reader" && (sourceLoadError ? <div className="empty-state"><AlertTriangle size={30} /><h2>Lecture could not be opened</h2><p>{sourceLoadError}</p><button className="button secondary" onClick={() => { setSourceLoadError(""); loadDocumentSource(currentDocument.id).then((source) => setBuiltInSources((current) => ({ ...current, [currentDocument.id]: source }))).catch(setSourceLoadError); }} type="button">Retry</button></div> : currentDocument.source === "builtin" && !currentOriginalSource ? <div className="view-loading" role="status">Loading lecture on demand…</div> : <Suspense fallback={<div className="view-loading" role="status">Opening lecture…</div>}><Reader document={currentDocument} source={currentSource} originalSource={currentOriginalSource} progress={documentProgress(profile, currentDocument.id)} position={profile.readingPositions[currentDocument.id] || 0} bookmarked={profile.bookmarks.includes(currentDocument.id)} personalNote={profile.personalNotes[currentDocument.id] || ""} annotations={profile.annotations.filter((annotation) => annotation.documentId === currentDocument.id)} isDark={isDark} settings={profile.settings} speech={speech} saveStatus={saveStatus} startEditing={editRequestId === currentDocument.id} navigationTarget={readerNavigationTarget} onNavigationHandled={() => setReaderNavigationTarget(null)} onEditingStarted={() => setEditRequestId("")} onDirtyChange={setEditorDirty} onOpenDocument={openDocument} onProgress={updateProgress} onSetProgress={setDocumentProgress} onToggleBookmark={toggleBookmark} onAddClipping={addClipping} onSaveAnnotation={saveAnnotation} onAnnotationsReconciled={reconcileAnnotationOffsets} onDeleteAnnotation={deleteAnnotation} onCreateReviewFromAnnotation={openReviewDraft} onPersonalNote={setPersonalNote} onSaveEdit={saveEdit} revisions={profile.revisions.filter((revision) => revision.documentId === currentDocument.id)} onResetEdit={resetEdit} onSettingsChange={updateSettings} previousDocument={allDocuments[currentIndex - 1]} nextDocument={allDocuments[currentIndex + 1]} autoNarrate={autoNarrateDocId === currentDocument.id} onAutoNarrateHandled={() => setAutoNarrateDocId("")} onOpenBoard={() => changeView("board")} onAskAi={profile.settings.aiFeaturesEnabled !== false ? askAiAboutSelection : undefined} onNotify={notify} /></Suspense>)}
           {view === "device-evidence" && <Suspense fallback={<div className="view-loading" role="status">Preparing device checks…</div>}><DeviceEvidence onNotify={notify} /></Suspense>}
           {view === "notebook" && <Suspense fallback={<div className="view-loading" role="status">Opening your notebook…</div>}><NotebookView profile={profile} allDocuments={allDocuments} customDocuments={customDocuments} onOpen={openDocument} onUpload={uploadNotes} onCreate={() => setCreateOpen(true)} onDeleteCustom={deleteCustom} onDuplicateCustom={duplicateCustom} onDeleteClipping={deleteClipping} onRestoreClipping={restoreClipping} onUpdateClipping={updateClipping} onCopyClipping={copyClipping} onCreateReview={openReviewDraft} onCopyAnnotation={copyAnnotation} onExportAnnotations={exportAnnotations} onDeleteAnnotation={deleteAnnotation} onRestoreTrash={restoreTrashEntry} onDeleteTrash={deleteTrashEntry} onManageCustom={setManageDocumentId} onOpenReview={() => changeView("review")} onBatchOrganize={batchOrganizeDocuments} onBatchDelete={batchDeleteDocuments} onRunLinkAudit={runLinkAudit} collections={profile.collections} /><LazyRouteHeading /></Suspense>}

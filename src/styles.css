@@ -2667,11 +2667,6 @@ input[type="range"] {
     border-radius: 15px;
   }
 
-  .filter-row {
-    overflow-x: auto;
-    padding-bottom: 2px;
-  }
-
   .documents-grid,
   .parts-grid {
     grid-template-columns: 1fr;
@@ -4250,38 +4245,17 @@ input[type="range"] {
   white-space: nowrap;
 }
 
+/* Every filter is in view: the row wraps instead of scrolling. */
 .filter-row {
-  position: relative;
-  overflow-x: auto;
+  flex-wrap: wrap;
   padding: 3px 0 9px;
-  scroll-padding-inline: 8px;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-}
-
-.filter-row::-webkit-scrollbar {
-  display: none;
-}
-
-/* Edge fades show that the chip row scrolls, only on the side with more chips. */
-.filter-row[data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
-}
-
-.filter-row[data-fade-start="true"] {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px);
-  mask-image: linear-gradient(90deg, transparent, #000 44px);
-}
-
-.filter-row[data-fade-start="true"][data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent);
 }
 
 .filter-row button {
-  min-width: 38px;
-  min-height: 37px;
+  position: relative;
+  min-width: 44px;
+  max-width: 100%;
+  min-height: 44px;
   flex: 0 0 auto;
   padding: 7px 12px;
   border: 1px solid var(--line);
@@ -4291,8 +4265,21 @@ input[type="range"] {
   cursor: pointer;
   font-size: 0.75rem;
   font-weight: 800;
-  scroll-snap-align: start;
-  white-space: nowrap;
+  text-align: left;
+}
+
+.filter-row .ui-select {
+  flex: 1 1 12rem;
+}
+
+.filter-row .ui-select.active {
+  border-color: var(--navy);
+  box-shadow: inset 0 0 0 1px var(--navy);
+}
+
+[data-theme="dark"] .filter-row .ui-select.active {
+  border-color: var(--gold);
+  box-shadow: inset 0 0 0 1px var(--gold);
 }
 
 .filter-row button.active {
@@ -4313,21 +4300,27 @@ input[type="range"] {
     border-color: var(--gold);
     background: var(--gold);
   }
-}
 
-/* Wide screens have room for every chip: wrap instead of hiding Parts. */
-@media (min-width: 741px) {
-  .filter-row { flex-wrap: wrap; overflow: visible; }
-  .filter-row[data-fade-start][data-fade-end] { -webkit-mask-image: none; mask-image: none; }
+  [data-theme="system"] .filter-row .ui-select.active {
+    border-color: var(--gold);
+    box-shadow: inset 0 0 0 1px var(--gold);
+  }
 }
 
 .library-results-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px 7px;
   margin: 9px 1px 14px;
   color: var(--ink-faint);
-  font-size: 0.74rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.library-results-meta .text-button {
+  min-height: 44px;
+  font-size: 0.78rem;
 }
 
 .library-correction {
@@ -8297,8 +8290,9 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 
 /* Wave 8: search facets, notebook mistake results */
 .library-facets { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 13px; }
-.library-facets button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--paper); color: var(--ink-soft); font-size: 0.68rem; font-weight: 750; }
-.library-facets button strong { color: var(--ink); font-size: 0.7rem; }
+.library-facets button { position: relative; display: inline-flex; min-height: 32px; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--paper); color: var(--ink-soft); font-size: 0.75rem; font-weight: 750; text-align: left; }
+.library-facets button strong { color: var(--ink); }
+@media (pointer: coarse) { .library-facets button { min-height: 44px; } }
 
 /* Issue 52: iPhone-sized (44px) Library targets and a quieter card corner. */
 @media (max-width: 740px) {
@@ -8306,14 +8300,13 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   .library-search button { width: 44px; height: 44px; }
   .library-search .search-save { min-width: 44px; min-height: 44px; }
   .library-search-tips.is-searching { display: none; }
-  .filter-row button { min-width: 44px; }
-  .filter-row button,
   .library-facets button,
   .search-chip button { min-height: 44px; }
-  /* Part facets stay on one scrolling line instead of four rows of chips. */
+  /* Part facets stay on one scrolling line instead of a screen of chips; a
+     long name takes a second line in its own chip. */
   .library-facets { flex-wrap: nowrap; margin-right: -16px; padding: 2px 16px 4px 0; overflow-x: auto; scrollbar-width: none; }
   .library-facets::-webkit-scrollbar { display: none; }
-  .library-facets button { flex: 0 0 auto; }
+  .library-facets button { max-width: min(17rem, 78vw); flex: 0 0 auto; }
   .search-chip button + button { min-width: 44px; justify-content: center; }
   .empty-state-actions .button { min-height: 44px; }
   .library-view-controls > div button { width: 44px; height: 44px; }
