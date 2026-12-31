@@ -23,11 +23,13 @@ import {
   Volume2,
   WifiOff,
 } from "lucide-react";
+import LessonPassages from "./LessonPassages.jsx";
 import PhoneLocalAiSettings from "./PhoneLocalAiSettings";
 import TutorConfirmDialog from "./TutorConfirmDialog.jsx";
 import TutorSheet from "./TutorSheet.jsx";
 import { fitQuestionBox, holdLatest, useTutorDock } from "../hooks/useTutorDock.js";
 import { useScrollableRegions } from "../lib/useScrollableRegions.js";
+import { passagesToShow, searchFailed } from "../lib/lessonPassages.js";
 import { revealFocusedField } from "../lib/revealField.js";
 import { useMediaQuery } from "../lib/useMediaQuery.js";
 import { scrollBehavior } from "../lib/motion.js";
@@ -52,13 +54,13 @@ import { useTutorMath, useTutorMathFor } from "../hooks/useTutorMath.js";
 import "../phone-local-ai-tutor.css";
 
 export const PHONE_TUTOR_MODES = Object.freeze([
-  { id: "explain", label: "Explain", task: "explain", prompt: "Explain the selected material with intuition, one concrete example, common mistakes, and interview trade-offs.", description: "Concepts, mechanics, pitfalls, and senior-level judgment." },
-  { id: "socratic", label: "Socratic", task: "socratic", prompt: "Teach this with one focused Socratic question at a time. Begin by checking what I already understand.", description: "Guided questioning without revealing the answer too early." },
-  { id: "quiz", label: "Quiz", task: "quiz", prompt: "Create a concise 3-question quiz grounded in the selected material. Test recall, application, and one misconception.", description: "A locally validated interactive quiz.", structured: true },
-  { id: "flashcards", label: "Flashcards", task: "flashcards", prompt: "Create up to 6 atomic active-recall flashcards from the selected material. Prefer reasoning over copied definitions.", description: "Review-ready card drafts you choose before saving.", structured: true },
-  { id: "interview", label: "Interview", task: "interview", prompt: "Interview me at senior engineer depth. Ask one question, then probe assumptions, trade-offs, failure handling, and measurement.", description: "Practice concise SDE-II/SDE-III technical reasoning." },
-  { id: "summarize", label: "Summarize", task: "summarize", prompt: "Summarize the selected material faithfully: core ideas, formulas, assumptions, pitfalls, and a short recall checklist.", description: "A compact revision guide generated on this device." },
-  { id: "study-plan", label: "Study plan", task: "study_plan", prompt: "Create a concise plan with up to 4 sequenced milestones, realistic activities, time estimates, and evidence of mastery.", description: "A locally validated, dependency-aware plan.", structured: true },
+  { id: "explain", label: "Explain", action: "Explain", task: "explain", prompt: "Explain the selected material with intuition, one concrete example, common mistakes, and interview trade-offs.", description: "Concepts, mechanics, pitfalls, and senior-level judgment." },
+  { id: "socratic", label: "Socratic", action: "Start Socratic", task: "socratic", prompt: "Teach this with one focused Socratic question at a time. Begin by checking what I already understand.", description: "Guided questioning without revealing the answer too early." },
+  { id: "quiz", label: "Quiz", action: "Make a quiz", task: "quiz", prompt: "Create a concise 3-question quiz grounded in the selected material. Test recall, application, and one misconception.", description: "A locally validated interactive quiz.", structured: true },
+  { id: "flashcards", label: "Flashcards", action: "Make flashcards", task: "flashcards", prompt: "Create up to 6 atomic active-recall flashcards from the selected material. Prefer reasoning over copied definitions.", description: "Review-ready card drafts you choose before saving.", structured: true },
+  { id: "interview", label: "Interview", action: "Start interview", task: "interview", prompt: "Interview me at senior engineer depth. Ask one question, then probe assumptions, trade-offs, failure handling, and measurement.", description: "Practice concise SDE-II/SDE-III technical reasoning." },
+  { id: "summarize", label: "Summarize", action: "Summarize", task: "summarize", prompt: "Summarize the selected material faithfully: core ideas, formulas, assumptions, pitfalls, and a short recall checklist.", description: "A compact revision guide generated on this device." },
+  { id: "study-plan", label: "Study plan", action: "Make a study plan", task: "study_plan", prompt: "Create a concise plan with up to 4 sequenced milestones, realistic activities, time estimates, and evidence of mastery.", description: "A locally validated, dependency-aware plan.", structured: true },
 ]);
 
 const DEPTHS = Object.freeze([
@@ -86,6 +88,10 @@ const MAX_CONTEXT_CHARS = 4_800;
 const MAX_PROMPT_CHARS = 1_800;
 const MAX_SESSION_MESSAGES = 30;
 const MAX_HISTORY_MESSAGES = 2;
+// A question without a model finds passages; its turns carry this as `task`.
+const PASSAGES_TASK = "passages";
+const PASSAGE_SEARCH = Object.freeze({ maxPassages: 8, maxPassagesPerDocument: 3 });
+const PASSAGES_EXAMPLE = "What is backpropagation?";
 // The small model gets three of the Mac tutor's follow-ups (TFEAT-02).
 const PHONE_FOLLOW_UPS = ANSWER_FOLLOW_UPS.filter((item) => ["simpler", "quiz", "flashcards"].includes(item.id));
 
@@ -390,10 +396,13 @@ const AssistantResult = ({ message, views, onCreateFlashcardDrafts, onNavigateSo
   return <SafeResponse text={message.content} citations={message.citations} sources={message.sources} onNavigateSource={onNavigateSource} onCopy={onCopy} />;
 };
 
-const outboundHistory = (history) => selectCompletedPhoneHistory(history, MAX_HISTORY_MESSAGES)
+const turnLabel = (task) => (task === PASSAGES_TASK ? "Find in lessons" : PHONE_TUTOR_MODES.find((mode) => mode.task === task)?.label || "Tutor");
+
+// Passages, and the question that found them, are no conversation with the model.
+const outboundHistory = (history) => selectCompletedPhoneHistory(history.filter((message) => message.task !== PASSAGES_TASK), MAX_HISTORY_MESSAGES)
   .map((message) => ({ ...message, content: cleanText(message.content, 600) }));
 
-export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", initialModeId = "", initialFocus = false, insertPrompt = null, onInsertConsumed, retrieveLibrary, engine: providedEngine, initialHistory = [], onHistoryChange, onNavigateSource, onCreateFlashcardDrafts, onSaveAnswerNote, onNotify, onInteractionChange, speech = null }) {
+export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", initialModeId = "", initialFocus = false, insertPrompt = null, onInsertConsumed, retrieveLibrary, engine: providedEngine, initialHistory = [], onHistoryChange, onNavigateSource, onSearchLibrary, onCreateFlashcardDrafts, onSaveAnswerNote, onNotify, onInteractionChange, speech = null }) {
   const engine = useMemo(() => providedEngine || getPhoneLocalAiEngine(), [providedEngine]);
   // KaTeX loads while the learner reads or types, not when the first answer arrives.
   useTutorMath();
@@ -439,6 +448,10 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
   // structured mode or answer needs them, and are then cached (#94).
   const [resultViews, setResultViews] = useState(null);
   const [requestState, setRequestState] = useState({ status: "idle", message: "" });
+  // A search of the lessons is no request to a model: it runs beside a model's
+  // download, and ending it ends nothing else.
+  const [search, setSearch] = useState({ status: "idle", message: "", question: "" });
+  const searchRef = useRef(null);
   const [streamingText, setStreamingText] = useState("");
   const [pendingSearch, setPendingSearch] = useState(null);
   const [sourceWarning, setSourceWarning] = useState("");
@@ -511,7 +524,10 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
   const interactionLocked = busy || Boolean(pendingSearch);
   const lifecycleLocked = interactionLocked || engineStatus.state === "loading" || engineStatus.state === "releasing" || engineStatus.state === "deleting";
   const fitAlert = engineStatus.loaded && Boolean(prompt.trim()) && !requestFit.fits;
-  const ready = engineStatus.loaded && !busy && requestState.status !== "awaiting-search" && Boolean(prompt.trim()) && prompt.trim().length <= MAX_PROMPT_CHARS && requestFit.fits;
+  const searching = search.status === "running";
+  const ready = engineStatus.loaded && !busy && !searching && requestState.status !== "awaiting-search" && Boolean(prompt.trim()) && prompt.trim().length <= MAX_PROMPT_CHARS && requestFit.fits;
+
+  const canFindPassages = !engineStatus.loaded && !interactionLocked && typeof retrieveLibrary === "function" && Boolean(prompt.trim());
 
   const clearStreaming = useCallback(() => {
     if (streamFrameRef.current) cancelAnimationFrame(streamFrameRef.current);
@@ -569,6 +585,8 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
   useEffect(() => () => {
     if (streamFrameRef.current) cancelAnimationFrame(streamFrameRef.current);
     controllerRef.current?.abort();
+    searchRef.current?.controller.abort();
+    searchRef.current = null;
     engine.cancel?.();
     const pending = pendingSearchRef.current;
     pendingSearchRef.current = null;
@@ -650,6 +668,18 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
     if (!article) return;
     answerFocusIdRef.current = "";
     article.focus({ preventScroll: true });
+  }, [history]);
+  // Passages take the focus where they start, just under the top bar. An
+  // answer to a typed question leaves it in the box.
+  const passagesFocusIdRef = useRef("");
+  useEffect(() => {
+    const id = passagesFocusIdRef.current;
+    passagesFocusIdRef.current = "";
+    const article = id && [...document.querySelectorAll(".phone-tutor__message[data-message-id]")].find((node) => node.dataset.messageId === id);
+    if (!article) return;
+    article.focus({ preventScroll: true });
+    const topbar = Math.max(0, document.querySelector(".app-topbar")?.getBoundingClientRect().bottom ?? 0);
+    window.scrollBy({ top: article.getBoundingClientRect().top - topbar - 12, behavior: scrollBehavior() });
   }, [history]);
 
   // Returning within the release grace period keeps the loaded model.
@@ -750,9 +780,10 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
   }, [clearStreaming]);
 
   const run = useCallback(async (spec, { appendUser = true } = {}) => {
-    if (controllerRef.current) return;
+    if (controllerRef.current || searchRef.current) return;
     const controller = new AbortController();
     controllerRef.current = controller;
+    setSearch({ status: "idle", message: "", question: "" });
     // A new question stops an answer being read aloud.
     stopTutorSpeech();
     let effectiveSpec = spec;
@@ -870,6 +901,62 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
     }
   }, [clearStreaming, engine, finalize, normalizedSources, queueStreamingText, retrieveLibrary, stopTutorSpeech]);
 
+  // Without a model, or while one still loads, a question finds passages in
+  // the lessons. An unanswered question's turn is replaced by the next one.
+  const findPassages = async (question) => {
+    if (searchRef.current || controllerRef.current || !question) return;
+    const current = { controller: new AbortController(), messageId: createId() };
+    searchRef.current = current;
+    stopTutorSpeech();
+    const unanswered = activeUserMessageIdRef.current;
+    activeUserMessageIdRef.current = current.messageId;
+    revealTurnRef.current = true;
+    setHistory((messages) => [
+      ...messages.filter((message) => message.id !== unanswered),
+      { id: current.messageId, role: "user", task: PASSAGES_TASK, mode: currentMode.id, content: question, data: null, citations: [], sources: [] },
+    ].slice(-MAX_SESSION_MESSAGES));
+    setRequestState({ status: "idle", message: "" });
+    setSearch({ status: "running", message: "Searching your lessons…", question });
+    let passages = [];
+    let problem = "";
+    try {
+      const { passages: found, trace } = await retrieveLibrary(question, { signal: current.controller.signal, ...PASSAGE_SEARCH });
+      passages = passagesToShow(found, trace?.query?.terms || []);
+      if (searchFailed({ passages, trace })) problem = "Your lessons couldn't be searched. Reconnect and try again.";
+    } catch (error) {
+      problem = libraryUnavailableReason(error) || cleanText(learnerErrorText(error, "The search stopped because of a problem in Lumen. Try again."), 500);
+    }
+    // Cancelled, or the tutor was left.
+    if (searchRef.current !== current) return;
+    searchRef.current = null;
+    if (!passages.length) {
+      setSearch(problem
+        ? { status: "error", message: problem, question }
+        : { status: "empty", message: "No passage matches. Try other words, or search the library.", question });
+      return;
+    }
+    const turn = { id: createId(), role: "assistant", task: PASSAGES_TASK, passages, content: "", sources: [], citations: [] };
+    activeUserMessageIdRef.current = null;
+    passagesFocusIdRef.current = turn.id;
+    setHistory((messages) => [...messages, turn].slice(-MAX_SESSION_MESSAGES));
+    setPrompt((text) => (text.trim() === question ? "" : text));
+    setSearch({ status: "idle", message: "", question: "" });
+  };
+
+  // Ends the search alone, never a model's download. The question's turn goes
+  // and its text stays in the box.
+  const cancelSearch = () => {
+    const current = searchRef.current;
+    if (!current) return;
+    searchRef.current = null;
+    current.controller.abort();
+    activeUserMessageIdRef.current = null;
+    const focusIsLeaving = cancelButtonRef.current?.contains(document.activeElement);
+    setHistory((messages) => messages.filter((message) => message.id !== current.messageId));
+    setSearch({ status: "idle", message: "", question: "" });
+    if (focusIsLeaving) globalThis.setTimeout?.(focusPrompt, 0);
+  };
+
   // A follow-up overrides the prompt, mode and retrieval words; it never
   // arms the web.
   const createSpec = (userMessageId = createId(), overrides = {}) => {
@@ -903,6 +990,10 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
 
   const submit = (event) => {
     event?.preventDefault?.();
+    if (canFindPassages) {
+      void findPassages(prompt.trim());
+      return;
+    }
     if (!ready) return;
     const spec = createSpec();
     lastRequestRef.current = spec;
@@ -910,7 +1001,7 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
   };
 
   // A follow-up runs at once when the model is loaded and it fits;
-  // otherwise its question is put in the box, where the reason shows.
+  // otherwise its question is put in the box.
   const focusCancelRef = useRef(false);
   const cancelButtonRef = useRef(null);
   const runFollowUp = (message, item) => {
@@ -998,14 +1089,15 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
     setPrompt(cleanText(lastQuestion.content, MAX_PROMPT_CHARS));
     setRequestState({ status: "idle", message: "" });
   };
-  // Esc stops a running answer from anywhere in this tutor, except from the
+  // Esc stops a running answer or search from anywhere in this tutor, except from the
   // Clear dialog or an open disclosure.
   const stopOnEscape = (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented || !busy || confirmClearOpen) return;
+    if (event.key !== "Escape" || event.defaultPrevented || !(busy || searching) || confirmClearOpen) return;
     if (event.target?.closest?.("details[open], [role='dialog'], [role='alertdialog']")) return;
     event.preventDefault();
     event.stopPropagation();
-    cancel();
+    if (searching) cancelSearch();
+    else cancel();
   };
 
   const jumpLabel = busy && streamingText && !endInView
@@ -1155,12 +1247,14 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
         </aside>
 
         <section className="phone-tutor__conversation" aria-label="Conversation">
-          {history.length === 0 && !streamingText ? <div className="phone-tutor__welcome"><Cpu size={27} aria-hidden="true" /><h3>What would you like to learn?</h3><p>Ask a short question or choose a study mode.</p></div> : (
+          {history.length === 0 && !streamingText ? <div className="phone-tutor__welcome"><Cpu size={27} aria-hidden="true" /><h3>What would you like to learn?</h3><p>{engineStatus.loaded ? "Ask a short question or choose a study mode." : "Ask a question and Lumen shows the passages in your lessons that match. For a written answer, load the small model."}</p></div> : (
             <div className="phone-tutor__messages" aria-live="polite" aria-relevant="additions">
-              {history.map((message, index) => (
+              {history.map((message, index) => (message.passages ? (
+                <LessonPassages message={message} downloading={engineStatus.state === "loading"} onNavigateSource={onNavigateSource} onNotify={onNotify} key={message.id} />
+              ) : (
                 <article className={`phone-tutor__message is-${message.role}`} key={message.id} data-message-id={message.id} tabIndex={message.role === "assistant" ? -1 : undefined}>
-                  <h3 className="visually-hidden">{message.role === "assistant" ? "On-device answer" : "Your question"}, {PHONE_TUTOR_MODES.find((mode) => mode.task === message.task)?.label || "Tutor"}</h3>
-                  <div className="phone-tutor__message-meta"><span><strong>{message.role === "assistant" ? "On-device Lite" : "You"}</strong><small>{PHONE_TUTOR_MODES.find((mode) => mode.task === message.task)?.label || "Tutor"}</small></span>{message.role === "assistant" && <div className="phone-tutor__message-actions"><button type="button" aria-label="Copy this on-device answer" onClick={() => copyMessage(message)}><Copy size={14} aria-hidden="true" />{copiedMessageId === message.id ? "Copied" : "Copy"}</button>{typeof onSaveAnswerNote === "function" && <button type="button" aria-label={savedNoteMessageIds.has(message.id) ? "Saved to notes" : "Save to notes: this answer becomes a labeled AI note in your notebook"} disabled={savedNoteMessageIds.has(message.id)} onClick={() => saveMessageNote(message)}><NotebookPen size={14} aria-hidden="true" />{savedNoteMessageIds.has(message.id) ? "Saved" : "Save"}</button>}{message.requestUserMessageId === lastRequestRef.current?.userMessageId && <button type="button" aria-label="Regenerate this on-device answer" disabled={interactionLocked || !engineStatus.loaded} onClick={() => regenerate(message)}><RotateCcw size={14} aria-hidden="true" />Regenerate</button>}{listenControls(message)}</div>}</div>
+                  <h3 className="visually-hidden">{message.role === "assistant" ? "On-device answer" : "Your question"}, {turnLabel(message.task)}</h3>
+                  <div className="phone-tutor__message-meta"><span><strong>{message.role === "assistant" ? "On-device Lite" : "You"}</strong><small>{turnLabel(message.task)}</small></span>{message.role === "assistant" && <div className="phone-tutor__message-actions"><button type="button" aria-label="Copy this on-device answer" onClick={() => copyMessage(message)}><Copy size={14} aria-hidden="true" />{copiedMessageId === message.id ? "Copied" : "Copy"}</button>{typeof onSaveAnswerNote === "function" && <button type="button" aria-label={savedNoteMessageIds.has(message.id) ? "Saved to notes" : "Save to notes: this answer becomes a labeled AI note in your notebook"} disabled={savedNoteMessageIds.has(message.id)} onClick={() => saveMessageNote(message)}><NotebookPen size={14} aria-hidden="true" />{savedNoteMessageIds.has(message.id) ? "Saved" : "Save"}</button>}{message.requestUserMessageId === lastRequestRef.current?.userMessageId && <button type="button" aria-label="Regenerate this on-device answer" disabled={interactionLocked || !engineStatus.loaded} onClick={() => regenerate(message)}><RotateCcw size={14} aria-hidden="true" />Regenerate</button>}{listenControls(message)}</div>}</div>
                   {message.role === "assistant" ? <AssistantResult message={{ ...message, sources: message.sources || [], citations: message.citations || [] }} views={resultViews} onCreateFlashcardDrafts={onCreateFlashcardDrafts} onNavigateSource={onNavigateSource} onCopy={(copied) => onNotify?.(copied ? "Code copied." : "This browser did not allow clipboard access.", copied ? "success" : "error")} /> : <p className="phone-tutor__user-text">{message.content}</p>}
                   {message.role === "assistant" && <EvidenceDetails message={{ ...message, sources: message.sources || [], citations: message.citations || [] }} onNavigateSource={onNavigateSource} />}
                   {message.role === "assistant" && index === history.length - 1 && !message.data && !busy && !streamingText && (
@@ -1169,12 +1263,12 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
                     </div>
                   )}
                 </article>
-              ))}
+              )))}
             </div>
           )}
 
           {streamingText && <article className="phone-tutor__message is-assistant is-streaming" aria-label="Streaming on-device answer" tabIndex={-1} ref={streamingArticleRef}><div className="phone-tutor__message-meta"><span><strong>On-device Lite</strong><small>Generating token by token…</small></span></div><SafeResponse text={streamingText} sources={streamingSources} onNavigateSource={onNavigateSource} onCopy={(copied) => onNotify?.(copied ? "Code copied." : "This browser did not allow clipboard access.", copied ? "success" : "error")} streaming /></article>}
-          {busy && <div className="phone-tutor__working" role="status"><span><LoaderCircle className="spin" size={18} aria-hidden="true" />{requestState.message}</span><button type="button" ref={cancelButtonRef} onClick={cancel}><CircleStop size={16} aria-hidden="true" /> Cancel</button></div>}
+          {(busy || searching) && <div className="phone-tutor__working" role="status"><span><LoaderCircle className="spin" size={18} aria-hidden="true" />{searching ? search.message : requestState.message}</span><button type="button" ref={cancelButtonRef} onClick={searching ? cancelSearch : cancel}><CircleStop size={16} aria-hidden="true" /> Cancel</button></div>}
 
           {pendingSearch && <section className="phone-tutor__search-consent" aria-labelledby="phone-search-title">
             <div><Search size={20} aria-hidden="true" /><div><h3 id="phone-search-title">Approve this exact web search?</h3><p>{pendingSearch.reason}</p></div></div>
@@ -1184,6 +1278,9 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
           </section>}
 
           {["error", "cancelled", "declined", "success"].includes(requestState.status) && requestState.message && <div className={`phone-tutor__request-state is-${requestState.status}`} role={requestState.status === "error" ? "alert" : "status"}>{requestState.status === "error" && <AlertTriangle size={18} aria-hidden="true" />}<span>{requestState.message}</span>{["error", "cancelled"].includes(requestState.status) && lastRequestRef.current && <button type="button" disabled={!engineStatus.loaded || !requestFit.fits} title={!engineStatus.loaded ? "Load the on-device model again before retrying" : !requestFit.fits ? requestFit.message : undefined} onClick={retry}><RefreshCw size={15} aria-hidden="true" /> Retry</button>}</div>}
+          {["empty", "error"].includes(search.status) && <div className={`phone-tutor__request-state is-${search.status}`} role={search.status === "error" ? "alert" : "status"}>{search.status === "error" && <AlertTriangle size={18} aria-hidden="true" />}<span>{search.message}</span>{search.status === "error"
+            ? <button type="button" onClick={() => findPassages(search.question)}><RefreshCw size={15} aria-hidden="true" /> Retry</button>
+            : onSearchLibrary && <button type="button" onClick={() => onSearchLibrary(search.question)}><Search size={15} aria-hidden="true" /> Search the library</button>}</div>}
           <div className="phone-tutor__conversation-end" ref={conversationEndRef} aria-hidden="true" />
           {jumpLabel && <button className="phone-tutor__jump" type="button" onClick={jumpToLatest}><ArrowDown size={16} aria-hidden="true" /> {jumpLabel}</button>}
         </section>
@@ -1192,17 +1289,16 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
       <form className="phone-tutor__composer" onSubmit={submit} ref={composerRef} aria-label="Ask On-device Lite">
         <label className="visually-hidden" htmlFor={promptId}>What should the on-device tutor help you learn?</label>
         <div className="phone-tutor__ask">
-          <textarea ref={promptFieldRef} id={promptId} rows={1} maxLength={MAX_PROMPT_CHARS} value={prompt} readOnly={interactionLocked} placeholder={currentMode.prompt} onChange={(event) => { setPrompt(event.target.value); if (["error", "cancelled", "declined"].includes(requestState.status)) setRequestState({ status: "idle", message: "" }); }} aria-describedby={keyHint ? keyHintId : undefined} onKeyDown={onPromptKeyDown} />
-          <button className="phone-tutor__primary phone-tutor__send" type="submit" disabled={!ready} aria-describedby={!engineStatus.loaded || fitAlert ? reasonId : undefined}><Send size={17} aria-hidden="true" /><span className="phone-tutor__send-label">Generate {currentMode.label}</span></button>
+          <textarea ref={promptFieldRef} id={promptId} rows={1} maxLength={MAX_PROMPT_CHARS} value={prompt} readOnly={interactionLocked} placeholder={engineStatus.loaded ? currentMode.prompt : PASSAGES_EXAMPLE} onChange={(event) => { setPrompt(event.target.value); if (["empty", "error"].includes(search.status)) setSearch({ status: "idle", message: "", question: "" }); if (["error", "cancelled", "declined"].includes(requestState.status)) setRequestState({ status: "idle", message: "" }); }} aria-describedby={keyHint ? keyHintId : undefined} onKeyDown={onPromptKeyDown} />
+          <button className="phone-tutor__primary phone-tutor__send" type="submit" disabled={!(engineStatus.loaded ? ready : canFindPassages)} aria-describedby={fitAlert ? reasonId : undefined}>{engineStatus.loaded ? <Send size={17} aria-hidden="true" /> : <Search size={17} aria-hidden="true" />}<span className="phone-tutor__send-label">{engineStatus.loaded ? currentMode.action : "Find in lessons"}</span></button>
         </div>
         <div className="phone-tutor__composer-meta">
           <button className="phone-tutor__options" type="button" aria-haspopup="dialog" aria-expanded={optionsOpen} onClick={() => setOptionsOpen(true)}><SlidersHorizontal size={16} aria-hidden="true" />Options{allowSearch && <small> · web on</small>}</button>
           {engineStatus.loaded && !prompt.trim() && !interactionLocked && <button className="phone-tutor__suggest" type="button" title={currentMode.prompt} onClick={() => { setPrompt(currentMode.prompt); focusPrompt(); }}><Sparkles size={16} aria-hidden="true" /><span>Use suggestion</span></button>}
           {keyHint && <span className="phone-tutor__key-hint" id={keyHintId}>{keyHint}</span>}
-          {prompt.trim() && <span className="phone-tutor__count">{prompt.trim().length.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()}</span>}
+          {/* A question for the search is short; its row has no room for a count. */}
+          {prompt.trim().length > (engineStatus.loaded ? 0 : MAX_PROMPT_CHARS * 0.9) && <span className="phone-tutor__count">{prompt.trim().length.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()}</span>}
         </div>
-        {/* Linked from Send; drawn once there is a question to send. */}
-        {!engineStatus.loaded && <p className={`phone-tutor__disabled-reason${prompt.trim() ? "" : " visually-hidden"}`} id={reasonId}>Load the model above to start.</p>}
         {fitAlert && <p className="phone-tutor__disabled-reason" id={reasonId} role="alert">{requestFit.message}</p>}
       </form>
 
@@ -1221,6 +1317,9 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
           setConfirmClearOpen(false);
           activeUserMessageIdRef.current = null;
           stopTutorSpeech();
+          searchRef.current?.controller.abort();
+          searchRef.current = null;
+          setSearch({ status: "idle", message: "", question: "" });
           setHistory([]);
           lastRequestRef.current = null;
           setRequestState({ status: "idle", message: "" });

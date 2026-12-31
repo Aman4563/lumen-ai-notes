@@ -78,6 +78,27 @@
 .phone-tutor__context-fit { margin: 10px 0 0; padding: 9px 10px; border-radius: 9px; background: var(--paper-3); color: var(--ink-soft); font-size: .69rem; line-height: 1.45; }
 .phone-tutor__context-fit p { margin: 0; }
 .phone-tutor__context-fit ul { margin: 7px 0 0; padding-left: 18px; }
+/* Passages a question found in the lessons: the lesson's own text in the
+   lesson page's own type, so that it doesn't read as an answer. */
+.phone-tutor__message.is-passages { padding-bottom: 5px; background: var(--paper-2); }
+.phone-tutor__passages-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; margin-bottom: 9px; }
+.phone-tutor__passages-head h3 { margin: 0; font-size: 1rem; }
+.phone-tutor__passages-head small, .phone-tutor__passages-note { color: var(--ink-soft); font-size: .78rem; }
+.phone-tutor__passages-note { margin: 0; padding: 10px 2px; border-top: 1px solid var(--line); }
+.phone-tutor__passage { border-top: 1px solid var(--line); }
+.phone-tutor__passage > summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 2px; list-style: none; cursor: pointer; }
+.phone-tutor__passage > summary::-webkit-details-marker { display: none; }
+.phone-tutor__passage > summary > svg { flex: 0 0 auto; color: var(--teal); transition: transform 160ms ease; }
+.phone-tutor__passage[open] > summary > svg { transform: rotate(90deg); }
+.phone-tutor__passage > summary > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 9px; min-width: 0; }
+.phone-tutor__passage > summary strong { font-size: .92rem; line-height: 1.35; }
+.phone-tutor__passage > summary small { color: var(--ink-soft); font-size: .78rem; }
+.phone-tutor__passage > .markdown-body { padding: 3px 2px 0; font-size: 1.03rem; line-height: 1.65; }
+.phone-tutor__passage > .markdown-body :is(h1, h2, h3, h4, h5) { margin: 1.1em 0 .5em; padding: 0; border: 0; font-size: 1.05em; }
+.phone-tutor__passage > .markdown-body .code-label { font-size: .75rem; }
+.phone-tutor__passage > .markdown-body .code-copy { min-width: 62px; min-height: 44px; }
+.phone-tutor__passage > .markdown-body :is(th, td, pre) { font-size: .8rem; }
+.phone-tutor__passage > button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; margin: 0 0 12px; padding: 8px 13px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--ink); background: var(--paper); font-size: .85rem; font-weight: 720; cursor: pointer; }
 .phone-tutor__user-text { margin: 0; white-space: pre-wrap; line-height: 1.55; }
 .phone-tutor__safe-response { min-width: 0; overflow-x: auto; font-size: .9rem; line-height: 1.62; }
 .phone-tutor__safe-response > :first-child { margin-top: 0; }
@@ -206,6 +227,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .phone-tutor .spin { animation: none; }
+  .phone-tutor__passage > summary > svg { transition: none; }
 }
 
 /* Model headings start at h4 below the per-message heading; keep sizes. */
@@ -287,5 +309,14 @@
 }
 
 @media (max-width: 719px) {
-  .phone-tutor__send-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .is-loaded .phone-tutor__send-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* Without a model the button's words show at every width: it sits in the
+     row with Options, under the whole width of the question. Moved here, not
+     in the page, so that it keeps the focus when a model has loaded. */
+  .phone-tutor:not(.is-loaded) .phone-tutor__composer { display: flex; flex-wrap: wrap; align-items: center; }
+  .phone-tutor:not(.is-loaded) .phone-tutor__ask { display: contents; }
+  .phone-tutor:not(.is-loaded) .phone-tutor__composer textarea { flex: 1 0 100%; }
+  .phone-tutor:not(.is-loaded) .phone-tutor__composer-meta { flex: 1 1 auto; container-type: normal; }
+  .phone-tutor:not(.is-loaded) .phone-tutor__send { order: 1; min-height: 44px; padding-inline: 13px; font-size: .92rem; }
 }

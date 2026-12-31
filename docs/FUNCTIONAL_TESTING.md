@@ -5104,3 +5104,18 @@ answer. A question longer than On-device Lite's box takes stays where it is.
 `src/lib/tutorEngine.test.mjs` covers the choice;
 `LUMEN_AI_UI_CASES=no-server npm run audit:ai-ui` covers the switch on three
 kinds of hosts, typing while the check runs, and a browser without storage.
+
+**A question finds passages without a model.** On-device Lite could not do
+anything before its 710 MB download. Its button now reads "Find in lessons"
+until a model is loaded, also while one downloads: it searches the lessons and
+the learner's own notes on the device and shows up to four passages, word for
+word, the first one open, as the lesson page draws them. A turn of passages has
+none of an answer's controls and never reaches the model as conversation. On 32
+questions, 16 of them not looked at while choosing the order, 85 of the 125
+passages shown fit the question, and the first one did for 26. An index or a
+lesson that can't be read is not called "no match", and ending a search never
+ends a download. With a model the button names what it does ("Make a quiz").
+`src/lib/lessonPassages.test.mjs` covers the choice of passages;
+`LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui` covers the
+states, the app's own lessons, a blocked index, a note with a script in it, odd
+questions, axe and the sizes at 320, 390 and 1440 px.

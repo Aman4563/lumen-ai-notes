@@ -117,6 +117,7 @@ export default function AiLearningStudio(props) {
             initialHistory={props.phoneSessionHistory}
             onHistoryChange={props.onPhoneSessionHistoryChange}
             onNavigateSource={props.onNavigateSource}
+            onSearchLibrary={props.onSearchLibrary}
             onCreateFlashcardDrafts={props.onCreateFlashcardDrafts}
             onSaveAnswerNote={props.onSaveAnswerNote}
             speech={props.speech}

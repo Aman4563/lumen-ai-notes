@@ -26,6 +26,9 @@ Primary sources:
 
 ## What is genuinely local
 
+Without a loaded model a question runs no inference at all: the library search below
+shows up to four matching passages word for word. That needs no WebGPU.
+
 After model files are cached, inference happens in the browser through WebGPU. The prompt, selected lesson excerpt, bounded history, and generated answer are passed to a dedicated Web Worker and are not sent to an LLM API.
 
 The tutor's default **Library first** scope also stays local. It searches the

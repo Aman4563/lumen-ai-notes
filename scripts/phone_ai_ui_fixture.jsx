@@ -91,7 +91,19 @@ class AuditPhoneEngine {
     this.modelLoads += 1;
     this.state = "loading";
     onProgress?.({ progress: 0.5, text: "Loading mocked phone model…" });
-    await wait(10);
+    // Held, the download runs until the audit releases it or cancel() ends it.
+    if (this.holdNextLoad) {
+      this.holdNextLoad = false;
+      const cancelled = this.cancelCalls;
+      await Promise.race([new Promise((resolve) => { this.releaseLoad = resolve; }), wait(60_000)]);
+      if (this.cancelCalls > cancelled) {
+        this.state = "idle";
+        this.emitLifecycle();
+        throw Object.assign(new Error("Model loading was cancelled."), { code: "LOCAL_AI_CANCELLED" });
+      }
+    } else {
+      await wait(10);
+    }
     this.loaded = true;
     this.cached = true;
     this.state = "ready";
@@ -249,6 +261,10 @@ class AuditPhoneEngine {
 const engine = new AuditPhoneEngine();
 engine.navigations = [];
 engine.savedNotes = [];
+// Searches a question ran by itself, without a model, and what they find.
+engine.passageSearches = [];
+engine.librarySearches = [];
+engine.found = null;
 engine.consumedInserts = [];
 engine.notifications = [];
 window.__PHONE_AI_AUDIT__ = engine;
@@ -268,6 +284,18 @@ const retrieveLibrary = async (query, options = {}) => {
   if (engine.failNextRetrieval) {
     engine.failNextRetrieval = false;
     throw new WarmToolUnavailableError(new TypeError("Importing a module script failed."));
+  }
+  if (engine.breakNextRetrieval) {
+    engine.breakNextRetrieval = false;
+    throw new TypeError("Cannot read properties of undefined (reading 'raw')");
+  }
+  if (options.maxPassagesPerDocument === 3) {
+    engine.passageSearches.push({ query, maxPassages: options.maxPassages, signal: options.signal });
+    if (engine.holdNextRetrieval) {
+      engine.holdNextRetrieval = false;
+      await Promise.race([new Promise((resolve) => { engine.releaseRetrieval = resolve; }), wait(60_000)]);
+    }
+    if (engine.found) return engine.found;
   }
   const timeSensitive = /safari|latest|current/i.test(query);
   return {
@@ -297,6 +325,7 @@ const retrieveLibrary = async (query, options = {}) => {
 // Stable callbacks, as the app passes them: the host re-renders with the
 // speech hook's state.
 const navigateSource = (target, metadata) => engine.navigations.push({ documentId: target.documentId || target.id, anchor: metadata?.anchor || target.anchor });
+const searchLibrary = (query) => engine.librarySearches.push(query);
 const saveAnswerNote = (payload) => { engine.savedNotes.push(payload); return true; };
 const interactionChange = (locked) => engine.interactionStates.push(locked);
 const notify = (message, kind) => engine.notifications.push([message, kind]);
@@ -344,7 +373,7 @@ function AuditHost() {
   const speech = useSpeech({});
   const [insert, setInsert] = React.useState(null);
   setHostInsert = setInsert;
-  const tutor = <PhoneLocalAiTutor engine={engine} sources={sources} retrieveLibrary={retrieveLibrary} speech={speech} insertPrompt={insert} onInsertConsumed={insertConsumed} onNavigateSource={navigateSource} onSaveAnswerNote={saveAnswerNote} onInteractionChange={interactionChange} onNotify={notify} initialHistory={initialHistory} />;
+  const tutor = <PhoneLocalAiTutor engine={engine} sources={sources} retrieveLibrary={retrieveLibrary} speech={speech} insertPrompt={insert} onInsertConsumed={insertConsumed} onNavigateSource={navigateSource} onSearchLibrary={searchLibrary} onSaveAnswerNote={saveAnswerNote} onInteractionChange={interactionChange} onNotify={notify} initialHistory={initialHistory} />;
   return params.has("shell") ? <Shell>{tutor}</Shell> : tutor;
 }
 

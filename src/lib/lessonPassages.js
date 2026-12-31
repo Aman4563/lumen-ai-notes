@@ -1,0 +1,50 @@
+/**
+ * What a question shows of the lessons when no model is loaded: the passages
+ * the library search found, chosen and trimmed for reading. Pure functions; the
+ * search itself and its ranking are in libraryRetrieval.js.
+ */
+
+const MIN_PASSAGE_CHARS = 40;
+
+const withoutLeadingHeadings = (text) => String(text ?? "").replace(/^(?:\s*#{1,6}\s[^\n]*\n?)+/, "").trim();
+
+const words = (text) => String(text ?? "").toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+// The share of the search words in the passage's own heading, the last part of
+// its section, as whole words.
+const headingMatch = (section, terms) => {
+  const heading = ` ${words(String(section ?? "").split("›").at(-1))} `;
+  return terms.filter((term) => heading.includes(` ${words(term)} `)).length / Math.max(1, terms.length);
+};
+
+/**
+ * The passages to show, best first. For several lessons the first passage is
+ * only the title, so passages without text of their own are left out. A passage
+ * whose heading names the topic comes before one that only mentions it;
+ * otherwise the search's order holds. One lesson never fills the list.
+ */
+export const passagesToShow = (passages, terms = [], { limit = 4, perLesson = 2 } = {}) => {
+  const shownOf = new Map();
+  return (Array.isArray(passages) ? passages : [])
+    .map(({ id, documentId, title, section, anchor, text }, order) => ({
+      passage: { id, documentId, title, section, anchor, markdown: withoutLeadingHeadings(text) },
+      match: headingMatch(section, terms),
+      order,
+    }))
+    .filter(({ passage }) => passage.markdown.length >= MIN_PASSAGE_CHARS)
+    .sort((a, b) => b.match - a.match || a.order - b.order)
+    .map(({ passage }) => passage)
+    .filter(({ documentId }) => {
+      shownOf.set(documentId, (shownOf.get(documentId) || 0) + 1);
+      return shownOf.get(documentId) <= perLesson;
+    })
+    .slice(0, limit);
+};
+
+/**
+ * Whether a search that found nothing could not look everywhere: the search
+ * index or a lesson was not on this device and could not be loaded. The search
+ * itself resolves normally then, and "nothing matches" would be untrue.
+ */
+export const searchFailed = ({ passages, trace } = {}) => !passages?.length
+  && (trace?.corpus?.searchIndex === "unavailable" || Boolean(trace?.selection?.failedDocuments?.length));
