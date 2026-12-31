@@ -8,6 +8,8 @@ import puppeteer from "puppeteer-core";
 import { AI_REQUEST_CONTRACT_ID } from "../src/lib/aiContract.js";
 import { createBackup } from "../src/lib/backup.js";
 import { encryptBackupJson } from "../src/lib/backupCrypto.js";
+import { initialProfile, normalizeBoardDocument, normalizeProfile } from "../src/lib/db.js";
+import { gradeReviewItem, recordReviewUsage } from "../src/lib/review.js";
 import { pollValue, waitForTheme } from "./audit_waits.mjs";
 import { installSpeechMock } from "./speech_mock.mjs";
 
@@ -34,6 +36,9 @@ import { installSpeechMock } from "./speech_mock.mjs";
 // Storage failures injected, must show plain copy instead of the browser's
 // error text, announce it once, and keep every measurement it could make; the
 // device-evidence report keeps the failure's name and never its text.
+// The last cases have real stored work: the database fails at the start, in
+// the middle of a visit, and together with the reserve store. Ids and texts of
+// notes, cards, bookmarks and board objects are compared before and after.
 const axeSource = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const baseUrl = (process.env.LUMEN_URL || "http://127.0.0.1:4173/").replace(/\/$/, "");
 const chromePath = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -367,7 +372,7 @@ const syncVisitNoteShown = async (page) => {
 };
 
 // Draws one arrow on the open board.
-const drawArrow = async (page) => {
+const drawArrow = async (page, expected = "1 object") => {
   const arrowPanel = await page.$eval('button[aria-label="Arrow"]', (node) => {
     const panel = node.closest("[data-board-panel]");
     return panel?.hidden ? panel.getAttribute("data-board-panel") : "";
@@ -383,7 +388,7 @@ const drawArrow = async (page) => {
   await page.mouse.down();
   await page.mouse.move(box.left + box.width * 0.7, box.top + box.height * 0.6, { steps: 8 });
   await page.mouse.up();
-  await page.waitForFunction(() => document.querySelector(".board-hint")?.textContent.includes("1 object"), { timeout: 5_000 })
+  await page.waitForFunction((count) => document.querySelector(".board-hint")?.textContent.includes(count), { timeout: 5_000 }, expected)
     .catch(() => assert.fail("the arrow was not drawn"));
 };
 
@@ -988,6 +993,269 @@ const injectedHealthFailureFlows = async ({ page, open, calls }) => {
   assert.equal(await evidenceRow(page, "Persistent storage"), "query failed (NotAllowedError)", "the device-evidence page did not show StorageManager's error name");
 };
 
+// --- Stored work and a database that fails for a while ---------------------
+
+const UNREADABLE = "Your saved work could not be read. Nothing was changed.";
+const STORED_NOTE = "The holdout stays closed until the end.";
+const NOTE_FIELD = ".personal-note-panel textarea";
+const WIDE = { width: 1440, height: 900, deviceScaleFactor: 1 };
+const NARROW = { width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
+
+// `window.__lumenAudit.database` and `.reserve` say whether each store works;
+// sessionStorage carries the first across a reload. A failing database refuses
+// to open and aborts every transaction. The audit itself reads and writes
+// through the browser's own functions, whatever the page is told.
+const installDatabaseFailure = () => {
+  if (location.protocol === "about:") return; // the blank page between two routes has no storage
+  const audit = { database: sessionStorage.getItem("lumen-audit-database") || "works", reserve: "works", open: IDBFactory.prototype.open, transaction: IDBDatabase.prototype.transaction };
+  window.__lumenAudit = audit;
+  IDBFactory.prototype.open = function open(name, ...rest) {
+    if (audit.database === "fails" && name === "lumen-ai-notes") throw new DOMException("Internal error opening backing store for indexedDB.open.", "UnknownError");
+    return audit.open.call(this, name, ...rest);
+  };
+  IDBDatabase.prototype.transaction = function transaction(...parameters) {
+    const opened = audit.transaction.apply(this, parameters);
+    if (audit.database === "fails" && this.name === "lumen-ai-notes") queueMicrotask(() => { try { opened.abort(); } catch { /* already finished */ } });
+    return opened;
+  };
+  const { setItem } = Storage.prototype;
+  Storage.prototype.setItem = function guarded(key, value) {
+    if (audit.reserve === "fails" && key === "lumen-ai-notes-fallback") throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    return setItem.call(this, key, value);
+  };
+};
+const databaseWorks = (page, works, reserveWorks = true) => page.evaluate((database, reserve) => {
+  Object.assign(window.__lumenAudit, { database, reserve });
+  sessionStorage.setItem("lumen-audit-database", database);
+}, works ? "works" : "fails", reserveWorks ? "works" : "fails");
+
+// Reads every stored record, after writing `records` if there are any.
+const storedRecords = (page, records = null) => page.evaluate((writes) => new Promise((resolve, reject) => {
+  const request = window.__lumenAudit.open.call(indexedDB, "lumen-ai-notes", 1);
+  request.onerror = () => reject(request.error);
+  request.onsuccess = () => {
+    const connection = request.result;
+    const transaction = window.__lumenAudit.transaction.call(connection, "study-data", writes ? "readwrite" : "readonly");
+    const store = transaction.objectStore("study-data");
+    if (writes) {
+      store.clear();
+      for (const [key, value] of Object.entries(writes)) store.put(value, key);
+    }
+    const keys = store.getAllKeys();
+    const values = store.getAll();
+    transaction.oncomplete = () => {
+      connection.close();
+      resolve(Object.fromEntries(keys.result.map((key, index) => [key, values.result[index]])));
+    };
+    transaction.onabort = () => reject(transaction.error);
+  };
+}), records);
+
+// What must survive, by id and text.
+const workIn = (records) => ({
+  notes: records.profile.personalNotes,
+  bookmarks: records.profile.bookmarks,
+  cards: Object.fromEntries(records.profile.reviewItems.map((card) => [card.id, [card.front, card.back, card.dueAt, card.reviewCount]])),
+  grades: records.profile.reviewAttempts.map((attempt) => attempt.id).sort(),
+  documents: Object.fromEntries(records.profile.customDocuments.map((doc) => [doc.id, doc.raw])),
+  board: Object.fromEntries((records[`board:${BOARD_DOCUMENT}`]?.pages || []).flatMap((boardPage) => boardPage.objects.map((object) => [object.id, [object.tool, object.text, object.points?.[0]?.x]]))),
+});
+const reserveKeys = (page) => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("lumen-ai-notes-fallback") || "{}")).filter((key) => !key.startsWith("__lumen")));
+
+// Weeks of invented work, stored as the app stores it, and one ordinary save.
+const storeWork = async (page, open) => {
+  const day = (number) => new Date(Date.now() - (30 - number) * 86_400_000);
+  const card = (id) => ({ id, type: "basic", front: `Question ${id}`, back: `Answer ${id}`, documentId: LECTURE, tags: [], dueAt: day(0).toISOString(), createdAt: day(0).toISOString(), updatedAt: day(0).toISOString() });
+  let profile = normalizeProfile({
+    ...initialProfile,
+    personalNotes: { [LECTURE]: STORED_NOTE, [BOARD_DOCUMENT]: "Start with part one." },
+    bookmarks: [LECTURE, BOARD_DOCUMENT],
+    customDocuments: [{ id: "custom/mine.md", title: "My summary", raw: "# My summary", tags: [], createdAt: day(1).toISOString(), updatedAt: day(1).toISOString() }],
+    reviewItems: ["c1", "c2", "c3"].map(card),
+  });
+  ["c1", "c2", "c1"].forEach((id, index) => {
+    const now = day(index * 4 + 1);
+    const usage = recordReviewUsage(profile.reviewSessions, profile.reviewItems.find((item) => item.id === id), now);
+    const graded = gradeReviewItem(profile.reviewItems.find((item) => item.id === id), "good", now, 900, { confidence: 4, sessionKind: usage.kind, sessionKey: usage.sessionKey });
+    profile = normalizeProfile({ ...profile, reviewSessions: usage.sessions, reviewItems: profile.reviewItems.map((item) => item.id === id ? graded.item : item), reviewAttempts: [...profile.reviewAttempts, { ...graded.attempt, id: `g${index}` }] });
+  });
+  const empty = normalizeBoardDocument(undefined);
+  const board = normalizeBoardDocument({ ...empty, pages: [{ ...empty.pages[0], objects: ["b1", "b2"].map((id, index) => ({ id, tool: "text", text: `Label ${id}`, color: "#17283e", fill: "#fff1a8", width: 3, fontSize: 24, points: [{ x: 0.2 + index * 0.3, y: 0.3 }] })) }] });
+  await open("#/home", ".app-shell");
+  await storedRecords(page, { profile, [`board:${BOARD_DOCUMENT}`]: board });
+  await open("#/home", ".app-shell");
+  await openSettings(page);
+  await clickByText(page, ".theme-choices button", "Night");
+  await page.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem("lumen-ai-notes-fallback") || "{}").__lumenStorageBudgetLedger?.recordBytes || {}).length === 2, { timeout: 10_000 })
+    .catch(() => assert.fail("the record list with the profile and the board never reached the reserve store"));
+  const work = workIn(await storedRecords(page));
+  assert.deepEqual([Object.keys(work.notes).length, Object.keys(work.cards), work.grades, Object.keys(work.board)], [2, ["c1", "c2", "c3"], ["g0", "g1", "g2"], ["b1", "b2"]], "the invented work was not stored as written");
+  return work;
+};
+const openNote = async (page, open) => {
+  await open(`#/read/${encodeURIComponent(LECTURE)}`, ".reader-view .markdown-body h1");
+  await page.$eval('.reader-view button[aria-label="Personal notes"]', (button) => button.click());
+  await page.waitForSelector(NOTE_FIELD, { timeout: 5_000 });
+};
+const noteText = (page) => page.$eval(NOTE_FIELD, (field) => field.value);
+const typeAfterNote = async (page, text) => {
+  await page.focus(NOTE_FIELD);
+  await page.$eval(NOTE_FIELD, (field) => field.setSelectionRange(field.value.length, field.value.length));
+  await page.keyboard.type(text);
+};
+const noteStatus = (page) => page.$eval(".personal-note-panel > span", (node) => node.textContent);
+const waitForStoredWork = async (page, expected, message, timeout = 15_000) => {
+  const work = await pollValue(async () => workIn(await storedRecords(page)), (current) => JSON.stringify(current) === JSON.stringify(expected), { timeout });
+  assert.deepEqual(work, expected, message);
+};
+const tabTo = async (page, selector) => {
+  for (let press = 0; press < 60; press += 1) {
+    if (await page.evaluate((target) => document.activeElement?.matches(target), selector)) return;
+    await page.keyboard.press("Tab");
+  }
+  assert.fail(`the Tab key never reached ${selector}`);
+};
+const assertFits = async (page, where) => {
+  const size = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, screen: document.documentElement.clientWidth }));
+  assert.ok(size.content <= size.screen, `${where} is wider than the screen: ${JSON.stringify(size)}`);
+};
+const assertAccessible = async (page, selector, where) => {
+  const violations = await axeViolations(page, selector);
+  stats.axeRuns += 1;
+  assert.deepEqual(violations, [], `axe found violations on ${where}`);
+};
+
+// The database can't be read when Lumen opens: the screen says so, nothing is
+// stored, and "Try again" shows everything without a reload.
+const unreadableStartFlows = async ({ page, open }) => {
+  const work = await storeWork(page, open);
+  const before = await storedRecords(page);
+  await databaseWorks(page, false);
+  await open(`#/read/${encodeURIComponent(LECTURE)}`, ".read-failure");
+  assert.equal(await page.$eval(".read-failure h1", (heading) => heading.textContent), UNREADABLE);
+  assert.ok((await page.$eval(".read-failure", (node) => node.textContent)).includes("If this stays, close every Lumen tab and restart the browser."), "the screen did not say what to do if it stays");
+  assert.equal(await page.$(".app-shell"), null, "an empty workspace stood behind the message");
+  await assertFits(page, "the screen for unreadable work");
+  await assertAccessible(page, ".app-loading", "the screen for unreadable work");
+  await tabTo(page, ".read-failure button");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".read-failure [role='status']").textContent === "Your saved work still could not be read.", { timeout: 5_000 })
+    .catch(() => assert.fail("a second failed try was not reported"));
+  assert.ok(await page.evaluate(() => document.activeElement.matches(".read-failure button")), "a failed try took the focus from the button");
+  await delay(600); // bounds a check that something must not happen: a save waits 400 ms
+  assert.deepEqual(await storedRecords(page), before, "something was stored while the work could not be read");
+  assert.deepEqual(await reserveKeys(page), [], "something was put aside while the work could not be read");
+  await page.evaluate(() => { window.__lumenAuditSameDocument = true; });
+  await databaseWorks(page, true);
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".reader-view .markdown-body h1", { timeout: 15_000 })
+    .catch(() => assert.fail("“Try again” with a working database did not open Lumen"));
+  assert.equal(await page.evaluate(() => window.__lumenAuditSameDocument === true), true, "“Try again” reloaded the page");
+  await page.$eval('.reader-view button[aria-label="Personal notes"]', (button) => button.click());
+  await page.waitForSelector(NOTE_FIELD, { timeout: 5_000 });
+  assert.equal(await noteText(page), STORED_NOTE);
+  await openNote(page, open);
+  assert.equal(await noteText(page), STORED_NOTE);
+  await waitForStoredWork(page, work, "after the failed start something stored had changed");
+};
+
+// The database fails in the middle of a visit: what is typed is kept, an
+// unread board is not shown as an empty one, an incomplete backup is refused,
+// and afterwards the database has all of it.
+const failingVisitFlows = async ({ page, context, open }) => {
+  const work = await storeWork(page, open);
+  await openNote(page, open);
+  await databaseWorks(page, false);
+  await typeAfterNote(page, " Typed while it failed.");
+  const typed = `${STORED_NOTE} Typed while it failed.`;
+  await page.waitForFunction((text) => JSON.parse(localStorage.getItem("lumen-ai-notes-fallback") || "{}").profile?.value?.personalNotes && Object.values(JSON.parse(localStorage.getItem("lumen-ai-notes-fallback")).profile.value.personalNotes).includes(text), { timeout: 10_000 }, typed)
+    .catch(() => assert.fail("a note typed while the database failed was not put aside"));
+  assert.deepEqual(workIn(await storedRecords(page)), work, "the failing database took a change");
+  assert.equal(await noteText(page), typed);
+
+  await openSettings(page);
+  await dismissToasts(page);
+  await clickByText(page, ".settings-drawer button", "Export backup");
+  const refused = await toastMatching(page, "Backup", "Export backup showed no result");
+  assert.ok(refused.includes(UNREADABLE), `a backup without the board this tab never read was reported as “${refused}”`);
+  await closeSettings(page);
+
+  await page.evaluate((id) => { location.hash = `#/board/${encodeURIComponent(id)}`; }, BOARD_DOCUMENT);
+  await page.waitForSelector(".board-unreadable", { timeout: 10_000 })
+    .catch(() => assert.fail("a board that could not be read opened as if it were empty"));
+  assert.equal(await page.$eval(".board-unreadable h2", (heading) => heading.textContent), UNREADABLE);
+  assert.ok(await page.$eval(".board-toolbar", (toolbar) => toolbar.inert), "the drawing tools worked on a board that was not read");
+  assert.equal(await page.$(".board-hint"), null, "a board that was not read said “Saved”");
+  await assertFits(page, "the board that could not be read");
+  await assertAccessible(page, ".board-canvas-wrap", "the board that could not be read");
+  await tabTo(page, ".board-unreadable button");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".board-unreadable [role='status']").textContent === "Your saved work still could not be read.", { timeout: 5_000 })
+    .catch(() => assert.fail("a second failed try was not reported on the board"));
+  await databaseWorks(page, true);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".board-hint")?.textContent.includes("2 objects"), { timeout: 10_000 })
+    .catch(() => assert.fail("“Try again” with a working database did not show the two stored objects"));
+  assert.ok(await page.evaluate(() => document.activeElement.matches(".board-canvas")), "after “Try again” the keyboard was not in the drawing");
+  await drawArrow(page, "3 objects");
+  const drawn = await pollValue(async () => workIn(await storedRecords(page)), (current) => Object.keys(current.board).length === 3, { timeout: 10_000 });
+  const added = Object.keys(drawn.board).find((id) => !work.board[id]);
+  const expected = { ...work, notes: { ...work.notes, [LECTURE]: typed }, board: { ...work.board, [added]: drawn.board[added] } };
+  assert.equal(expected.board[added]?.[0], "arrow");
+
+  // The database again fails; everything was read by now, so the backup is complete.
+  await databaseWorks(page, false);
+  const downloads = await mkdtemp(join(profileDirectory, "downloads-"));
+  await (await page.createCDPSession()).send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads, browserContextId: context.id });
+  await openSettings(page);
+  await dismissToasts(page);
+  await clickByText(page, ".settings-drawer button", "Export backup");
+  await toastMatching(page, "Backup verified", "a complete backup was refused while the database failed");
+  const [file] = await waitForFiles(downloads, /^lumen-notes-backup-.*\.json$/);
+  assert.deepEqual(workIn(JSON.parse(await readFile(join(downloads, file), "utf8")).data), expected, "the backup made during the failure lacks something");
+
+  await databaseWorks(page, true);
+  await openNote(page, open);
+  assert.equal(await noteText(page), typed);
+  await waitForStoredWork(page, expected, "after the failure the database lacks something");
+  assert.deepEqual(await reserveKeys(page), [], "work still waits although the database has it");
+};
+
+// Neither store takes a change: it stays on the screen, the status says so,
+// and it is stored without more typing once both work again.
+const nothingTakesChangesFlows = async ({ page, open }) => {
+  const work = await storeWork(page, open);
+  await openNote(page, open);
+  await databaseWorks(page, false, false);
+  await typeAfterNote(page, " Kept on the screen.");
+  const typed = `${STORED_NOTE} Kept on the screen.`;
+  await toastMatching(page, "Lumen tries again by itself", "a change neither store took was not reported");
+  await page.waitForFunction(() => document.querySelector(".personal-note-panel > span")?.textContent.startsWith("Not saved yet."), { timeout: 5_000 })
+    .catch(async () => assert.fail(`the status under the note read “${await noteStatus(page)}”`));
+  assert.equal(await noteText(page), typed);
+  assert.deepEqual(workIn(await storedRecords(page)), work);
+  await databaseWorks(page, true);
+  await waitForStoredWork(page, { ...work, notes: { ...work.notes, [LECTURE]: typed } }, "the note was not stored within 30 seconds after both stores worked again", 32_000);
+  await page.waitForFunction(() => document.querySelector(".personal-note-panel > span")?.textContent === "Saved on this device.", { timeout: 5_000 })
+    .catch(async () => assert.fail(`after the note was stored its status read “${await noteStatus(page)}”`));
+
+  await page.evaluate((id) => { location.hash = `#/board/${encodeURIComponent(id)}`; }, BOARD_DOCUMENT);
+  await page.waitForFunction(() => document.querySelector(".board-hint")?.textContent.includes("2 objects"), { timeout: 10_000 });
+  await databaseWorks(page, false, false);
+  await dismissToasts(page);
+  await drawArrow(page, "3 objects");
+  await toastMatching(page, "Lumen tries again by itself", "a drawing neither store took was not reported");
+  assert.ok((await page.$eval(".board-hint", (node) => node.textContent)).includes("Not saved yet."), "the board said “Saved” about a drawing neither store took");
+  assert.deepEqual(Object.keys(workIn(await storedRecords(page)).board), ["b1", "b2"]);
+  await databaseWorks(page, true);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const drawn = await pollValue(async () => workIn(await storedRecords(page)), (current) => Object.keys(current.board).length === 3, { timeout: 3_000 });
+  assert.equal(Object.keys(drawn.board).length, 3, "when the network returned the drawing was not saved at once");
+  await openNote(page, open);
+  assert.equal(await noteText(page), typed);
+  await waitForStoredWork(page, { ...drawn, notes: { ...work.notes, [LECTURE]: typed }, cards: work.cards, grades: work.grades, bookmarks: work.bookmarks, documents: work.documents }, "after both stores worked again something was missing");
+};
+
 try {
   await writePeerSyncFile();
   browser = await puppeteer.launch({
@@ -1038,6 +1306,12 @@ try {
   await runCase(NEARLY_FULL_STORE.name, { install: NEARLY_FULL_STORE.install, viewport: VIEWPORTS[0][1] }, fullStoreFlows);
   await runCase("Storage health with failing Cache Storage", { viewport: VIEWPORTS[0][1] }, injectedHealthFailureFlows);
 
+  for (const [size, viewport] of [["390", NARROW], ["1440", WIDE]]) {
+    await runCase(`stored work and a database that fails at the start, ${size} px`, { install: installDatabaseFailure, viewport }, unreadableStartFlows);
+    await runCase(`stored work and a database that fails in the middle, ${size} px`, { install: installDatabaseFailure, viewport }, failingVisitFlows);
+    await runCase(`stored work and neither store taking changes, ${size} px`, { install: installDatabaseFailure, viewport }, nothingTakesChangesFlows);
+  }
+
   // Chrome's cookie blocking comes from the profile, so it needs a browser
   // of its own; its contexts inherit the block.
   const blockedProfile = join(profileDirectory, "site-data-blocked");
@@ -1059,7 +1333,7 @@ try {
   }
 
   assert.deepEqual(failures, [], `blocked-storage failures:\n- ${failures.join("\n- ")}`);
-  console.log(`Blocked-storage audit passed: ${stats.cases} cases (${MODES.map((mode) => mode.name).join(" and ")} and Chrome's own cookie blocking at 393x852 and 1280x800, IndexedDB failing and recovering after Settings opens, a nearly full store, plus working storage) loaded ${stats.loads} routes as new documents (Home, Library, Reader with Listen, Review, Notebook, Board, both AI engines, device evidence, Settings) without “Lumen ${CRASH}”; library search, narration and bookmarks, review grading, whiteboard saving and a Mac tutor answer worked, and the engine choice and an unsent draft held for the visit; Settings announced the notice once through a region that was empty first and cleared after (never keeping a sentence the notice dropped), kept it on reopening, said study data is saved only after IndexedDB took a write and that it is not being saved when IndexedDB refused (and recovered with the next save), kept sync off, fit 320 px at 200% text and passed ${stats.axeRuns} axe runs in Paper, Night and Contrast; with IndexedDB blocked too, Export backup downloaded and said so and the whiteboard advised waiting for storage access; a nearly full store kept the notice off and sync on, and a vault it would not store, created or joined, said it lasts this visit only, in a toast and on the sync card; with working storage the engine choice survived a real reload and a created or joined vault was stored; Storage health, under Chrome's cookie blocking and with refused, full and failing Cache Storage injected, showed plain copy and never the browser's own error text, read Not measured for what it could not measure while keeping the quota estimate, announced each message once through a region that was empty first and cleared after, kept it on Refresh and reopening, wore the theme's tokens and fit 320 px at 200% text and phone landscape; device evidence recorded the error's name only.`);
+  console.log(`Blocked-storage audit passed: ${stats.cases} cases (${MODES.map((mode) => mode.name).join(" and ")} and Chrome's own cookie blocking at 393x852 and 1280x800, IndexedDB failing and recovering after Settings opens, a nearly full store, plus working storage) loaded ${stats.loads} routes as new documents (Home, Library, Reader with Listen, Review, Notebook, Board, both AI engines, device evidence, Settings) without “Lumen ${CRASH}”; library search, narration and bookmarks, review grading, whiteboard saving and a Mac tutor answer worked, and the engine choice and an unsent draft held for the visit; Settings announced the notice once through a region that was empty first and cleared after (never keeping a sentence the notice dropped), kept it on reopening, said study data is saved only after IndexedDB took a write and that it is not being saved when IndexedDB refused (and recovered with the next save), kept sync off, fit 320 px at 200% text and passed ${stats.axeRuns} axe runs in Paper, Night and Contrast; with IndexedDB blocked too, Export backup downloaded and said so and the whiteboard advised waiting for storage access; a nearly full store kept the notice off and sync on, and a vault it would not store, created or joined, said it lasts this visit only, in a toast and on the sync card; with working storage the engine choice survived a real reload and a created or joined vault was stored; Storage health, under Chrome's cookie blocking and with refused, full and failing Cache Storage injected, showed plain copy and never the browser's own error text, read Not measured for what it could not measure while keeping the quota estimate, announced each message once through a region that was empty first and cleared after, kept it on Refresh and reopening, wore the theme's tokens and fit 320 px at 200% text and phone landscape; device evidence recorded the error's name only; with stored work and a database failing at the start, in the middle of a visit and together with the reserve store, at 390 and 1440 px, every note, card, bookmark and board object was still there by id and text, “Try again” worked by keyboard, an incomplete backup was refused, and a change neither store took was saved without more typing.`);
 } finally {
   await browser?.close();
   await rm(profileDirectory, { recursive: true, force: true });

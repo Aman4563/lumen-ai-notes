@@ -5027,6 +5027,52 @@ scenario in `scripts/workflow_audit.mjs` plants a browser sentence in a failed
 pairing link and a failed speech check, and looks for it on the page and in
 the announcement.
 
+## Saved work and a database that fails, checked on 2026-12-31
+
+Study data lives in IndexedDB. A browser can fail to read or write it for a
+moment. Before this change a failed read at the start looked like a first visit,
+and the empty workspace could then be stored over the real one. A note typed
+during a failure was removed by the next save that worked.
+
+**What happens now.** A change the database does not take waits in a reserve
+store (localStorage) with the version it was built on, and is joined with the
+stored record as soon as the database answers. Where Lumen knows that something
+is stored but can't read it, it says "Your saved work could not be read. Nothing
+was changed." and offers "Try again", at the start and in place of a whiteboard.
+A sync file, a sync import and a restore stop with that sentence. A backup made
+during a failure uses what the tab read last, and is refused if that lacks a
+record. A change that neither store takes stays on the screen. Lumen saves it
+again after 5 seconds, then every 30, and when the tab comes back or the network
+returns.
+
+**What is checked.** `src/lib/db.test.mjs` runs several tabs on one simulated
+browser (`scripts/simulated_storage.mjs`) whose database fails in several ways, for
+one step or for good, and compares ids, texts and review dates after a fresh
+start. `src/lib/saveRetry.test.mjs` covers the new tries. In Chrome,
+`audit:storage-blocked` stores a profile and a board and lets the database fail at
+the start, in the middle of a visit, and together with the reserve store, at 390
+and 1440 px. `audit:sync` deletes a document while something else is changed.
+
+**Known and not covered.**
+
+- If another tab saved in the meantime, something you deleted during a failure
+  can come back, and a board object that both tabs changed is there twice.
+  A setting you put back to its default can return to its earlier value.
+- If both tabs changed the same note, one text stays in its place and the other
+  becomes a document called "Recovered personal note conflict". That can also
+  happen when the other tab changed something else, and the text in the note's
+  place can then be the older one. Nothing is lost.
+- A tab that still runs the previous version of Lumen while the database fails
+  can erase a waiting change unread.
+- The last half second of typing before a tab is closed can be lost during a
+  failure. So can a change that neither store took, when its tab is closed, and
+  a drawing that neither store took, when its board is left.
+- If the first read fails, the record list is missing too and the stored work was
+  once reset or restored, what was typed in that visit is dropped.
+- A backup made during a failure can lack what another tab saved after this tab
+  last read it.
+- Real Safari was not tested. The failures are simulated.
+
 ## A first visit, checked on 2026-12-30
 
 Opened with a new profile at 320, 390 and 1440 px, main (8b5f622) showed texts
