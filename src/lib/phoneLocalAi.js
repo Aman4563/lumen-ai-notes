@@ -6,6 +6,7 @@ import {
 } from "../../server/ai/contracts.mjs";
 import { learnerErrorText } from "./learnerError.js";
 import { durableLocalStorage, guardStorage } from "./safeStorage.js";
+import { speechPlatform } from "./speech.js";
 import { storageErrorName } from "./storageFailure.js";
 
 export const PHONE_LOCAL_MODEL = Object.freeze({
@@ -1094,7 +1095,7 @@ export const inspectPhoneLocalAiCapability = async ({ environment = globalThis, 
   if (typeof environment.caches?.open !== "function" || typeof environment.caches?.match !== "function") reasons.push("The browser Cache API is unavailable, so the model cannot be stored safely.");
   if (typeof environment.navigator?.locks?.request !== "function") reasons.push("The browser Web Locks API is unavailable, so model downloads cannot be coordinated safely across tabs.");
   const gpu = environment.navigator?.gpu;
-  if (!gpu?.requestAdapter) reasons.push("WebGPU is unavailable. On iPhone, update to iOS/Safari 26 or later.");
+  if (!gpu?.requestAdapter) reasons.push(speechPlatform(environment.navigator) === "ios" ? "WebGPU is unavailable. On iPhone or iPad, update to iOS/Safari 26 or later." : "WebGPU is unavailable in this browser.");
 
   let adapter = null;
   if (!reasons.length) {
@@ -1124,6 +1125,9 @@ export const inspectPhoneLocalAiCapability = async ({ environment = globalThis, 
   }
   return Object.freeze({ supported: reasons.length === 0, reasons: Object.freeze(reasons), warnings: Object.freeze(warnings), storage: Object.freeze(storage), gpuBufferLimit: bufferLimit, memoryGb });
 };
+
+/** The check is over and found a reason. A check that failed says nothing about the browser. */
+export const phoneModelCannotRun = (status) => status?.state !== "checking" && status?.supported === false && status.reasons?.length > 0;
 
 export class PhoneLocalAiEngine {
   constructor({

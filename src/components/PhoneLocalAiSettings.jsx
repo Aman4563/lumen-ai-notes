@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Cpu, Database, Download, LoaderCircle, ShieldCheck, Square, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, Cpu, Database, Download, LoaderCircle, ShieldCheck, Square, Trash2 } from "lucide-react";
 import {
   getPhoneLocalAiEngine,
   PHONE_LOCAL_AI_DISCLOSURE,
   PHONE_LOCAL_MODEL,
+  phoneModelCannotRun,
 } from "../lib/phoneLocalAi.js";
 import { learnerErrorText } from "../lib/learnerError.js";
 import "../phone-local-ai.css";
@@ -14,6 +15,11 @@ const formatBytes = (value) => {
   if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 };
+
+const MODEL_SIZE = formatBytes(PHONE_LOCAL_MODEL.approximateDownloadBytes);
+// On a phone the download would fill the first screen, so it waits behind
+// one line there.
+const PHONE_WIDTH = "(max-width: 719px)";
 
 const initialStatus = Object.freeze({ state: "checking", cached: false, loaded: false, consented: false, supported: false, reasons: [], warnings: [], storage: {} });
 
@@ -31,6 +37,19 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
   const [consentChecked, setConsentChecked] = useState(false);
   const [error, setError] = useState("");
   const [operationState, setOperationState] = useState("");
+  // Decided once: turning the phone closes nothing the learner opened.
+  const [offerOpen, setOfferOpen] = useState(() => !window.matchMedia(PHONE_WIDTH).matches);
+  // Download & load and Cancel take each other's place in the page, and the
+  // focus follows from the one that was pressed.
+  const loadButtonRef = useRef(null);
+  const cancelButtonRef = useRef(null);
+  const focusNextRef = useRef(null);
+  useLayoutEffect(() => {
+    const button = focusNextRef.current?.current;
+    if (!button || button.disabled) return;
+    focusNextRef.current = null;
+    if (document.activeElement === document.body) button.focus({ preventScroll: true });
+  });
 
   const publish = useCallback((next) => {
     if (!mounted.current) return;
@@ -76,6 +95,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
       try { engine.grantDownloadConsent(); }
       catch (cause) { setError(learnerErrorText(cause, "Download consent could not be stored on this device.")); operationRef.current = false; setOperationState(""); return; }
     }
+    focusNextRef.current = cancelButtonRef;
     publish({ ...status, state: "loading", consented: true });
     try {
       await engine.load({ onProgress: (next) => mounted.current && setProgress(next) });
@@ -84,6 +104,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
       await refresh();
     } catch (cause) {
       if (!mounted.current) return;
+      focusNextRef.current = loadButtonRef;
       await refresh({ clearError: false });
       setError(learnerErrorText(cause, "The phone model could not be loaded."));
     } finally { operationRef.current = false; setOperationState(""); }
@@ -112,7 +133,7 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
 
   const remove = async () => {
     if (operationRef.current) return;
-    if (!window.confirm(`Delete the ${formatBytes(PHONE_LOCAL_MODEL.approximateDownloadBytes)} on-device model cache? It must be downloaded again to use On-device Lite.`)) return;
+    if (!window.confirm(`Delete the ${MODEL_SIZE} on-device model cache? It must be downloaded again to use On-device Lite.`)) return;
     operationRef.current = true;
     setOperationState("deleting");
     setError("");
@@ -132,20 +153,22 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
   const controlsBusy = busy || Boolean(operationState) || interactionBusy;
   const displayState = operationState || status.state;
   const storageAvailable = Number(status.storage?.available) || 0;
-  const primaryAction = !status.loaded && status.state !== "loading"
-    ? <button type="button" className="button primary" onClick={load} disabled={controlsBusy || !status.supported || (!status.cached && !status.consented && !consentChecked)}><Download size={16} />{status.cached ? "Load model" : `Download & load (~${formatBytes(PHONE_LOCAL_MODEL.approximateDownloadBytes)})`}</button>
-    : status.state === "loading" && <button type="button" className="button danger" onClick={cancel}><Square size={15} /> Cancel</button>;
+  const cannotRun = phoneModelCannotRun(status);
+  const canLoad = status.supported && !status.loaded && status.state !== "loading";
+  const needsDownload = canLoad && !status.cached;
+  const loadButton = canLoad && <button type="button" className="button primary" ref={loadButtonRef} onClick={load} disabled={controlsBusy || (needsDownload && !status.consented && !consentChecked)}><Download size={16} />{status.cached ? "Load model" : `Download & load (~${MODEL_SIZE})`}</button>;
+  const stayNote = <p className="phone-local-ai-stay">Stay on this page until the download has finished.</p>;
   // The card keeps only what the next step needs above the chat (#94): once
-  // the model is loaded it is one line (model, size, Manage). The model's
+  // the model is loaded it is one line (model, Manage). The model's
   // facts, device notes, privacy notes and the memory and file controls sit
   // behind the disclosure.
   return (
     <section className="phone-local-ai" aria-labelledby="phone-local-ai-title">
       <div className="phone-local-ai-heading">
         <span className="phone-local-ai-icon" aria-hidden="true"><Cpu size={20} /></span>
-        <span><strong id="phone-local-ai-title">On-device Lite</strong><small>{status.loaded ? `${PHONE_LOCAL_MODEL.label} · ${formatBytes(PHONE_LOCAL_MODEL.approximateDownloadBytes)}` : "Free local inference · no LLM API key"}</small></span>
-        <span className={`phone-local-ai-badge ${status.loaded ? "ready" : status.supported ? "available" : "blocked"}`}>
-          {displayState === "deleting" ? "Deleting" : displayState === "releasing" ? "Releasing" : status.loaded ? "Loaded" : displayState === "checking" ? "Checking" : status.supported ? "Available" : "Unsupported"}
+        <span><strong id="phone-local-ai-title">On-device Lite</strong><small>Built with Llama · {PHONE_LOCAL_MODEL.label}</small></span>
+        <span className={`phone-local-ai-badge ${status.loaded ? "ready" : status.supported ? "available" : cannotRun ? "absent" : "blocked"}`}>
+          {displayState === "deleting" ? "Deleting" : displayState === "releasing" ? "Releasing" : status.loaded ? "Loaded" : displayState === "checking" ? "Checking" : status.supported ? "Available" : cannotRun ? "Not in this browser" : "Unsupported"}
         </span>
       </div>
 
@@ -153,10 +176,10 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
           opened, its notes take a full row under the heading. */}
       <details className="phone-local-ai-more">
         <summary>{status.loaded ? "Manage" : "Details"}</summary>
-        <p className="phone-local-ai-copy">{PHONE_LOCAL_AI_DISCLOSURE.inference} {PHONE_LOCAL_AI_DISCLOSURE.limitations}</p>
+        <p className="phone-local-ai-copy">Free, no key needed. {PHONE_LOCAL_AI_DISCLOSURE.inference} {PHONE_LOCAL_AI_DISCLOSURE.limitations}</p>
         <dl className="phone-local-ai-facts">
           <div><dt>Model</dt><dd>{PHONE_LOCAL_MODEL.label}</dd></div>
-          <div><dt>First download</dt><dd>about {formatBytes(PHONE_LOCAL_MODEL.approximateDownloadBytes)}</dd></div>
+          <div><dt>First download</dt><dd>about {MODEL_SIZE}</dd></div>
           <div><dt>GPU memory</dt><dd>about {formatBytes(PHONE_LOCAL_MODEL.approximateGpuMemoryBytes)} + overhead</dd></div>
           <div><dt>Context</dt><dd>{PHONE_LOCAL_MODEL.contextWindowTokens.toLocaleString()} tokens</dd></div>
           {status.storage?.known && <div><dt>Browser headroom</dt><dd>{formatBytes(storageAvailable)}</dd></div>}
@@ -170,14 +193,21 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
         <div className="phone-local-ai-privacy"><Database size={17} /><span>Model files use this site's browser cache. “Clear model files” removes them without touching lessons, notes, reviews, or whiteboards.</span></div>
       </details>
 
-      {status.reasons?.length > 0 && <div className="phone-local-ai-message error" role="alert"><strong>Cannot run on this browser</strong><ul>{status.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul></div>}
+      {/* Nothing is broken: a question still finds passages in the lessons. */}
+      {cannotRun && <div className="phone-local-ai-note">
+        <p>This browser can't run the small model, so there are no written answers here. Finding passages in your lessons works.</p>
+        <details><summary>Why not?</summary><ul>{status.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul></details>
+      </div>}
 
-      {!status.cached && status.supported && !status.consented && status.state !== "loading" && (
-        <label className="phone-local-ai-consent">
+      {needsDownload && <details className="phone-local-ai-offer" open={offerOpen} onToggle={(event) => setOfferOpen(event.currentTarget.open)}>
+        <summary><ChevronRight size={17} aria-hidden="true" /><span>Want a written answer? Load a small model (about {MODEL_SIZE})</span></summary>
+        {!status.consented && <label className="phone-local-ai-consent">
           <input type="checkbox" checked={consentChecked} disabled={controlsBusy} onChange={(event) => setConsentChecked(event.target.checked)} />
           <span><strong>I approve this one-time large download.</strong><small>{PHONE_LOCAL_AI_DISCLOSURE.download} This approval is remembered for this model in this browser until you clear its files; it is not requested for every local answer.</small></span>
-        </label>
-      )}
+        </label>}
+        {stayNote}
+        <div className="phone-local-ai-actions">{loadButton}</div>
+      </details>}
 
       {status.state === "loading" && (
         <div className="phone-local-ai-progress" aria-live="polite">
@@ -185,11 +215,13 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
           <progress value={progress.progress || 0} max="1">{Math.round((progress.progress || 0) * 100)}%</progress>
         </div>
       )}
+      {status.state === "loading" && !status.cached && stayNote}
 
       {error && <p className="phone-local-ai-error" role="alert">{error}</p>}
 
-      {(primaryAction || status.state === "checking") && <div className="phone-local-ai-actions">
-        {primaryAction}
+      {((canLoad && !needsDownload) || ["checking", "loading"].includes(status.state)) && <div className="phone-local-ai-actions">
+        {!needsDownload && loadButton}
+        {status.state === "loading" && <button type="button" className="button danger" ref={cancelButtonRef} onClick={cancel}><Square size={15} /> Cancel</button>}
         {status.state === "checking" && <span className="phone-local-ai-working"><LoaderCircle className="spin" size={16} /> Checking WebGPU and cache…</span>}
       </div>}
     </section>

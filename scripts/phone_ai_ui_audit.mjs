@@ -26,6 +26,8 @@ const clickByText = async (page, selector, text) => {
 };
 
 // Phones pick the mode from a native select; wider screens show chips.
+const openDownloadOffer = (page) => page.$$eval(".phone-local-ai-offer:not([open]) > summary", (nodes) => nodes[0]?.click());
+
 const chooseMode = async (page, label) => {
   if (await page.$(".phone-tutor__mode-select select")) {
     const value = await page.$$eval(".phone-tutor__mode-select option", (options, text) => options.find((option) => option.textContent.trim() === text)?.value || "", label);
@@ -284,6 +286,7 @@ const auditLiteChatFit = async ({ appUrl, fixtureUrl }) => {
   {
     const { context, page } = await open("lite-load", `${fixtureUrl}/__phone-ai-audit?shell`, { width: 393, height: 852 });
     try {
+      await openDownloadOffer(page);
       await page.click(".phone-local-ai-consent input");
       await page.click(".phone-local-ai-actions .button.primary");
       await page.waitForFunction(() => document.querySelector(".phone-local-ai-badge")?.textContent.includes("Loaded"), { timeout: 10_000 });
@@ -577,7 +580,7 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
   const button = ".phone-tutor__send";
   const turn = ".phone-tutor__message.is-passages";
   const phone = { width: 390, height: 844 };
-  const scenario = async (label, run, { url = `${fixtureUrl}/__phone-ai-audit?shell`, viewport = phone, largeText = false, theme = "", found = FOUND, blocked = null } = {}) => {
+  const scenario = async (label, run, { url = `${fixtureUrl}/__phone-ai-audit?shell`, viewport = phone, largeText = false, theme = "", found = FOUND, blocked = null, checking = false } = {}) => {
     const context = await browser.createBrowserContext();
     const page = await context.newPage();
     try {
@@ -601,7 +604,7 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
       }, largeText);
       await page.goto(url, { waitUntil: "networkidle2", timeout: 45_000 });
       await page.waitForSelector(".phone-tutor__composer", { timeout: 20_000 });
-      await page.waitForFunction(() => !/Checking/.test(document.querySelector(".phone-local-ai-badge")?.textContent || "Checking"), { timeout: 15_000 });
+      if (!checking) await page.waitForFunction(() => !/Checking/.test(document.querySelector(".phone-local-ai-badge")?.textContent || "Checking"), { timeout: 15_000 });
       if (theme) {
         await page.evaluate((name) => { document.documentElement.dataset.theme = name; }, theme);
         await settled(page, `the ${theme} theme switch`);
@@ -796,6 +799,7 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
   // While the model downloads, a question still finds passages, and ending a
   // search never ends the download. The model later hears nothing of it.
   await scenario("during a download", async (page) => {
+    await openDownloadOffer(page);
     await page.click(".phone-local-ai-consent input");
     await engine(page, (audit) => { audit.holdNextLoad = true; });
     await page.click(".phone-local-ai-actions .button.primary");
@@ -832,6 +836,102 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
     assert.deepEqual(labels, ["Explain", "Start Socratic", "Make a quiz", "Make flashcards", "Start interview", "Summarize", "Make a study plan"]);
     assert.equal(await page.$eval(".phone-tutor__welcome p", (node) => node.textContent), "Ask a short question or choose a study mode.");
   }, { url: `${fixtureUrl}/__phone-ai-audit?shell&loaded` });
+
+  // The device panel: the licence line in every state, the download behind
+  // one line on a phone, and what stays when the phone is turned.
+  const LICENCE = "Built with Llama · Llama 3.2 1B Instruct · 4-bit";
+  const STAY = "Stay on this page until the download has finished.";
+  const panel = (page) => page.evaluate((stay) => {
+    const node = document.querySelector(".phone-local-ai");
+    const offer = node.querySelector(".phone-local-ai-offer");
+    const seen = (item) => Boolean(item?.checkVisibility() && item.getBoundingClientRect().height > 0);
+    const small = node.querySelector(".phone-local-ai-heading small");
+    const box = document.querySelector(".phone-tutor__composer").getBoundingClientRect();
+    const topbar = document.querySelector(".app-topbar").getBoundingClientRect().bottom;
+    const inFull = (selector) => { const rect = document.querySelector(selector)?.getBoundingClientRect(); return Boolean(rect) && rect.top >= topbar && rect.bottom <= box.top; };
+    return {
+      badge: node.querySelector(".phone-local-ai-badge").textContent.trim(),
+      small: seen(small) ? small.textContent.trim() : null,
+      offer: offer && [offer.querySelector("summary").textContent.trim(), offer.open],
+      approval: seen(node.querySelector(".phone-local-ai-consent")),
+      buttons: [...node.querySelectorAll("button")].filter(seen).map((item) => item.textContent.trim()),
+      stay: [...node.querySelectorAll("p, small")].some((item) => seen(item) && item.textContent.trim() === stay),
+      alerts: node.querySelectorAll("[role=alert]").length,
+      welcome: inFull(".phone-tutor__welcome h3") && inFull(".phone-tutor__welcome p"),
+      heading: document.querySelector(".phone-tutor__identity").textContent.trim(),
+      focus: document.activeElement === document.body ? "" : document.activeElement.textContent.trim().slice(0, 40),
+    };
+  }, STAY);
+  const OFFER = "Want a written answer? Load a small model (about 710 MB)";
+  await scenario("the download offer on a phone", async (page) => {
+    await page.$eval(".phone-local-ai", (node) => { node.lumenSame = true; });
+    const first = await panel(page);
+    assert.deepEqual(first, { badge: "Available", small: LICENCE, offer: [OFFER, false], approval: false, buttons: [], stay: false, alerts: 0, welcome: true, heading: "Lumen On-device Lite", focus: "" }, "the first visit on a phone");
+    assert.match(await page.$eval(".phone-tutor__disclosure", (node) => node.textContent), /Safari WebGPU, experimental.*Llama 3\.2 license/s);
+    await page.click(".phone-local-ai-offer > summary");
+    await page.click(".phone-local-ai-consent input");
+    const open = await panel(page);
+    assert.deepEqual([open.approval, open.stay, open.buttons], [true, true, ["Download & load (~710 MB)"]], "the opened offer");
+    // Turned on its side and back, the page keeps what the learner opened.
+    await page.setViewport({ width: 844, height: 390, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await still(page);
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await still(page);
+    assert.equal((await panel(page)).approval, true, "turning the phone closed the offer");
+    // The button leaves with the offer; the focus goes to what replaced it.
+    await engine(page, (audit) => { audit.holdNextLoad = true; });
+    await page.focus(".phone-local-ai-actions .button.primary");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".phone-local-ai-progress");
+    const loading = await panel(page);
+    assert.deepEqual({ offer: loading.offer, stay: loading.stay, small: loading.small, buttons: loading.buttons, focus: loading.focus }, { offer: null, stay: true, small: LICENCE, buttons: ["Cancel"], focus: "Cancel" }, "while it downloads");
+    await page.keyboard.press("Enter");
+    await engine(page, (audit) => audit.releaseLoad());
+    await page.waitForFunction(() => document.activeElement?.textContent.includes("Download & load"), { timeout: 5_000 }).catch(async () => assert.fail(`after Cancel the focus was lost: ${JSON.stringify(await panel(page))}`));
+    assert.deepEqual((await panel(page)).offer, [OFFER, true], "Cancel closed the offer");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".phone-local-ai-badge")?.textContent.includes("Loaded"), { timeout: 10_000 });
+    const loaded = await panel(page);
+    assert.deepEqual([loaded.small, loaded.offer, loaded.stay], [LICENCE, null, false], "with the model loaded");
+    assert.equal(await page.$eval(".phone-local-ai", (node) => node.lumenSame === true), true, "the panel was drawn anew, which would cancel a download");
+  });
+  await scenario("the download offer on a wide screen", async (page) => {
+    const { offer, approval, stay, buttons, small } = await panel(page);
+    assert.deepEqual({ offer, approval, stay, buttons, small }, { offer: [OFFER, true], approval: true, stay: true, buttons: ["Download & load (~710 MB)"], small: LICENCE });
+  }, { viewport: { width: 1440, height: 900 } });
+  await scenario("a model already on this device", async (page) => {
+    const { offer, stay, buttons, small } = await panel(page);
+    assert.deepEqual({ offer, stay, buttons, small }, { offer: null, stay: false, buttons: ["Load model"], small: LICENCE });
+  }, { url: `${fixtureUrl}/__phone-ai-audit?shell&cached` });
+
+  // A browser that can't run the model: nothing is broken there, and a
+  // question finds passages as anywhere else.
+  const CANNOT = "This browser can't run the small model, so there are no written answers here. Finding passages in your lessons works.";
+  for (const [width, height] of [[390, 844], [1440, 900]]) {
+    await scenario(`a browser that can't run the model, ${width} px`, async (page) => {
+      const welcome = () => page.$eval(".phone-tutor__welcome p", (node) => node.textContent);
+      const checking = await panel(page);
+      assert.deepEqual([checking.badge, checking.offer, checking.buttons, await page.$(".phone-local-ai-note")], ["Checking", null, [], null], "the panel said something before the check was over");
+      await engine(page, (audit) => audit.releaseInspect());
+      await page.waitForSelector(".phone-local-ai-note", { timeout: 5_000 });
+      const shown = await panel(page);
+      assert.deepEqual(shown, { badge: "Not in this browser", small: LICENCE, offer: null, approval: false, buttons: [], stay: false, alerts: 0, welcome: true, heading: "Lumen On-device Lite", focus: "" });
+      assert.deepEqual(await page.$eval(".phone-local-ai-note", (node) => [node.querySelector("p").textContent, node.querySelector("details").open, node.querySelector("summary").textContent.trim(), [...node.querySelectorAll("li")].map((item) => item.textContent)]), [CANNOT, false, "Why not?", ["WebGPU is unavailable in this browser."]]);
+      assert.equal(await welcome(), "Ask a question and Lumen shows the passages in your lessons that match.");
+      assert.doesNotMatch(await page.$eval(".phone-tutor", (node) => node.innerText), /Want a written answer|load the small model/);
+      await page.$eval(".phone-local-ai-note summary", (node) => node.click());
+      await settled(page, "the reasons");
+      await page.evaluate(axeSource);
+      for (const theme of ["paper", "dark"]) {
+        await page.evaluate((name) => { document.documentElement.dataset.theme = name; }, theme);
+        await settled(page, `the ${theme} theme switch`);
+        assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document.querySelector(".phone-tutor"))).violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(", ")}`)), [], `axe found problems, ${theme}`);
+      }
+      await ask(page, "What is backpropagation?");
+      await landed(page);
+      assert.equal(await engine(page, (audit) => audit.modelLoads), 0);
+    }, { url: `${fixtureUrl}/__phone-ai-audit?shell&unsupported&checking`, viewport: { width, height }, checking: true });
+  }
 
   // Sizes, in the first visit, the result and nothing found.
   const measure = (page) => page.evaluate(([box, send, passages]) => {
@@ -1124,6 +1224,7 @@ try {
   assert.notEqual(darkThemeSurfaces.fact, lightThemeSurfaces.fact, "model facts did not react to a theme change");
   await page.evaluate(() => { document.documentElement.removeAttribute("data-theme"); });
 
+  await openDownloadOffer(page);
   const downloadButton = await page.$(".phone-local-ai-actions .button.primary");
   assert.ok(downloadButton, "download button was not rendered");
   assert.equal(await downloadButton.evaluate((button) => button.disabled), true, "model download was enabled before explicit consent");

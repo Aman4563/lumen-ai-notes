@@ -740,7 +740,8 @@ try {
       await runAxe(page, `${viewportName}/${theme}/ai-on-device-options`);
       await page.$eval(".tutor-sheet__done", (button) => button.click());
       await page.waitForSelector(".tutor-sheet", { hidden: true });
-      await page.$eval(".phone-local-ai-more > summary", (summary) => summary.click());
+      // With the download offer, or why this browser can't run the model.
+      await page.$$eval(".phone-local-ai details:not([open]) > summary", (nodes) => nodes.forEach((node) => node.click()));
       await settle(page);
       await runAxe(page, `${viewportName}/${theme}/ai-on-device-details`);
       const askLite = async (question, shown) => {

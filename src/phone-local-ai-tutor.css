@@ -8,7 +8,6 @@
 .phone-tutor__identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .phone-tutor__identity > span { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 auto; border-radius: 13px; color: var(--teal); background: var(--teal-soft); }
 .phone-tutor__identity div { min-width: 0; }
-.phone-tutor__identity small { color: var(--ink-soft); font-size: .72rem; }
 .phone-tutor__identity h2 { margin: 2px 0 0; font-size: clamp(1.15rem, 4vw, 1.45rem); }
 .phone-tutor__icon-button { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 12px; color: var(--ink-soft); background: var(--paper-2); cursor: pointer; }
 

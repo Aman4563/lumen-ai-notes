@@ -54,6 +54,8 @@ class AuditPhoneEngine {
     // Shortens the production release grace period so the audit stays fast.
     this.releaseDelayMs = 80;
     this.interactionStates = [];
+    // Why this browser can't run the model, in the real check's words.
+    this.reasons = [];
     this.lifecycleListeners = new Set();
     this.generationActive = false;
     this.hangNextGeneration = false;
@@ -73,13 +75,14 @@ class AuditPhoneEngine {
   emitLifecycle() { this.lifecycleListeners.forEach((listener) => listener({ state: this.state, loaded: this.loaded })); }
 
   async inspect() {
+    if (this.holdInspect) await this.holdInspect;
     return {
       state: this.state,
-      supported: true,
+      supported: this.reasons.length === 0,
       cached: this.cached,
       loaded: this.loaded,
       consented: this.consented,
-      reasons: [],
+      reasons: this.reasons,
       warnings: [],
       storage: { known: true, available: 2_000_000_000, quota: 3_000_000_000, usage: 1_000_000_000, persisted: true },
     };
@@ -341,12 +344,17 @@ const insertConsumed = (nonce) => {
 // ?shell renders the tutor inside the app's top bar, page, engine picker
 // and bottom navigation (the app's own classes and styles), so the dock is
 // measured against them (#94). ?history=N opens it with N earlier turns of
-// this session, and ?loaded with the model already downloaded and loaded.
+// this session, ?loaded with the model already downloaded and loaded, ?cached
+// with it downloaded only, ?unsupported in a browser that can't run it, and
+// ?checking holds the check of the browser until releaseInspect().
 const params = new URLSearchParams(location.search);
 const initialHistory = Array.from({ length: Number(params.get("history")) || 0 }, (_, index) => [
   { id: `fit-q${index}`, role: "user", task: "explain", mode: "explain", content: `Question ${index + 1}: why does gradient descent step against the gradient?`, data: null, citations: [], sources: [] },
   { id: `fit-a${index}`, role: "assistant", task: "explain", mode: "explain", content: `## Answer ${index + 1}\n\n${Array.from({ length: 5 }, (_, paragraph) => `Paragraph ${paragraph + 1} of answer ${index + 1}: the gradient points uphill, so each step moves the parameters the other way by the learning rate times the slope.`).join("\n\n")}`, data: null, citations: [], sources: [] },
 ]).flat();
+if (params.has("cached")) Object.assign(engine, { cached: true, consented: true });
+if (params.has("unsupported")) engine.reasons = ["WebGPU is unavailable in this browser."];
+if (params.has("checking")) engine.holdInspect = new Promise((resolve) => { engine.releaseInspect = resolve; });
 if (params.has("loaded")) Object.assign(engine, { cached: true, consented: true, loaded: true, state: "ready" });
 
 const Shell = ({ children }) => (

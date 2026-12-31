@@ -3422,7 +3422,7 @@ export default function AiTutor({
               <p>{configState.status === "pairing"
                 ? "This server asks for a one-time code from its operator. Enter it above; this browser remembers the pairing."
                 : noServer
-                  ? "This hosted copy has no AI server, so it can't answer here. On-device Lite can: it runs in this browser, after a download of about 710 MB that you approve first. Lessons, notes and reviews work as usual."
+                  ? "This hosted copy has no AI server, so it can't answer here. On-device Lite works here: it finds passages in your lessons, with nothing to download. Lessons, notes and reviews work as usual."
                   : "The host has not enabled the local model, so the Mac tutor cannot answer here. Your lessons, notes and reviews work as usual."}</p>
               {configState.status === "disabled" && onUseOnDevice && <button className="ai-tutor__button ai-tutor__button--secondary" type="button" onClick={onUseOnDevice}><Cpu size={16} aria-hidden="true" /> Use On-device Lite instead</button>}
             </div>}

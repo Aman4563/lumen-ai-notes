@@ -39,6 +39,7 @@ import {
   inspectPhoneLocalAiRequestFit,
   PHONE_LOCAL_AI_DISCLOSURE,
   PHONE_LOCAL_MODEL,
+  phoneModelCannotRun,
   selectCitablePhoneSources,
   selectCompletedPhoneHistory,
 } from "../lib/phoneLocalAi.js";
@@ -1208,11 +1209,11 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
   return (
     <section className={`phone-tutor${engineStatus.loaded ? " is-loaded" : ""}`} aria-labelledby="phone-tutor-title" onKeyDown={stopOnEscape}>
       <header className="phone-tutor__header">
-        <div className="phone-tutor__identity"><span><Cpu size={23} aria-hidden="true" /></span><div><small>Built with Llama · Safari WebGPU · experimental</small><h2 id="phone-tutor-title" ref={headingRef} tabIndex={-1}>Lumen On-device Lite</h2></div></div>
+        <div className="phone-tutor__identity"><span><Cpu size={23} aria-hidden="true" /></span><div><h2 id="phone-tutor-title" ref={headingRef} tabIndex={-1}>Lumen On-device Lite</h2></div></div>
         {history.length > 0 && <button className="phone-tutor__icon-button" type="button" aria-label="Clear on-device session conversation" title="Clear session" disabled={interactionLocked} onClick={() => setConfirmClearOpen(true)}><Trash2 size={18} /></button>}
       </header>
 
-      <details className="phone-tutor__disclosure"><summary>Privacy and session details</summary><p>Answers run on this device. This conversation clears on reload and is excluded from backups. {PHONE_LOCAL_AI_DISCLOSURE.inference} Web searches require approval of the exact query. <a href="./licenses/LLAMA_3_2_COMMUNITY_LICENSE.txt" target="_blank" rel="noopener noreferrer">Llama 3.2 license</a>.</p></details>
+      <details className="phone-tutor__disclosure"><summary>Privacy and session details</summary><p>Answers run on this device (Safari WebGPU, experimental). This conversation clears on reload and is excluded from backups. {PHONE_LOCAL_AI_DISCLOSURE.inference} Web searches require approval of the exact query. <a href="./licenses/LLAMA_3_2_COMMUNITY_LICENSE.txt" target="_blank" rel="noopener noreferrer">Llama 3.2 license</a>.</p></details>
 
       <PhoneLocalAiSettings engine={engine} onNotify={onNotify} onStatusChange={setEngineStatus} interactionBusy={interactionLocked} />
 
@@ -1247,7 +1248,7 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt = "", in
         </aside>
 
         <section className="phone-tutor__conversation" aria-label="Conversation">
-          {history.length === 0 && !streamingText ? <div className="phone-tutor__welcome"><Cpu size={27} aria-hidden="true" /><h3>What would you like to learn?</h3><p>{engineStatus.loaded ? "Ask a short question or choose a study mode." : "Ask a question and Lumen shows the passages in your lessons that match. For a written answer, load the small model."}</p></div> : (
+          {history.length === 0 && !streamingText ? <div className="phone-tutor__welcome"><Cpu size={27} aria-hidden="true" /><h3>What would you like to learn?</h3><p>{engineStatus.loaded ? "Ask a short question or choose a study mode." : `Ask a question and Lumen shows the passages in your lessons that match.${phoneModelCannotRun(engineStatus) ? "" : " For a written answer, load the small model."}`}</p></div> : (
             <div className="phone-tutor__messages" aria-live="polite" aria-relevant="additions">
               {history.map((message, index) => (message.passages ? (
                 <LessonPassages message={message} downloading={engineStatus.state === "loading"} onNavigateSource={onNavigateSource} onNotify={onNotify} key={message.id} />

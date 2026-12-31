@@ -635,7 +635,7 @@ const auditLibraryUnavailable = async () => {
 // fails keeps its error and the automatic retry, and so does an installed app
 // that is offline. LUMEN_AI_UI_CASES=no-server runs only these cases.
 const NO_SERVER_HEADING = "The detailed tutor runs on your own Mac";
-const NO_SERVER_TEXT = "This hosted copy has no AI server, so it can't answer here. On-device Lite can: it runs in this browser, after a download of about 710 MB that you approve first. Lessons, notes and reviews work as usual.";
+const NO_SERVER_TEXT = "This hosted copy has no AI server, so it can't answer here. On-device Lite works here: it finds passages in your lessons, with nothing to download. Lessons, notes and reviews work as usual.";
 // Leaves the tab and comes back, as switching to another one and back does.
 const leaveAndReturn = async (page) => {
   await page.evaluate(() => {

@@ -5119,3 +5119,17 @@ ends a download. With a model the button names what it does ("Make a quiz").
 `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui` covers the
 states, the app's own lessons, a blocked index, a note with a script in it, odd
 questions, axe and the sizes at 320, 390 and 1440 px.
+
+**On-device Lite says plainly what it needs.** The panel with the download
+filled a phone's first screen and hid the welcome under the question box. While
+a download would be needed, its approval and button now sit behind one line,
+"Want a written answer? Load a small model (about 710 MB)": closed on a phone,
+open from 720 px. Turning the phone closes nothing that was opened, and the
+panel stays the same element, because drawing it anew would end a download. It
+says to stay on the page until the download has finished. "Built with Llama"
+stands in the panel in every state. A browser that can't run the model gets a
+plain note instead of a red alert, with the reasons behind "Why not?", and
+finds passages like any other; only an iPhone or iPad is told to update Safari.
+The card on Mac local promises only what holds in every browser. The cases are
+in `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui` and
+`src/lib/phoneLocalAi.test.mjs`.

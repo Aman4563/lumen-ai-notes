@@ -87,6 +87,21 @@ test("capability check fails closed without a secure WebGPU environment", async 
   assert.match(status.reasons.join(" "), /Web Locks/);
 });
 
+test("only an iPhone or iPad is told to update Safari", async () => {
+  const reasonFor = async (navigator) => {
+    const environment = supportedEnvironment();
+    // Replaced whole: the shared environment's navigator has a GPU.
+    environment.navigator = { ...environment.navigator, gpu: undefined, ...navigator };
+    return (await inspectPhoneLocalAiCapability({ environment })).reasons;
+  };
+  const iphone = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", platform: "iPhone", maxTouchPoints: 5 };
+  const ipad = { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", platform: "MacIntel", maxTouchPoints: 5 };
+  const mac = { ...ipad, maxTouchPoints: 0 };
+  const windows = { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0", platform: "Win32", maxTouchPoints: 0 };
+  for (const device of [iphone, ipad]) assert.deepEqual(await reasonFor(device), ["WebGPU is unavailable. On iPhone or iPad, update to iOS/Safari 26 or later."]);
+  for (const device of [mac, windows]) assert.deepEqual(await reasonFor(device), ["WebGPU is unavailable in this browser."]);
+});
+
 test("known storage and memory shortages block a new model download", async () => {
   const environment = supportedEnvironment();
   environment.navigator.deviceMemory = 2;
