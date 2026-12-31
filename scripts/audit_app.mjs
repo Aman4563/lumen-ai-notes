@@ -39,6 +39,9 @@ for (const [path, [width, height]] of expectedPngs) {
 }
 
 const index = read("index.html");
+// Search results and shared links quote it.
+const description = index.match(/<meta name="description" content="([^"]*)"/)?.[1] || "";
+assert(description === "A free AI and machine learning course to read, listen to and annotate. No account needed.", `the page describes itself as “${description}”`);
 assert(index.includes("script-src 'self'"), "production CSP must retain a same-origin script boundary");
 assert(!index.includes("'unsafe-eval'"), "production CSP must not enable general script unsafe-eval");
 for (const match of index.matchAll(/(?:src|href)="\.\/([^"#]+)"/g)) {

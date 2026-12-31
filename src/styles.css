@@ -3809,17 +3809,12 @@ input[type="range"] {
   transform: translate(-50%, -50%) rotate(5deg);
 }
 
+/* Decoration: plain words beside the rings, nothing that looks pressable. */
 .orbit-label {
   position: absolute;
-  padding: 7px 11px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 99px;
   color: rgba(255, 255, 255, 0.8);
-  background: rgba(255, 255, 255, 0.08);
-  font-size: 0.7rem;
-  font-weight: 800;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 .orbit-label.one { top: 8%; left: 7%; }
@@ -8344,7 +8339,9 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 .concept-node.state-practicing, .concept-legend-swatch.state-practicing { border-color: #4c82b4; color: #172035; background: #bcd9f2; }
 .concept-node.state-mastered, .concept-legend-swatch.state-mastered { border-color: #1f6a59; color: #ffffff; background: #2e8b76; }
 .concept-node-badge { position: absolute; top: -5px; right: -5px; box-sizing: content-box; padding: 2px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--ink); background: var(--paper); }
-.concept-map-help { margin: 12px 0 8px; color: var(--ink-soft); font-size: 0.75rem; text-align: center; }
+/* Its height is kept while it is empty, so the page below never moves. */
+.concept-map-part { min-height: 1.5em; margin: 14px 0 0; color: var(--ink); font-size: 0.86rem; font-weight: 700; line-height: 1.5; text-align: center; }
+.concept-map-help { margin: 4px 0 8px; color: var(--ink-soft); font-size: 0.75rem; text-align: center; }
 .concept-map-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin: 0; padding: 0; color: var(--ink-soft); font-size: 0.75rem; font-weight: 700; list-style: none; }
 .concept-map-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .concept-legend-swatch { display: grid; width: 18px; height: 18px; place-items: center; border: 2px solid var(--line-strong); border-radius: 50%; color: var(--ink); background: var(--paper-3); }
@@ -8435,7 +8432,7 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 .today-widget--wide:only-child { grid-column: 1 / -1; }
 .today-widget svg { color: var(--violet); }
 .today-widget strong { max-width: 100%; color: var(--ink); font-family: "Manrope", sans-serif; font-size: 1.05rem; letter-spacing: -0.03em; }
-.today-widget span { max-width: 100%; color: var(--ink-faint); font-size: 0.66rem; line-height: 1.4; overflow-wrap: anywhere; }
+.today-widget span { max-width: 100%; color: var(--ink-faint); font-size: 0.75rem; line-height: 1.4; overflow-wrap: anywhere; }
 @media (max-width: 740px) {
   .today-widgets { grid-template-columns: 1fr 1fr; }
   .today-widget--wide { grid-column: 1 / -1; }

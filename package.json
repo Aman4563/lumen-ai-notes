@@ -51,6 +51,7 @@
     "audit:ai-live-search": "node scripts/live_ai_search.mjs",
     "audit:controls": "node scripts/control_audit.mjs",
     "audit:a11y": "node scripts/a11y_audit.mjs",
+    "audit:navigation": "node scripts/navigation_audit.mjs",
     "check": "npm run audit:notes && npm run audit:unit && npm run audit:scale && npm run audit:storage && npm run audit:backup-memory && npm run audit:ai && npm run audit:ai-eval && npm run audit:app",
     "check:browser": "node scripts/check_browser.mjs",
     "check:release": "npm run check && npm run check:browser",

@@ -63,7 +63,8 @@ import { copyText } from "./lib/clipboard.js";
 import { createLibrarySearchClient } from "./lib/librarySearchClient.js";
 import { categoryForReviewItem, recordMistake, reinsertRecord, updateMistake } from "./lib/mistakes.js";
 import { masteryByPart, PART_MASTERY_STATES } from "./lib/mastery.js";
-import { curriculumSummary, hasReviewWork, studyPulse } from "./lib/homeSummary.js";
+import { curriculumSummary, hasReviewWork, startLabels, studyPulse } from "./lib/homeSummary.js";
+import { mapCaption, partName } from "./lib/partNames.js";
 import { actionableDueCount, buildDailySession, planPace, resumeTarget, SESSION_LENGTHS } from "./lib/plan.js";
 import { StorageBudgetError } from "./lib/storageBudget.js";
 import { aiClippingIds, isAiAuthoredClipping, isAiAuthoredReviewItem, materializeAiCardProvenance, materializeAiFlashcard, withAiDraftTag } from "./lib/aiProvenance.js";
@@ -485,15 +486,15 @@ function GoalPartsField({ saved, onSave }) {
   return <label><span>Target Parts <small>numbers 1–23, separated by commas</small></span><input className="text-input" value={draft} onFocus={() => { editingRef.current = true; }} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} placeholder="e.g. 5, 6, 9" aria-label="Goal target Parts" aria-describedby="goal-parts-note" /><small className="goal-parts-note" id="goal-parts-note" role="status">{note}</small></label>;
 }
 
-// Next to its number, a Part's title goes without the "Part 1 — " in front.
-const partName = (title) => String(title || "").replace(/^Part \d+\s+[—-]\s+/, "");
-
 // Shape cues that pair with each mastery color on the curriculum map and legend.
 const CONCEPT_STATE_ICONS = { reading: BookOpen, read: Check, practicing: RefreshCw, mastered: Star };
 
 function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onReview, onStartAssessment, onGoalsChange }) {
   const [sessionMinutes, setSessionMinutes] = useState(30);
   const [mapFocus, setMapFocus] = useState(null);
+  // The Part named under the map: the one under the pointer, else with focus.
+  const [mapHovered, setMapHovered] = useState(null);
+  const [mapFocused, setMapFocused] = useState(null);
   const dailySession = useMemo(() => buildDailySession(sessionMinutes, { profile, documents: allDocuments }), [allDocuments, profile, sessionMinutes]);
   const mastery = useMemo(() => masteryByPart(allDocuments, profile), [allDocuments, profile]);
   const masteryLabel = (state) => PART_MASTERY_STATES.find((entry) => entry.id === state)?.label || state;
@@ -506,6 +507,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
   const continued = documentProgress(profile, continueDoc.id);
   const curriculum = curriculumSummary(allDocuments);
   const pulse = studyPulse(profile, allDocuments);
+  const labels = startLabels({ resume, completed: pulse.completed });
 
   return (
     <div className="page dashboard-page">
@@ -513,9 +515,9 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
         <div>
           <span className="eyebrow">Your private learning studio</span>
           <h1>Learn deeply.<br /><em>At your pace.</em></h1>
-          <p>Read, listen, annotate, explain, and sketch through the complete AI/ML curriculum.</p>
+          <p>A free AI and machine learning course: {curriculum.chapters} chapters to read, listen to and annotate. No account needed.</p>
           <button className="button primary large" onClick={() => (resume ? onOpen(resume.document.id) : onLibrary())} type="button">
-            <BookOpen size={19} /> {resuming ? "Continue learning" : resume ? "Start learning" : "Browse the library"} <ArrowRight size={18} />
+            <BookOpen size={19} /> {labels.hero} <ArrowRight size={18} />
           </button>
         </div>
         <div className="welcome-orbit" aria-hidden="true">
@@ -533,7 +535,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
           <div className="section-heading"><div><span className="eyebrow">{resuming ? "Continue" : "Up next"}</span><h2>{continueDoc.title}</h2></div>{Math.round(continued * 100) > 0 && <ProgressRing value={continued} />}</div>
           {continueDoc.description && <p>{continueDoc.description}</p>}
           <div className="continue-meta"><span><Clock3 size={16} /> {continueDoc.minutes} min</span><span>{continueDoc.partTitle}</span></div>
-          <button className="button secondary" onClick={() => onOpen(continueDoc.id)} type="button">{resuming ? "Resume lecture" : "Start lecture"} <ArrowRight size={17} /></button>
+          <button className="button secondary" onClick={() => onOpen(continueDoc.id)} type="button">{labels.card} <ArrowRight size={17} /></button>
         </article>
 
         <article className="stats-card">
@@ -565,7 +567,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
             <>
               {hasReviewWork(profile) && <button className="today-widget" onClick={onReview} type="button"><Brain size={19} /><strong>{dueCount}</strong><span>due card{dueCount === 1 ? "" : "s"}</span></button>}
               {hasReviewWork(profile) && <button className="today-widget" onClick={onReview} type="button"><Flame size={19} /><strong>{openMistakes}</strong><span>open mistake{openMistakes === 1 ? "" : "s"}</span></button>}
-              <button className="today-widget today-widget--wide" onClick={() => (resuming ? onOpen(resume.document.id) : onLibrary())} type="button"><BookOpen size={19} /><strong>{resuming ? "Continue" : "Start reading"}</strong><span>{resuming ? resume.document.title : "Browse the library"}</span></button>
+              <button className="today-widget today-widget--wide" onClick={() => (resuming ? onOpen(resume.document.id) : onLibrary())} type="button"><BookOpen size={19} /><strong>{labels.tile}</strong><span>{resuming ? resume.document.title : "Find a chapter by topic or part."}</span></button>
             </>
           );
         })()}
@@ -597,7 +599,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
       </section>
 
       <section className="page-section mastery-section" aria-label="Curriculum by Part">
-        <div className="section-heading"><div><span className="eyebrow">Curriculum</span><h2>{curriculum.parts} parts, in order</h2></div><button className="text-button" onClick={onLibrary} type="button">View all <ArrowRight size={16} /></button></div>
+        <div className="section-heading"><div><span className="eyebrow">Curriculum</span><h2>{curriculum.parts} parts, in order</h2></div><button className="text-button" onClick={onLibrary} type="button">Open the library <ArrowRight size={16} /></button></div>
         <div className="mastery-grid">
           {mastery.map((part) => {
             const { startId, documents: partDocuments } = parts.find((entry) => entry.number === part.partNumber);
@@ -627,7 +629,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
       </section>
 
       <section className="page-section concept-map-section" aria-label="Curriculum map">
-        <div className="section-heading"><div><span className="eyebrow">Prerequisite path</span><h2>Curriculum map</h2></div></div>
+        <div className="section-heading"><div><span className="eyebrow">Suggested order</span><h2>Curriculum map</h2></div></div>
         {(() => {
           const map = buildConceptMap(mastery, { columns: 4 });
           // Row pitch leaves room between 44px nodes even at 320px wide.
@@ -657,7 +659,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
                     const name = partName(node.partTitle);
                     const standing = `${masteryLabel(node.state)}${node.readPercent > 0 ? `, ${node.readPercent}% read` : ""}`;
                     return (
-                      <button key={node.partNumber} className={`concept-node state-${node.state}`} style={{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }} data-part={node.partNumber} tabIndex={node.partNumber === tabbable ? 0 : -1} onFocus={() => setMapFocus(node.partNumber)} onClick={() => startId && onOpen(startId)} aria-label={`Part ${node.partNumber}: ${name} — ${standing}`} title={`Part ${node.partNumber} · ${name} — ${standing}`} type="button">
+                      <button key={node.partNumber} className={`concept-node state-${node.state}`} style={{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }} data-part={node.partNumber} tabIndex={node.partNumber === tabbable ? 0 : -1} onFocus={() => { setMapFocus(node.partNumber); setMapFocused(node.partNumber); }} onBlur={() => setMapFocused(null)} onPointerEnter={() => setMapHovered(node.partNumber)} onPointerLeave={() => setMapHovered(null)} onClick={() => startId && onOpen(startId)} aria-label={`Part ${node.partNumber}: ${name} — ${standing}`} title={`Part ${node.partNumber} · ${name} — ${standing}`} type="button">
                         <span aria-hidden="true">{node.partNumber}</span>
                         {StateIcon && <StateIcon className="concept-node-badge" size={12} aria-hidden="true" />}
                       </button>
@@ -665,6 +667,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
                   })}
                 </div>
               </div>
+              <p className="concept-map-part">{mapCaption(mastery, { pointed: mapHovered ?? mapFocused, next: resume?.document.partNumber })}</p>
               <p className="concept-map-help" id="concept-map-help">Tap a Part to open it; with a keyboard, arrow keys move along the path.</p>
               <ul className="concept-map-legend" aria-label="Map legend">
                 {PART_MASTERY_STATES.map((state) => {
