@@ -281,8 +281,7 @@ const installAiMocks = async (page, configFactory, { failFirstResponse = false, 
       calls.config.push({ method: request.method(), url: request.url(), headers: request.headers() });
       // A host's own answer instead of the Lumen server's; null is no answer.
       if (configReply) {
-        const reply = configReply();
-        void (reply ? request.respond(reply) : request.abort("connectionrefused"));
+        void Promise.resolve(configReply()).then((reply) => (reply ? request.respond(reply) : request.abort("connectionrefused")));
         return;
       }
       void request.respond(jsonResponse(configFactory()));
@@ -633,6 +632,17 @@ const auditLibraryUnavailable = async () => {
 // that is offline. LUMEN_AI_UI_CASES=no-server runs only these cases.
 const NO_SERVER_HEADING = "The detailed tutor runs on your own Mac";
 const NO_SERVER_TEXT = "This hosted copy has no AI server, so it can't answer here. On-device Lite can: it runs in this browser, after a download of about 710 MB that you approve first. Lessons, notes and reviews work as usual.";
+// Leaves the tab and comes back, as switching to another one and back does.
+const leaveAndReturn = async (page) => {
+  await page.evaluate(() => {
+    for (const state of ["hidden", "visible"]) {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+    delete document.visibilityState;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+};
 const auditNoServer = async () => {
   const hosts = {
     "404 as plain text": { status: 404, contentType: "text/plain; charset=utf-8", body: "The page could not be found\n\nNOT_FOUND\n" },
@@ -642,7 +652,8 @@ const auditNoServer = async () => {
   };
   for (const [host, reply] of Object.entries(hosts)) {
     const label = `a host that answers with ${host}`;
-    const { context, page, calls } = await newIsolatedPage(label, { mocks: { configReply: () => reply } });
+    let answersAfter = 0;
+    const { context, page, calls } = await newIsolatedPage(label, { mocks: { configReply: () => new Promise((resolve) => { setTimeout(resolve, answersAfter, reply); }) } });
     try {
       await page.goto(`${baseUrl}#/ai`, { waitUntil: "networkidle2", timeout: 30_000 });
       await page.waitForSelector(".ai-tutor__connection:not(.ai-tutor__connection--checking)", { timeout: 10_000 });
@@ -676,8 +687,34 @@ const auditNoServer = async () => {
         send: true,
         reason: "Generation is unavailable because this copy has no AI server.",
       }, `${label}: the tutor did not explain itself calmly`);
+      await page.evaluate(() => {
+        window.lumenCardGone = 0;
+        new MutationObserver(() => { if (!document.querySelector(".ai-tutor__setup-card")) window.lumenCardGone += 1; }).observe(document.body, { childList: true, subtree: true });
+      });
+      const cardGone = () => page.evaluate(() => window.lumenCardGone);
+      await leaveAndReturn(page);
+      await leaveAndReturn(page);
+      assert.deepEqual({ asked: calls.config.length - checks, cardGone: await cardGone() }, { asked: 0, cardGone: 0 }, `${label}: coming back to the tab twice within a minute asked again or took the card away`);
       await new Promise((resolve) => setTimeout(resolve, 12_000));
       assert.equal(calls.config.length, checks, `${label} was asked again within 12 seconds`);
+      // Later the answer may have changed, so coming back asks once more, and
+      // the card stays until a slow answer is in. "Check again" doesn't wait
+      // for a minute, and the line above the card says that it is checking.
+      answersAfter = 1_200;
+      await page.evaluate(() => {
+        const now = Date.now;
+        Date.now = () => now() + 61_000;
+      });
+      await leaveAndReturn(page);
+      await leaveAndReturn(page);
+      assert.deepEqual({ asked: calls.config.length - checks, cardGone: await cardGone() }, { asked: 1, cardGone: 0 }, `${label}: coming back after a minute did not ask exactly once behind the card`);
+      const lineSays = (line) => page.waitForFunction((text) => document.querySelector(".ai-tutor__connection > span").textContent === text, { timeout: 5_000 }, line)
+        .catch(() => assert.fail(`${label}: the line above the card never said “${line}”`));
+      await lineSays("No AI server on this copy.");
+      await clickByText(page, ".ai-tutor__connection button", "Check again");
+      await lineSays("Checking secure AI configuration…");
+      await lineSays("No AI server on this copy.");
+      assert.deepEqual({ asked: calls.config.length - checks, cardGone: await cardGone() }, { asked: 2, cardGone: 0 }, `${label}: “Check again” did not ask at once behind the card`);
       assert.doesNotMatch(await page.evaluate(() => document.documentElement.outerHTML), /could not be found|NOT_FOUND/, `${label}: its reply reached the page`);
       await clickByText(page, ".ai-tutor__setup-card button", "Use On-device Lite instead");
       await page.waitForSelector('.ai-learning-studio[data-ai-engine="phone-local"] .phone-local-ai', { timeout: 10_000 });

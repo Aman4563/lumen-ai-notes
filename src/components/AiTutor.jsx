@@ -35,6 +35,7 @@ import {
   AI_DATA_DISCLOSURE,
   AiClientError,
   aiServerIsMissing,
+  configCheckIsDue,
   aiRequestUtf8Bytes,
   aiClient,
 } from "../lib/aiClient";
@@ -1358,7 +1359,11 @@ export default function AiTutor({
       return undefined;
     }
     const controller = new AbortController();
-    setConfigState({ status: "checking", config: null, message: "Checking secure AI configuration…" });
+    const message = "Checking secure AI configuration…";
+    // Where no server answered before, its card stays until a new answer is in.
+    setConfigState((current) => current.reason === "no-server"
+      ? { ...current, message }
+      : { status: "checking", config: null, message });
     aiClient.getConfig({ signal: controller.signal, force: configAttempt > 0 })
       .then((config) => {
         const unsafeReason = verifyPublicConfig(config);
@@ -1383,7 +1388,7 @@ export default function AiTutor({
       .catch((error) => {
         if (controller.signal.aborted) return;
         if (aiServerIsMissing(error)) {
-          setConfigState({ status: "disabled", reason: "no-server", config: null, message: "No AI server on this copy." });
+          setConfigState({ status: "disabled", reason: "no-server", config: null, checkedAt: Date.now(), message: "No AI server on this copy." });
           return;
         }
         setConfigState({ status: "error", config: null, message: learnerErrorText(error, "The AI configuration could not be checked.") });
@@ -1394,10 +1399,7 @@ export default function AiTutor({
   useEffect(() => {
     const refreshWhenStale = () => {
       if (document.visibilityState === "hidden") return;
-      const checkedAt = Date.parse(configState.config?.service?.checkedAt || "");
-      if (!Number.isFinite(checkedAt) || Date.now() - checkedAt > 60_000) {
-        setConfigAttempt((attempt) => attempt + 1);
-      }
+      if (configCheckIsDue(configState, Date.now())) setConfigAttempt((attempt) => attempt + 1);
     };
     window.addEventListener("online", refreshWhenStale);
     document.addEventListener("visibilitychange", refreshWhenStale);
@@ -1405,7 +1407,7 @@ export default function AiTutor({
       window.removeEventListener("online", refreshWhenStale);
       document.removeEventListener("visibilitychange", refreshWhenStale);
     };
-  }, [configState.config?.service?.checkedAt]);
+  }, [configState]);
 
   // Recover while the page stays open when the host starts Ollama later.
   // A failed startup probe previously left Generate disabled indefinitely.

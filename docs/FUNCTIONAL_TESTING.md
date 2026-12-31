@@ -5045,13 +5045,16 @@ note and reads its card. The full-text search file did not change.
 **A copy without an AI server says so.** On a static host the AI Tutor tab
 opened on a red line above a question box that could not answer, and asked for
 the AI configuration again every ten seconds. The host's answer (a 404, or its
-own page) now counts as "no AI server on this copy": a neutral line, a card that
-offers On-device Lite, and no repeated request. A 500 or 503, a timeout, a lost
-connection and an offline installed app stay an error with "Check again" and
-the automatic retry. The line is neutral on a server with AI switched off too.
-`src/lib/aiClient.test.mjs` covers 5 answers that mean no server and 10
-failures that don't. `LUMEN_AI_UI_CASES=no-server npm run audit:ai-ui` runs the
-browser cases alone.
+own page) now counts as "no AI server on this copy": a neutral line and a card
+that offers On-device Lite. An open page doesn't ask again by itself. Coming
+back to the tab or to the network asks once the last answer is more than a
+minute old, and the card stays until the new answer is in. "Check again" asks at
+once. A 500 or 503, a timeout, a lost connection and an offline installed app
+stay an error with "Check again" and the automatic retry. The line is neutral on
+a server with AI switched off too. `src/lib/aiClient.test.mjs` covers 5 answers
+that mean no server, 10 failures that don't, and when coming back asks again.
+`LUMEN_AI_UI_CASES=no-server npm run audit:ai-ui` runs the browser cases alone;
+they leave the tab and come back within a minute and after one.
 
 **Titles wrap instead of being cut.** Home's list of Parts, the menu, the
 library's cards, the reader's bar, its previous and next buttons and the

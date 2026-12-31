@@ -278,6 +278,16 @@ export const aiServerIsMissing = (error) => error instanceof AiClientError
   && !error.retryable
   && (error.status === 404 || error.cause instanceof SyntaxError);
 
+/**
+ * Whether coming back to the tab, or to the network, asks for the configuration
+ * again: once the last answer is a minute old. A server puts the time into its
+ * answer; without a server the tutor keeps it as `checkedAt`.
+ */
+export const configCheckIsDue = ({ config, checkedAt }, now) => {
+  const checked = checkedAt ?? Date.parse(config?.service?.checkedAt || "");
+  return !Number.isFinite(checked) || now - checked > 60_000;
+};
+
 const isValidAiSource = (source) => {
   if (!isRecord(source) || typeof source.title !== "string" || !source.title.trim() || source.title.length > 300
     || typeof source.snippet !== "string" || source.snippet.length > 1_200) return false;

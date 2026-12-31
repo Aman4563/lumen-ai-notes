@@ -7,6 +7,7 @@ import {
   aiServerIsMissing,
   clearAiConfigCache,
   clipAiContext,
+  configCheckIsDue,
   getAiConfig,
   requestAi,
   requestAiStream,
@@ -157,6 +158,26 @@ test("a server that fails, or a connection that does, is not a missing server", 
   }
   assert.equal(aiServerIsMissing(new Error("something else")), false);
   assert.equal(aiServerIsMissing(undefined), false);
+});
+
+test("coming back asks again once the last answer is a minute old, a missing server's too", () => {
+  const now = Date.parse("2026-12-30T12:00:00.000Z");
+  const server = (status, age) => ({ status, config: { service: { checkedAt: new Date(now - age).toISOString() } } });
+  const noServer = (age) => ({ status: "disabled", reason: "no-server", config: null, checkedAt: now - age });
+  for (const [name, state, due] of [
+    ["no server, just now", noServer(0), false],
+    ["no server, a minute ago", noServer(60_000), false],
+    ["no server, over a minute ago", noServer(60_001), true],
+    ["a server that is ready", server("ready", 60_000), false],
+    ["a server that was ready", server("ready", 60_001), true],
+    ["a server with AI switched off", server("disabled", 1_000), false],
+    ["a server whose model is down", server("error", 1_000), false],
+    ["a server without a time", { status: "ready", config: { service: { checkedAt: null } } }, true],
+    ["a check that failed", { status: "error", config: null }, true],
+    ["a check that never ended", { status: "checking", config: null }, true],
+  ]) {
+    assert.equal(configCheckIsDue(state, now), due, name);
+  }
 });
 
 test("concurrent configuration callers share one fetch while preserving caller-local abort", async () => {
