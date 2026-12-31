@@ -1,4 +1,4 @@
-import { normalizeProfile } from "./db.js";
+import { normalizeProfile, registerRecordMerge } from "./db.js";
 import { createId } from "./id.js";
 import { gradeReviewItem, normalizeScheduleRule } from "./review.js";
 
@@ -831,6 +831,9 @@ export const mergeProfileVersions = (baseValue, localValue, remoteValue, options
 
   return { profile, conflicts };
 };
+
+// db.js joins work that waited for the database with what is stored now.
+registerRecordMerge("profile", (waiting, stored, options) => mergeProfileVersions(undefined, waiting, stored, options).profile);
 
 export const profilePayloadEqual = (left, right) => {
   if (left === right) return true;

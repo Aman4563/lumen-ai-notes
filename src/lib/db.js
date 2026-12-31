@@ -27,9 +27,34 @@ const STORAGE_BUDGET_LEDGER_KEY = "__lumenStorageBudgetLedger";
 const STORAGE_BUDGET_LEDGER_VERSION = 1;
 export const PROFILE_VERSION = 4;
 
+// How long the browser may take. The first opening of a page can be slow (a
+// cold phone, a database being repaired); a later one is not waited for long,
+// because the learner's save stands behind it. A transaction that shows no
+// progress for its limit counts as failed: without one, a database that never
+// answers would hold up that save and every later one.
+const FIRST_OPEN_LIMIT_MS = 8_000;
+const OPEN_LIMIT_MS = 1_800;
+const TRANSACTION_LIMIT_MS = 8_000;
+
 let databasePromise;
+let openedBefore = false;
 let memoryFallback = {};
 let budgetLedgerCache;
+
+// The last value this tab read or saved, for each owned record. While the
+// database can't be read, a save builds on it instead of on nothing.
+const lastSeen = new Map();
+
+/**
+ * How two versions of a record become one when nobody knows the version both
+ * came from. profileSync.js and boardSync.js register theirs when they load;
+ * they import this module, so it can't import them. The list is shared by every
+ * copy of this module in one page.
+ */
+const recordMerges = globalThis[Symbol.for("lumen.record-merges")] ||= {};
+export const registerRecordMerge = (kind, merge) => {
+  recordMerges[kind] = merge;
+};
 
 const isInternalStorageKey = (key) => key === AUTHORITATIVE_SNAPSHOT_KEY || key === STORAGE_BUDGET_LEDGER_KEY;
 const publicEntries = (entries) => Object.fromEntries(
@@ -93,16 +118,89 @@ const unknownBudgetError = () => new StorageBudgetError(
 );
 
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
-const makeFallbackEntry = (value, deleted = false) => ({
+const isBoardKey = (key) => typeof key === "string" && key.startsWith("board:");
+
+// Which stored value this is: every save raises the revision and names its
+// writer. `null`: nothing is stored.
+const versionOf = (value) => value === undefined || value === null ? null : {
+  generation: String(value.syncMeta?.generation || ""),
+  revision: Number(value.syncMeta?.revision) || 0,
+  writerId: String(value.syncMeta?.writerId || ""),
+};
+const sameVersion = (left, right) => Boolean(left && right)
+  && left.generation === right.generation
+  && left.revision === right.revision
+  && left.writerId === right.writerId;
+
+/**
+ * One change the database did not take. `basedOn` is the version of the stored
+ * value it was built on: null if nothing was stored, absent if nobody knows (an
+ * entry of an earlier Lumen, or one made while the record could not be read).
+ * A board also names the generation of the profile it belongs to.
+ */
+const makeFallbackEntry = (value, deleted = false, { basedOn, profileGeneration } = {}) => ({
   __lumenFallback: FALLBACK_ENVELOPE_VERSION,
   revision: createId(),
   updatedAt: new Date().toISOString(),
   deleted,
   value: deleted ? undefined : value,
+  basedOn,
+  profileGeneration,
 });
 const unwrapFallbackEntry = (entry) => entry?.__lumenFallback === FALLBACK_ENVELOPE_VERSION
-  ? { value: entry.value, deleted: Boolean(entry.deleted) }
+  ? { value: entry.value, deleted: Boolean(entry.deleted), basedOn: entry.basedOn, profileGeneration: entry.profileGeneration }
   : { value: entry, deleted: false };
+const sameFallbackEntry = (left, right) => left?.__lumenFallback === FALLBACK_ENVELOPE_VERSION && left.revision
+  ? left.revision === right?.revision
+  : JSON.stringify(left) === JSON.stringify(right);
+
+/**
+ * A waiting change and the stored record as one value; undefined when nothing
+ * is left. Built on exactly this stored value, the change applies as it is.
+ * Otherwise somebody saved in between, or nobody knows: the record's ordinary
+ * merge joins both without a common version, and a deletion gives way to the
+ * record that changed. The result depends only on its two inputs, so two tabs
+ * that join the same pair get the same version. Throws when there is no merge.
+ */
+const joinEntry = (key, entry, stored) => {
+  const { value, deleted, basedOn } = unwrapFallbackEntry(entry);
+  if (value === undefined && !deleted) return stored;
+  if (stored === undefined || sameVersion(basedOn, versionOf(stored))) return deleted ? undefined : value;
+  if (deleted) return stored;
+  const merge = recordMerges[isBoardKey(key) ? "board" : key];
+  if (!merge) throw new Error("No merge is loaded for this record");
+  return merge(value, stored, { now: entry?.updatedAt, writerId: entry?.revision });
+};
+
+/** `joinEntry` for a board. It belongs to its profile: after a reset or restore
+ * it is dropped, and once its document is deleted only its deletion counts. */
+const joinBoardEntry = (key, entry, stored, profile) => {
+  const { deleted, profileGeneration } = unwrapFallbackEntry(entry);
+  if (typeof profileGeneration === "string" && profileGeneration !== String(profile?.syncMeta?.generation || "")) return stored;
+  if (profile?.deletedCustomDocumentIds?.includes?.(key.slice("board:".length))) return deleted ? undefined : stored;
+  return joinEntry(key, entry, stored);
+};
+
+/** The record `key` with its waiting change, if there is one. `readStored`
+ * gives the stored value of a key; a board also asks for the profile. */
+const joinWaiting = (key, journal, readStored) => {
+  const stored = readStored(key);
+  if (!isOwnedDataKey(key) || !hasOwn(journal, key)) return stored;
+  if (!isBoardKey(key)) return joinEntry(key, journal[key], stored);
+  return joinBoardEntry(key, journal[key], stored, joinWaiting("profile", journal, readStored));
+};
+
+const rememberRecord = (key, value) => {
+  const seen = versionOf(lastSeen.get(key));
+  const next = versionOf(value);
+  // A late answer, or a database that never got what this tab saved.
+  if (seen && next && seen.generation === next.generation && next.revision < seen.revision) return;
+  lastSeen.set(key, value);
+};
+const rememberOnly = (entries) => {
+  lastSeen.clear();
+  Object.entries(entries).forEach(([key, value]) => { if (isOwnedDataKey(key)) lastSeen.set(key, value); });
+};
 const hasAuthoritativeSnapshot = (entries) => entries?.[AUTHORITATIVE_SNAPSHOT_KEY]?.version === 1;
 const visibleFallbackEntries = (entries) => Object.fromEntries(
   Object.entries(entries || {}).flatMap(([key, entry]) => {
@@ -159,7 +257,7 @@ const fallbackLedgerForMutation = (entries) => {
   return fallbackBudgetLedger(entries);
 };
 
-const persistFallbackOwnedMutation = (key, value, deleted, databaseError) => {
+const persistFallbackOwnedMutation = (key, value, deleted, databaseError, origin) => {
   const entries = readFallback();
   const currentLedger = fallbackLedgerForMutation(entries);
   if (!currentLedger) throw unknownBudgetError();
@@ -168,7 +266,7 @@ const persistFallbackOwnedMutation = (key, value, deleted, databaseError) => {
     if (deleted) delete entries[key];
     else entries[key] = makeFallbackEntry(value);
   } else {
-    entries[key] = makeFallbackEntry(value, deleted);
+    entries[key] = makeFallbackEntry(value, deleted, origin);
   }
   entries[STORAGE_BUDGET_LEDGER_KEY] = nextLedger;
   if (!writeFallback(entries)) {
@@ -178,15 +276,31 @@ const persistFallbackOwnedMutation = (key, value, deleted, databaseError) => {
   return deleted ? undefined : value;
 };
 
-const removeFallbackKey = (key) => {
+// Removes the entry a save has taken over, and only that one: another tab may
+// have put newer work aside in the meantime.
+const removeFallbackEntry = (key, entry) => {
+  if (entry === undefined) return;
   const entries = readFallback();
-  if (!(key in entries)) return;
+  if (!hasOwn(entries, key) || !sameFallbackEntry(entries[key], entry)) return;
   delete entries[key];
   writeFallback(entries);
 };
 
+class StorageTimeoutError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "StorageTimeoutError";
+  }
+}
+
+const forgetDatabase = (pending) => {
+  if (databasePromise === pending) databasePromise = undefined;
+};
+
 const openDatabase = () => {
   if (!databasePromise) {
+    const limit = openedBefore ? OPEN_LIMIT_MS : FIRST_OPEN_LIMIT_MS;
+    openedBefore = true;
     const pending = new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       let settled = false;
@@ -196,7 +310,7 @@ const openDatabase = () => {
         clearTimeout(timeout);
         reject(error);
       };
-      const timeout = setTimeout(() => fail(new Error("IndexedDB did not become available")), 1800);
+      const timeout = setTimeout(() => fail(new StorageTimeoutError("IndexedDB did not become available")), limit);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
@@ -208,35 +322,98 @@ const openDatabase = () => {
         }
         settled = true;
         clearTimeout(timeout);
-        resolve(request.result);
+        const db = request.result;
+        // A connection the browser has closed is not kept.
+        db.onclose = () => forgetDatabase(pending);
+        db.onversionchange = () => {
+          forgetDatabase(pending);
+          db.close?.();
+        };
+        resolve(db);
       };
       request.onerror = () => fail(request.error || new Error("IndexedDB could not be opened"));
       request.onblocked = () => fail(new Error("IndexedDB is blocked"));
     });
     databasePromise = pending;
-    pending.catch(() => {
-      if (databasePromise === pending) databasePromise = undefined;
-    });
+    pending.catch(() => forgetDatabase(pending));
   }
   return databasePromise;
 };
 
-const withStore = async (mode, action) => {
-  const db = await openDatabase();
+/**
+ * One transaction as a promise. `work` places its requests at once and settles
+ * the promise; `progress` starts its time limit again. A kept connection that
+ * turns out to be closed is opened again, once.
+ */
+const inTransaction = async (mode, work) => {
+  let pending = openDatabase();
+  let db = await pending;
+  let transaction;
+  try {
+    transaction = db.transaction(STORE, mode);
+  } catch (error) {
+    if (error?.name !== "InvalidStateError") throw error;
+    forgetDatabase(pending);
+    pending = openDatabase();
+    db = await pending;
+    transaction = db.transaction(STORE, mode);
+  }
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE, mode);
-    const store = transaction.objectStore(STORE);
-    const request = action(store);
-    let result;
-    request.onsuccess = () => {
-      result = request.result;
+    let timer;
+    let settled = false;
+    const settle = (finish) => (value) => {
+      settled = true;
+      clearTimeout(timer);
+      finish(value);
     };
-    request.onerror = () => reject(request.error);
-    transaction.oncomplete = () => resolve(result);
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error || new Error("Storage transaction was aborted"));
+    const giveUp = () => {
+      // An abort that comes too late changes nothing: what is committed after
+      // all is joined with the waiting change like any other stored value.
+      try { transaction.abort(); } catch { /* already finishing */ }
+      forgetDatabase(pending);
+      try { db.close?.(); } catch { /* already closed */ }
+      settle(reject)(new StorageTimeoutError("The browser's database did not answer"));
+    };
+    const progress = () => {
+      if (settled) return;
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, TRANSACTION_LIMIT_MS);
+    };
+    progress();
+    try {
+      work(transaction, { resolve: settle(resolve), reject: settle(reject), progress });
+    } catch (error) {
+      settle(reject)(error);
+    }
   });
 };
+
+const withStore = (mode, action) => inTransaction(mode, (transaction, { resolve, reject }) => {
+  const request = action(transaction.objectStore(STORE));
+  let result;
+  request.onsuccess = () => {
+    result = request.result;
+  };
+  request.onerror = () => reject(request.error);
+  transaction.oncomplete = () => resolve(result);
+  transaction.onerror = () => reject(transaction.error);
+  transaction.onabort = () => reject(transaction.error || new Error("Storage transaction was aborted"));
+});
+
+/** Several stored records from one moment, as a function from key to value. */
+const readStoredRecords = (keys) => inTransaction("readonly", (transaction, { resolve, reject }) => {
+  const store = transaction.objectStore(STORE);
+  const requests = new Map(keys.map((key) => [key, store.get(key)]));
+  requests.forEach((request) => {
+    request.onerror = () => reject(request.error || new Error("The stored record could not be read"));
+  });
+  transaction.oncomplete = () => resolve((key) => requests.get(key)?.result);
+  transaction.onerror = () => reject(transaction.error || new Error("The stored records could not be read"));
+  transaction.onabort = () => reject(transaction.error || new Error("The stored records could not be read"));
+});
+
+// A board is judged by its profile, so both are always read together.
+const recordsNeededFor = (key, guardKey = "") => [...new Set([key, ...(isBoardKey(key) ? ["profile"] : []), ...(guardKey ? [guardKey] : [])])];
 
 class StorageUpdaterError extends Error {
   constructor(cause) {
@@ -245,121 +422,201 @@ class StorageUpdaterError extends Error {
   }
 }
 
-const atomicOwnedMutation = async (key, updater, { deleted = false, guardKey = "", guard = null } = {}) => {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE, "readwrite");
-    const store = transaction.objectStore(STORE);
-    const ledgerRequest = store.get(STORAGE_BUDGET_LEDGER_KEY);
-    const valueRequest = store.get(key);
-    const guardRequest = guardKey ? store.get(guardKey) : null;
-    let ledgerReady = false;
-    let valueReady = false;
-    let guardReady = !guardRequest;
-    let scanStarted = false;
-    let mutationStarted = false;
-    let nextValue;
-    let committedLedger;
-    let applied = false;
-    let explicitError;
+/**
+ * Reads one owned record, joins the change that waits for it, and stores what
+ * `updater` makes of both, in one transaction. The waiting entry is removed
+ * after the commit. `replace` and `deleted` overwrite on purpose and don't join;
+ * `recover` only takes the waiting entry over.
+ */
+const atomicOwnedMutation = (key, updater, { deleted = false, replace = false, recover = false, guardKey = "", guard = null } = {}) => inTransaction("readwrite", (transaction, { resolve, reject, progress }) => {
+  const store = transaction.objectStore(STORE);
+  const ledgerRequest = store.get(STORAGE_BUDGET_LEDGER_KEY);
+  const recordRequests = new Map(recordsNeededFor(key, guardKey).map((name) => [name, store.get(name)]));
+  const readStored = (name) => recordRequests.get(name).result;
+  let unread = recordRequests.size + 1;
+  let scanStarted = false;
+  let mutationStarted = false;
+  let nextValue;
+  let committedLedger;
+  let applied = false;
+  let entry;
+  let explicitError;
 
-    const failInput = (error) => {
-      explicitError = error instanceof StorageBudgetError ? error : new StorageUpdaterError(error);
-      try { transaction.abort?.(); } catch { /* already aborting */ }
-      reject(explicitError);
-    };
+  const fail = (error) => {
+    explicitError = error;
+    try { transaction.abort?.(); } catch { /* already aborting */ }
+    reject(explicitError);
+  };
+  const failInput = (error) => fail(error instanceof StorageBudgetError ? error : new StorageUpdaterError(error));
 
-    const commit = (currentLedger) => {
-      if (mutationStarted) return;
-      mutationStarted = true;
-      try {
-        if (guard && !guard(guardRequest.result)) {
-          nextValue = valueRequest.result;
-          return;
-        }
-        nextValue = deleted ? undefined : updater(valueRequest.result);
-        committedLedger = nextLedgerForRecord(currentLedger, key, nextValue, deleted);
-        applied = true;
-        if (deleted) store.delete(key);
-        else store.put(nextValue, key);
-        store.put(committedLedger, STORAGE_BUDGET_LEDGER_KEY);
-      } catch (error) {
-        failInput(error);
-      }
-    };
-
-    const rebuildFromStore = () => {
-      if (scanStarted) return;
-      scanStarted = true;
-      const keysRequest = store.getAllKeys();
-      const valuesRequest = store.getAll();
-      let keysReady = false;
-      let valuesReady = false;
-      const finish = () => {
-        if (!keysReady || !valuesReady) return;
-        try {
-          const records = {};
-          keysRequest.result.forEach((storedKey, index) => {
-            if (!isInternalStorageKey(storedKey)) records[storedKey] = valuesRequest.result[index];
-          });
-          const priorRevision = Math.max(
-            normalizeBudgetLedger(ledgerRequest.result)?.revision || 0,
-            budgetLedgerCache?.revision || 0,
-            normalizeBudgetLedger(readFallback()[STORAGE_BUDGET_LEDGER_KEY])?.revision || 0,
-          );
-          commit(makeBudgetLedgerFromRecords(records, priorRevision));
-        } catch (error) {
-          failInput(error);
-        }
-      };
-      keysRequest.onsuccess = () => { keysReady = true; finish(); };
-      valuesRequest.onsuccess = () => { valuesReady = true; finish(); };
-      keysRequest.onerror = () => reject(keysRequest.error || new Error("The storage budget ledger could not be rebuilt"));
-      valuesRequest.onerror = () => reject(valuesRequest.error || new Error("The storage budget ledger could not be rebuilt"));
-    };
-
-    const inspect = () => {
-      if (!ledgerReady || !valueReady || !guardReady || mutationStarted || scanStarted) return;
-      const ledger = normalizeBudgetLedger(ledgerRequest.result);
-      if (!ledger) {
-        rebuildFromStore();
+  const commit = (currentLedger) => {
+    if (mutationStarted) return;
+    mutationStarted = true;
+    let journal;
+    let guardValue;
+    let currentValue;
+    try {
+      journal = readFallback();
+      // Another tab's reset or restore waits there. It replaces the database,
+      // so this change belongs into it.
+      if (hasAuthoritativeSnapshot(journal)) throw new Error("A replacement of all data is waiting");
+      if (guard) guardValue = joinWaiting(guardKey, journal, readStored);
+      if (!deleted && !replace) currentValue = joinWaiting(key, journal, readStored);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    try {
+      if (guard && !guard(guardValue)) {
+        nextValue = currentValue;
         return;
       }
+      entry = journal[key];
+      const storedValue = readStored(key);
+      nextValue = deleted ? undefined : updater(currentValue);
+      applied = true;
+      const removed = deleted || (recover && nextValue === undefined);
+      if (recover && nextValue === storedValue) return;
+      committedLedger = nextLedgerForRecord(currentLedger, key, nextValue, removed);
+      if (removed) store.delete(key);
+      else store.put(nextValue, key);
+      store.put(committedLedger, STORAGE_BUDGET_LEDGER_KEY);
+    } catch (error) {
+      failInput(error);
+    }
+  };
+
+  // The mirrored ledger in the fallback journal only gives way to a newer one,
+  // and a change that waited there has raised its revision.
+  const newestLedgerRevision = () => Math.max(
+    normalizeBudgetLedger(ledgerRequest.result)?.revision || 0,
+    budgetLedgerCache?.revision || 0,
+    normalizeBudgetLedger(readFallback()[STORAGE_BUDGET_LEDGER_KEY])?.revision || 0,
+  );
+
+  const rebuildFromStore = () => {
+    if (scanStarted) return;
+    scanStarted = true;
+    progress();
+    const keysRequest = store.getAllKeys();
+    const valuesRequest = store.getAll();
+    let keysReady = false;
+    let valuesReady = false;
+    const finish = () => {
+      if (!keysReady || !valuesReady) return;
       try {
-        const ledgerHasRecord = hasOwn(ledger.recordBytes, key);
-        const storeHasRecord = valueRequest.result !== undefined;
-        const targetMatches = ledgerHasRecord === storeHasRecord
-          && (!storeHasRecord || ledger.recordBytes[key] === jsonBytes(valueRequest.result));
-        if (!targetMatches) rebuildFromStore();
-        else commit(ledger);
+        const records = {};
+        keysRequest.result.forEach((storedKey, index) => {
+          if (!isInternalStorageKey(storedKey)) records[storedKey] = valuesRequest.result[index];
+        });
+        commit(makeBudgetLedgerFromRecords(records, newestLedgerRevision()));
       } catch (error) {
         failInput(error);
       }
     };
+    keysRequest.onsuccess = () => { keysReady = true; finish(); };
+    valuesRequest.onsuccess = () => { valuesReady = true; finish(); };
+    keysRequest.onerror = () => reject(keysRequest.error || new Error("The storage budget ledger could not be rebuilt"));
+    valuesRequest.onerror = () => reject(valuesRequest.error || new Error("The storage budget ledger could not be rebuilt"));
+  };
 
-    ledgerRequest.onsuccess = () => { ledgerReady = true; inspect(); };
-    valueRequest.onsuccess = () => { valueReady = true; inspect(); };
-    if (guardRequest) guardRequest.onsuccess = () => { guardReady = true; inspect(); };
-    ledgerRequest.onerror = () => reject(ledgerRequest.error || new Error("The storage budget ledger could not be read"));
-    valueRequest.onerror = () => reject(valueRequest.error || new Error("The stored record could not be read"));
-    if (guardRequest) guardRequest.onerror = () => reject(guardRequest.error || new Error("The storage mutation guard could not be read"));
-    transaction.oncomplete = () => {
-      if (committedLedger) {
-        cacheBudgetLedger(committedLedger);
-        mirrorBudgetLedger(committedLedger);
-      }
-      resolve({ applied, value: nextValue, ledger: committedLedger });
-    };
-    transaction.onerror = () => reject(explicitError || transaction.error || new Error("Storage mutation failed"));
-    transaction.onabort = () => reject(explicitError || transaction.error || new Error("Storage mutation was aborted"));
+  const inspect = () => {
+    unread -= 1;
+    if (unread || mutationStarted || scanStarted) return;
+    const ledger = normalizeBudgetLedger(ledgerRequest.result);
+    if (!ledger) {
+      rebuildFromStore();
+      return;
+    }
+    try {
+      const storedValue = readStored(key);
+      const ledgerHasRecord = hasOwn(ledger.recordBytes, key);
+      const storeHasRecord = storedValue !== undefined;
+      const targetMatches = ledgerHasRecord === storeHasRecord
+        && (!storeHasRecord || ledger.recordBytes[key] === jsonBytes(storedValue));
+      if (!targetMatches) rebuildFromStore();
+      else commit({ ...ledger, revision: newestLedgerRevision() });
+    } catch (error) {
+      failInput(error);
+    }
+  };
+
+  ledgerRequest.onsuccess = inspect;
+  ledgerRequest.onerror = () => reject(ledgerRequest.error || new Error("The storage budget ledger could not be read"));
+  recordRequests.forEach((request) => {
+    request.onsuccess = inspect;
+    request.onerror = () => reject(request.error || new Error("The stored record could not be read"));
   });
+  transaction.oncomplete = () => {
+    if (committedLedger) {
+      cacheBudgetLedger(committedLedger);
+      mirrorBudgetLedger(committedLedger);
+    }
+    if (applied) removeFallbackEntry(key, entry);
+    rememberRecord(key, nextValue);
+    resolve({ applied, value: nextValue, ledger: committedLedger });
+  };
+  transaction.onerror = () => reject(explicitError || transaction.error || new Error("Storage mutation failed"));
+  transaction.onabort = () => reject(explicitError || transaction.error || new Error("Storage mutation was aborted"));
+});
+
+/**
+ * What a record is for this tab, and the version that is built on. `readStored`
+ * is null while the database can't be read: then the waiting change counts,
+ * else the last value this tab read or saved.
+ */
+const currentRecord = (key, journal, readStored) => {
+  if (hasAuthoritativeSnapshot(journal)) return { value: visibleFallbackEntries(journal)[key] };
+  const waiting = hasOwn(journal, key) ? unwrapFallbackEntry(journal[key]) : null;
+  if (readStored) {
+    try {
+      return { value: joinWaiting(key, journal, readStored), basedOn: versionOf(readStored(key)) };
+    } catch {
+      // It can't be joined: it stays, and further changes are added to it.
+    }
+  }
+  if (waiting) return { value: waiting.deleted ? undefined : waiting.value, basedOn: waiting.basedOn };
+  if (lastSeen.has(key)) return { value: lastSeen.get(key), basedOn: versionOf(lastSeen.get(key)) };
+  return { value: undefined, basedOn: hasOwn(fallbackBudgetLedger(journal)?.recordBytes || {}, key) ? undefined : null };
 };
 
-const replaceDatabaseEntries = async (entries, { enforceBudget = false, fallbackOverlay = null, currentSnapshot = null } = {}) => {
-  const db = await openDatabase();
+const readUnlessTimedOut = (keys, databaseError) => databaseError instanceof StorageTimeoutError
+  ? Promise.resolve(null)
+  : readStoredRecords(keys).catch(() => null);
+
+/**
+ * Puts a change aside that the database did not take. The read is the last
+ * thing awaited: from looking at the waiting entry to writing the new one
+ * nothing else runs in this tab, so another tab's entry isn't overwritten.
+ */
+const journalOwnedMutation = async (key, updater, databaseError, { deleted = false, guardKey = "", guard = null } = {}) => {
+  const readStored = await readUnlessTimedOut(recordsNeededFor(key, guardKey), databaseError);
+  const journal = readFallback();
+  const current = currentRecord(key, journal, readStored);
+  if (guard && !guard(currentRecord(guardKey, journal, readStored).value)) return { applied: false, value: current.value };
+  const value = deleted ? undefined : updater(current.value);
+  persistFallbackOwnedMutation(key, value, deleted, databaseError, {
+    basedOn: current.basedOn,
+    profileGeneration: isBoardKey(key) ? versionOf(currentRecord("profile", journal, readStored).value)?.generation : undefined,
+  });
+  rememberRecord(key, value);
+  return { applied: true, value };
+};
+
+/** Changes one owned record in the database or, if that fails, in the journal. */
+const changeOwnedRecord = async (key, updater, options = {}) => {
+  try {
+    return await atomicOwnedMutation(key, updater, options);
+  } catch (databaseError) {
+    if (databaseError instanceof StorageBudgetError) throw databaseError;
+    if (databaseError instanceof StorageUpdaterError) throw databaseError.cause;
+    return journalOwnedMutation(key, updater, databaseError, options);
+  }
+};
+
+const replaceDatabaseEntries = async (entries, { enforceBudget = false, fallbackOverlay = null, currentSnapshot = null, stillWanted = null } = {}) => {
   const safeEntries = publicEntries(entries);
-  const committedLedger = await new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE, "readwrite");
+  const committedLedger = await inTransaction("readwrite", (transaction, { resolve, reject, progress }) => {
     const store = transaction.objectStore(STORE);
     let nextLedger;
     let explicitError;
@@ -371,8 +628,10 @@ const replaceDatabaseEntries = async (entries, { enforceBudget = false, fallback
           const currentLedger = makeBudgetLedgerFromRecords(currentRecords || {}, currentRevision);
           assertOwnedDataBudgetTransition(currentLedger, nextLedger);
         }
-        store.clear();
-        Object.entries(safeEntries).forEach(([key, value]) => store.put(value, key));
+        // A large restore may take longer than one save: every record that is
+        // written shows that the database is still at work.
+        store.clear().onsuccess = progress;
+        Object.entries(safeEntries).forEach(([key, value]) => { store.put(value, key).onsuccess = progress; });
         store.put(nextLedger, STORAGE_BUDGET_LEDGER_KEY);
       } catch (error) {
         explicitError = error;
@@ -382,7 +641,18 @@ const replaceDatabaseEntries = async (entries, { enforceBudget = false, fallback
     };
 
     if (!enforceBudget) {
-      writeReplacement(null, budgetLedgerCache?.revision || 0);
+      // Asked inside the transaction, when no other write can come between.
+      const turn = store.get(STORAGE_BUDGET_LEDGER_KEY);
+      turn.onsuccess = () => {
+        if (!stillWanted || stillWanted()) {
+          writeReplacement(null, Math.max(budgetLedgerCache?.revision || 0, normalizeBudgetLedger(turn.result)?.revision || 0));
+          return;
+        }
+        explicitError = new Error("The waiting replacement was already taken over");
+        try { transaction.abort?.(); } catch { /* already aborting */ }
+        reject(explicitError);
+      };
+      turn.onerror = () => reject(turn.error || new Error("Storage replacement failed"));
     } else {
       const keysRequest = store.getAllKeys();
       const valuesRequest = store.getAll();
@@ -415,8 +685,8 @@ const replaceDatabaseEntries = async (entries, { enforceBudget = false, fallback
         }
         writeReplacement(currentRecords, currentRevision);
       };
-      keysRequest.onsuccess = () => { keysReady = true; finish(); };
-      valuesRequest.onsuccess = () => { valuesReady = true; finish(); };
+      keysRequest.onsuccess = () => { progress(); keysReady = true; finish(); };
+      valuesRequest.onsuccess = () => { progress(); valuesReady = true; finish(); };
       keysRequest.onerror = () => reject(keysRequest.error || new Error("Stored keys could not be inspected before replacement"));
       valuesRequest.onerror = () => reject(valuesRequest.error || new Error("Stored records could not be inspected before replacement"));
     }
@@ -429,28 +699,58 @@ const replaceDatabaseEntries = async (entries, { enforceBudget = false, fallback
   return committedLedger;
 };
 
+const sameJournal = (left, right) => {
+  const text = (entries) => JSON.stringify({ ...entries, [STORAGE_BUDGET_LEDGER_KEY]: undefined });
+  return text(left) === text(right);
+};
+
+/**
+ * Carries out the reset or restore that waits in the journal. Only while it is
+ * still the one that was read: another tab may have carried it out and saved
+ * on, or put further work aside with it.
+ */
 const reconcileAuthoritativeSnapshot = async (fallback) => {
   const snapshot = visibleFallbackEntries(fallback);
-  await replaceDatabaseEntries(snapshot);
+  rememberOnly(snapshot);
+  await replaceDatabaseEntries(snapshot, { stillWanted: () => sameJournal(readFallback(), fallback) });
+  if (!sameJournal(readFallback(), fallback)) return;
   const ledger = budgetLedgerCache || makeBudgetLedgerFromRecords(snapshot);
   writeFallback({ [STORAGE_BUDGET_LEDGER_KEY]: ledger });
-  return snapshot;
+};
+
+/** What waits in the journal after the replacement in it was carried out, if it could be. */
+const settleAuthoritativeSnapshot = async (fallback) => {
+  if (!hasAuthoritativeSnapshot(fallback)) return fallback;
+  try {
+    await reconcileAuthoritativeSnapshot(fallback);
+  } catch {
+    // The authoritative snapshot remains the source of truth until the full
+    // clear-and-replace transaction can be committed atomically.
+  }
+  return readFallback();
 };
 
 export const getData = async (key) => {
   if (isInternalStorageKey(key)) return undefined;
-  const fallback = readFallback();
-  if (hasAuthoritativeSnapshot(fallback)) {
-    const snapshot = visibleFallbackEntries(fallback);
-    try {
-      await reconcileAuthoritativeSnapshot(fallback);
-    } catch {
-      // The authoritative snapshot remains the source of truth until the full
-      // clear-and-replace transaction can be committed atomically.
-    }
-    return snapshot[key];
-  }
+  const fallback = await settleAuthoritativeSnapshot(readFallback());
+  if (hasAuthoritativeSnapshot(fallback)) return visibleFallbackEntries(fallback)[key];
   const hasFallback = hasOwn(fallback, key);
+  if (isOwnedDataKey(key)) {
+    let databaseError;
+    if (hasFallback) {
+      // Take the waiting change over before answering.
+      try {
+        return (await atomicOwnedMutation(key, (value) => value, { recover: true })).value;
+      } catch (error) {
+        // It stays in the journal for the next attempt.
+        databaseError = error;
+      }
+    }
+    const readStored = await readUnlessTimedOut(recordsNeededFor(key), databaseError);
+    const { value } = currentRecord(key, readFallback(), readStored);
+    rememberRecord(key, value);
+    return value;
+  }
   try {
     const stored = await withStore("readonly", (store) => store.get(key));
     if (!hasFallback) return stored;
@@ -460,12 +760,8 @@ export const getData = async (key) => {
     // from appearing to roll back after a transient Safari storage failure.
     const candidate = unwrapFallbackEntry(fallback[key]);
     try {
-      if (isOwnedDataKey(key)) {
-        await atomicOwnedMutation(key, () => candidate.value, { deleted: candidate.deleted });
-      } else {
-        await withStore("readwrite", (store) => candidate.deleted ? store.delete(key) : store.put(candidate.value, key));
-      }
-      removeFallbackKey(key);
+      await withStore("readwrite", (store) => candidate.deleted ? store.delete(key) : store.put(candidate.value, key));
+      removeFallbackEntry(key, fallback[key]);
     } catch {
       // Keep the journal entry for the next recovery attempt.
     }
@@ -481,8 +777,10 @@ export const setData = async (key, value) => {
   if (isInternalStorageKey(key)) throw new TypeError("Reserved storage metadata cannot be changed directly");
   const fallback = readFallback();
   if (hasAuthoritativeSnapshot(fallback)) {
-    if (isOwnedDataKey(key)) persistFallbackOwnedMutation(key, value, false);
-    else {
+    if (isOwnedDataKey(key)) {
+      persistFallbackOwnedMutation(key, value, false);
+      rememberRecord(key, value);
+    } else {
       fallback[key] = makeFallbackEntry(value);
       if (!writeFallback(fallback)) throw new Error("Persistent browser storage is unavailable");
     }
@@ -495,20 +793,12 @@ export const setData = async (key, value) => {
     return key;
   }
   if (isOwnedDataKey(key)) {
-    try {
-      await atomicOwnedMutation(key, () => value);
-      removeFallbackKey(key);
-      return key;
-    } catch (databaseError) {
-      if (databaseError instanceof StorageBudgetError) throw databaseError;
-      if (databaseError instanceof StorageUpdaterError) throw databaseError.cause;
-      persistFallbackOwnedMutation(key, value, false, databaseError);
-      return key;
-    }
+    await changeOwnedRecord(key, () => value, { replace: true });
+    return key;
   }
   try {
     const result = await withStore("readwrite", (store) => store.put(value, key));
-    removeFallbackKey(key);
+    removeFallbackEntry(key, fallback[key]);
     return result;
   } catch (databaseError) {
     const entries = readFallback();
@@ -538,26 +828,9 @@ export const updateData = async (key, updater) => {
     await setData(key, nextValue);
     return nextValue;
   }
-  if (isOwnedDataKey(key)) {
-    try {
-      const result = await atomicOwnedMutation(key, updater);
-      removeFallbackKey(key);
-      return result.value;
-    } catch (databaseError) {
-      if (databaseError instanceof StorageBudgetError) throw databaseError;
-      if (databaseError instanceof StorageUpdaterError) throw databaseError.cause;
-      // A localStorage journal cannot offer IndexedDB's compare-and-swap, but
-      // it still applies the same aggregate budget before accepting a write.
-      const currentValue = await getData(key);
-      const nextValue = updater(currentValue);
-      persistFallbackOwnedMutation(key, nextValue, false, databaseError);
-      return nextValue;
-    }
-  }
+  if (isOwnedDataKey(key)) return (await changeOwnedRecord(key, updater)).value;
   try {
-    const db = await openDatabase();
-    return await new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE, "readwrite");
+    return await inTransaction("readwrite", (transaction, { resolve, reject }) => {
       const store = transaction.objectStore(STORE);
       const readRequest = store.get(key);
       let nextValue;
@@ -573,7 +846,7 @@ export const updateData = async (key, updater) => {
       };
       readRequest.onerror = () => reject(readRequest.error);
       transaction.oncomplete = () => {
-        removeFallbackKey(key);
+        removeFallbackEntry(key, pendingFallback[key]);
         resolve(nextValue);
       };
       transaction.onerror = () => reject(transaction.error || new Error("Storage update failed"));
@@ -619,33 +892,20 @@ export const updateDataGuarded = async (key, guardKey, guard, updater) => {
     return { applied: true, value: nextValue };
   }
 
+  if (isOwnedDataKey(key)) {
+    // Changes that wait in the journal are joined before the guard looks.
+    const { applied, value } = await changeOwnedRecord(key, updater, { guardKey, guard });
+    return { applied, value };
+  }
+
   // Reconcile an outstanding journal entry before opening the guarded
   // transaction; otherwise it could inspect an older IndexedDB generation.
   if (hasOwn(pendingFallback, guardKey)) await getData(guardKey);
   if (hasOwn(pendingFallback, key)) await getData(key);
 
-  if (isOwnedDataKey(key)) {
-    try {
-      const result = await atomicOwnedMutation(key, updater, { guardKey, guard });
-      if (result.applied) removeFallbackKey(key);
-      return { applied: result.applied, value: result.value };
-    } catch (databaseError) {
-      if (databaseError instanceof StorageBudgetError) throw databaseError;
-      if (databaseError instanceof StorageUpdaterError) throw databaseError.cause;
-      // localStorage cannot make the guard and write atomic, but updateData
-      // still applies the aggregate budget to the accepted fallback value.
-      const guardValue = await getData(guardKey);
-      if (!guard(guardValue)) return { applied: false, value: await getData(key) };
-      const value = await updateData(key, updater);
-      return { applied: true, value };
-    }
-  }
-
   let updaterFailure;
   try {
-    const db = await openDatabase();
-    return await new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE, "readwrite");
+    return await inTransaction("readwrite", (transaction, { resolve, reject }) => {
       const store = transaction.objectStore(STORE);
       const valueRequest = store.get(key);
       const guardRequest = store.get(guardKey);
@@ -683,7 +943,7 @@ export const updateDataGuarded = async (key, guardKey, guard, updater) => {
       valueRequest.onerror = () => reject(valueRequest.error);
       guardRequest.onerror = () => reject(guardRequest.error);
       transaction.oncomplete = () => {
-        if (applied) removeFallbackKey(key);
+        if (applied) removeFallbackEntry(key, pendingFallback[key]);
         resolve({ applied, value: applied ? nextValue : currentValue });
       };
       transaction.onerror = () => reject(updaterFailure || transaction.error || new Error("Guarded storage update failed"));
@@ -705,8 +965,10 @@ export const deleteData = async (key) => {
   if (isInternalStorageKey(key)) throw new TypeError("Reserved storage metadata cannot be changed directly");
   const fallback = readFallback();
   if (hasAuthoritativeSnapshot(fallback)) {
-    if (isOwnedDataKey(key)) persistFallbackOwnedMutation(key, undefined, true);
-    else {
+    if (isOwnedDataKey(key)) {
+      persistFallbackOwnedMutation(key, undefined, true);
+      rememberRecord(key, undefined);
+    } else {
       delete fallback[key];
       if (!writeFallback(fallback)) throw new Error("The deletion could not be persisted");
     }
@@ -718,19 +980,12 @@ export const deleteData = async (key) => {
     return undefined;
   }
   if (isOwnedDataKey(key)) {
-    try {
-      await atomicOwnedMutation(key, () => undefined, { deleted: true });
-      removeFallbackKey(key);
-      return undefined;
-    } catch (databaseError) {
-      if (databaseError instanceof StorageBudgetError) throw databaseError;
-      if (databaseError instanceof StorageUpdaterError) throw databaseError.cause;
-      return persistFallbackOwnedMutation(key, undefined, true, databaseError);
-    }
+    await changeOwnedRecord(key, () => undefined, { deleted: true });
+    return undefined;
   }
   try {
     const result = await withStore("readwrite", (store) => store.delete(key));
-    removeFallbackKey(key);
+    removeFallbackEntry(key, fallback[key]);
     return result;
   } catch (databaseError) {
     const entries = readFallback();
@@ -741,39 +996,39 @@ export const deleteData = async (key) => {
 };
 
 export const getAllData = async () => {
-  const pendingSnapshot = readFallback();
-  if (hasAuthoritativeSnapshot(pendingSnapshot)) {
-    const snapshot = visibleFallbackEntries(pendingSnapshot);
-    const snapshotLedger = makeBudgetLedgerFromRecords(snapshot, fallbackBudgetLedger(pendingSnapshot)?.revision || 0);
-    mirrorBudgetLedger(snapshotLedger);
-    try {
-      await reconcileAuthoritativeSnapshot(pendingSnapshot);
-    } catch {
-      // Returning the snapshot (rather than stale IndexedDB records) preserves
-      // the exact reset/restore result while storage is unavailable.
-    }
-    return snapshot;
+  const pending = readFallback();
+  if (hasAuthoritativeSnapshot(pending)) {
+    mirrorBudgetLedger(makeBudgetLedgerFromRecords(visibleFallbackEntries(pending), fallbackBudgetLedger(pending)?.revision || 0));
+    const settled = await settleAuthoritativeSnapshot(readFallback());
+    // Returning the snapshot (rather than stale IndexedDB records) preserves
+    // the exact reset/restore result while storage is unavailable.
+    if (hasAuthoritativeSnapshot(settled)) return visibleFallbackEntries(settled);
   }
   try {
-    const db = await openDatabase();
-    return await new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE, "readonly");
+    return await inTransaction("readonly", (transaction, { resolve, reject }) => {
       const store = transaction.objectStore(STORE);
       const keysRequest = store.getAllKeys();
       const valuesRequest = store.getAll();
       transaction.oncomplete = () => {
-        const entries = {};
+        const stored = new Map();
         let storedLedger = null;
         keysRequest.result.forEach((key, index) => {
           if (key === STORAGE_BUDGET_LEDGER_KEY) storedLedger = normalizeBudgetLedger(valuesRequest.result[index]);
-          else if (!isInternalStorageKey(key)) entries[key] = valuesRequest.result[index];
+          else if (!isInternalStorageKey(key)) stored.set(key, valuesRequest.result[index]);
         });
         const fallback = readFallback();
-        Object.entries(fallback).forEach(([key, entry]) => {
+        const entries = {};
+        new Set([...stored.keys(), ...Object.keys(fallback)]).forEach((key) => {
           if (isInternalStorageKey(key)) return;
-          const candidate = unwrapFallbackEntry(entry);
-          if (candidate.deleted) delete entries[key];
-          else entries[key] = candidate.value;
+          let value;
+          if (isOwnedDataKey(key)) {
+            ({ value } = currentRecord(key, fallback, (name) => stored.get(name)));
+            rememberRecord(key, value);
+          } else if (hasOwn(fallback, key)) {
+            const candidate = unwrapFallbackEntry(fallback[key]);
+            value = candidate.deleted ? undefined : candidate.value;
+          } else value = stored.get(key);
+          if (value !== undefined) entries[key] = value;
         });
         const fallbackLedger = normalizeBudgetLedger(fallback[STORAGE_BUDGET_LEDGER_KEY]);
         const logicalLedger = makeBudgetLedgerFromRecords(entries, Math.max(storedLedger?.revision || 0, fallbackLedger?.revision || 0));
@@ -782,6 +1037,7 @@ export const getAllData = async () => {
         resolve(entries);
       };
       transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error("The stored records could not be read"));
     });
   } catch {
     const entries = {};
@@ -847,6 +1103,7 @@ export const replaceAllData = async (entries) => {
       currentSnapshot: hasAuthoritativeSnapshot(fallback) ? visibleFallbackEntries(fallback) : null,
     });
     writeFallback({ [STORAGE_BUDGET_LEDGER_KEY]: budgetLedgerCache });
+    rememberOnly(safeEntries);
     return undefined;
   } catch (databaseError) {
     if (databaseError instanceof StorageBudgetError) throw databaseError;
@@ -867,6 +1124,7 @@ export const replaceAllData = async (entries) => {
     };
     if (!writeFallback(journal)) throw learnerError("BACKUP_NOT_STORED", "The imported backup could not be persisted", databaseError);
     cacheBudgetLedger(nextLedger);
+    rememberOnly(safeEntries);
     return undefined;
   }
 };
