@@ -11,9 +11,10 @@ export const FALLBACK_DESCRIPTION = "Detailed AI/ML learning notes and practical
 // first sentence may reach the second.
 const COMFORTABLE_LENGTH = 160;
 const LONGEST = 240;
-// Enough of a paragraph for the longest description. A note can be one
-// paragraph of any size, and matching marks across all of it would stall.
-const PARAGRAPH_HEAD = 2_000;
+// Matching marks across a long text would stall, and a note can have any size:
+// this much of one block is read, and of all blocks together.
+const BLOCK_HEAD = 2_000;
+const READ_AT_MOST = 20_000;
 
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
 const UNDERLINE = /^ {0,3}(?:=+|-+)\s*$/;
@@ -24,6 +25,10 @@ const LIST_IN_PARAGRAPH = /^ {0,3}(?:[-*+]|1[.)])\s/;
 const QUOTE_OR_TABLE = /^ {0,3}[>|]/;
 const INDENTED = /^(?: {2}|\t)/;
 const INDENTED_CODE = /^(?: {4}|\t)/;
+// An address for links elsewhere in the text: "[guide]: https://example.org".
+const LINK_ADDRESS = /^ {0,3}\[[^\]]+\]:\s*\S+(?:\s+["'(].*)?\s*$/;
+// The dashes under a table's first row.
+const TABLE_DASHES = /^(?=.*-)(?=.*\|)[\s>|:-]+$/;
 
 /** What ends the block that `line` opens (code, display maths, a comment), or null. */
 const blockEnd = (line) => {
@@ -43,16 +48,18 @@ const TAG = /<\/?[a-z][a-z0-9-]*(?:\s[^>]*)?\/?>/gi;
 const plainText = (paragraph, prose) => {
   // Code and escaped characters step aside, so no later rule reads their marks.
   const kept = [];
-  const keep = (value) => `\0${kept.push(value) - 1}\0`;
+  // What steps aside may hold something that already did, as in $`x`$.
+  const restore = (value) => value.replace(/\0(\d+)\0/g, (_, position) => kept[position]);
+  const keep = (value) => `\0${kept.push(restore(value)) - 1}\0`;
   const marked = paragraph
-    .slice(0, PARAGRAPH_HEAD)
+    .slice(0, BLOCK_HEAD)
     .replace(/<!--.*?-->/g, "")
     .replace(/(`+)([^`]|[^`].*?[^`])\1(?!`)/g, (_, ticks, code) => keep(code.trim()))
     // Maths keeps its signs; "$5 and $10" holds none.
     .replace(/(\${1,2})(?![\s$])([^$]*[^\s$])\1(?![\d$])/g, (_, dollars, maths) => keep(maths))
     .replace(/\\([!-/:-@[-`{-~])/g, (_, character) => keep(character));
   if (prose && marked.search(TAG) >= 0) return "";
-  const text = marked
+  const text = restore(marked
     .replace(TAG, " ")
     .replace(/!\[[^\]]*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])/g, "")
     .replace(/\[\^[^\]]+\]/g, "")
@@ -63,8 +70,7 @@ const plainText = (paragraph, prose) => {
     .replace(/(\*{1,3})(\S(?:.*?\S)?)\1/g, "$2")
     .replace(/(\*{1,3})(\S(?:.*?\S)?)\1/g, "$2")
     .replace(/(^|[^\p{L}\p{N}_])(_{1,3})(\S(?:.*?\S)?)\2(?![\p{L}\p{N}_])/gu, "$1$3")
-    .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (entity) => ENTITIES[entity])
-    .replace(/\0(\d+)\0/g, (_, position) => kept[position])
+    .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (entity) => ENTITIES[entity]))
     .replace(/\s+/g, " ")
     // A removed image can leave "See ." behind; ".NET" keeps its space.
     .replace(/ ([.,;:!?]+)(?=["'”’)\]]*(?: |$))/g, "$1")
@@ -112,36 +118,37 @@ const cutAtWord = (text) => {
 
 const linesOf = (raw) => String(raw || "")
   .replace(/\0/g, "")
+  // The data of an image inside the note can be longer than all of its text.
+  .replace(/data:[\w/+.-]+;base64,[\w+/=]+/g, "")
   .replace(/^\uFEFF?---\r?\n(?=[\w-]+:)[\s\S]*?\n---(?=\r?\n|$)/, "")
-  .split(/\r?\n/);
+  .split(/\r?\n/)
+  .filter((line) => !LINK_ADDRESS.test(line));
 
-/** The text of the document's first paragraph of prose, or "". */
-const firstProse = (raw) => {
+/** The document's paragraphs, without lists, quotes and tables. */
+const paragraphsOf = function* (raw) {
   let paragraph = [];
-  let prose = "";
   let end = null; // inside code, display maths or a comment, until a line matches
   let list = false; // inside a list, its wrapped and indented lines included
   let gap = false; // a blank line came since the list's last line
   let skip = false; // inside a quote or table, until a blank line
-  const endParagraph = () => {
-    if (paragraph.length) prose = proseText(paragraph.join(" "));
+  const endParagraph = function* () {
+    if (paragraph.length) yield paragraph.join(" ");
     paragraph = [];
   };
   for (const line of linesOf(raw)) {
-    if (prose) return prose;
     if (end) {
       if (end.test(line)) end = null;
       continue;
     }
     if (!line.trim()) {
-      endParagraph();
+      yield* endParagraph();
       skip = false;
       gap = true;
       continue;
     }
     end = blockEnd(line);
     if (end) {
-      endParagraph();
+      yield* endParagraph();
       continue;
     }
     const startsBlock = HEADING.test(line) || RULE.test(line) || QUOTE_OR_TABLE.test(line);
@@ -154,59 +161,75 @@ const firstProse = (raw) => {
     if (paragraph.length && UNDERLINE.test(line)) {
       paragraph = []; // it was a heading
     } else if (startsBlock) {
-      endParagraph();
+      yield* endParagraph();
       skip = QUOTE_OR_TABLE.test(line);
     } else if ((paragraph.length ? LIST_IN_PARAGRAPH : LIST).test(line)) {
-      endParagraph();
+      yield* endParagraph();
       list = true;
       gap = false;
     } else if (paragraph.length || !INDENTED_CODE.test(line)) {
       paragraph.push(line.trim().replace(/\\$/, ""));
     }
   }
-  endParagraph();
-  return prose;
+  yield* endParagraph();
 };
 
-// The marks in front of a list item, a quoted line or both.
+const QUOTE = /^\s*(?:>\s?)+/;
+// The marks in front of a list item, or of a quote in one.
 const LEAD = /^\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ x]\]\s+)?)+/i;
 
-/** The first words of a note that holds no prose: list items, quotes, table cells, formulas. */
-const firstWords = (raw) => {
-  const words = [];
+/** What a note without prose is made of: list items, quotes, table cells, formulas. */
+const piecesOf = function* (raw) {
+  const lines = linesOf(raw);
   let block = [];
-  let paragraph = false; // the block carries no marks, so an underline makes it a heading
+  let inQuote = null; // of the block's first line; null in a list, where an underline is a rule
+  let table = false;
   let end = null;
-  const endBlock = () => {
-    const text = plainText(block.join(" "), false);
-    if (text) words.push(...sentencesOf(text));
+  const endBlock = function* () {
+    if (block.length) yield block.join(" ");
     block = [];
   };
-  for (const line of linesOf(raw)) {
+  for (const [index, whole] of lines.entries()) {
+    const line = whole.replace(QUOTE, "");
+    const quoted = line !== whole;
     if (end) {
       if (end.test(line)) end = null;
       continue;
     }
     end = blockEnd(line);
-    if (paragraph && block.length && UNDERLINE.test(line)) block = [];
+    if (block.length && inQuote === quoted && UNDERLINE.test(line)) {
+      block = [];
+      continue;
+    }
     const lead = line.match(LEAD)?.[0] || "";
     const text = line.slice(lead.length).trim();
-    if (end || !text || HEADING.test(line) || RULE.test(line)) {
-      endBlock();
-    } else if (text.startsWith("|")) {
-      endBlock();
-      for (const cell of text.split("|")) {
-        block = [cell];
-        endBlock();
-      }
-    } else {
-      if (/[^>\s]/.test(lead)) endBlock();
-      if (!block.length) paragraph = !lead;
+    if (end || !text || HEADING.test(text) || RULE.test(line)) {
+      yield* endBlock();
+      table = false;
+      continue;
+    }
+    table = table || text.startsWith("|") || TABLE_DASHES.test(lines[index + 1] || "");
+    if (table || lead) yield* endBlock();
+    if (table) yield* text.split("|").filter((cell) => cell.trim());
+    else {
+      if (!block.length) inQuote = lead ? null : quoted;
       block.push(text);
     }
   }
-  endBlock();
-  return words;
+  yield* endBlock();
+};
+
+/** The sentences of the first blocks that have any, up to `enough` characters. */
+const read = (blocks, textOf, enough) => {
+  const sentences = [];
+  let left = READ_AT_MOST;
+  for (const block of blocks) {
+    const text = textOf(block);
+    if (text) sentences.push(...sentencesOf(text));
+    left -= Math.min(block.length, BLOCK_HEAD);
+    if (sentences.join("").length > enough || left <= 0) break;
+  }
+  return sentences;
 };
 
 /** As many whole pieces as fit; list items, which have no end mark, get a dot between them. */
@@ -221,17 +244,14 @@ const joinPieces = ([first = "", ...rest]) => {
   return description;
 };
 
-/** One to a few sentences that say what a Markdown document is about. */
-export const describeMarkdown = (raw) => {
-  const text = firstProse(raw);
-  return text ? joinPieces(sentencesOf(text)) : FALLBACK_DESCRIPTION;
-};
+/** One to a few sentences that say what a Markdown document is about, or "". */
+const describeProse = (raw) => joinPieces(read(paragraphsOf(raw), proseText, 0));
+
+export const describeMarkdown = (raw) => describeProse(raw) || FALLBACK_DESCRIPTION;
 
 /**
  * The same for a learner's own note. One without prose shows its own first
  * words, and one without words nothing: the stock sentence is about lectures.
  */
-export const describeNote = (raw) => {
-  const text = firstProse(raw);
-  return joinPieces(text ? sentencesOf(text) : firstWords(raw));
-};
+export const describeNote = (raw) => describeProse(raw)
+  || joinPieces(read(piecesOf(raw), (block) => plainText(block, false), COMFORTABLE_LENGTH));

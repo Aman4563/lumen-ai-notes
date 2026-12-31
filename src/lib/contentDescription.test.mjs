@@ -11,6 +11,8 @@ const PROSE = "Prose starts here.";
 const words = (count, word = "word") => Array.from({ length: count }, () => word).join(" ");
 // A sentence that never fits behind another one.
 const REST = `Then ${words(40)}.`;
+// An image that is part of the note itself, as other apps export it.
+const IMAGE = `![plot](data:image/png;base64,${"iVBORw0K".repeat(400)})`;
 
 test("the description is the first paragraph of prose, joined across its lines", () => {
   assert.equal(describeMarkdown("# Title\n\nFirst line\nof a sentence.\n\nSecond paragraph.\n"), "First line of a sentence.");
@@ -146,6 +148,34 @@ test("one huge paragraph of loose marks does not stall the app", () => {
   }
 });
 
+test("no text holds a trace of the marks that were set aside", () => {
+  // Code, maths, addresses and escaped characters step aside while the other
+  // marks go, and may sit inside each other.
+  const pieces = ["`a`", "``b`c``", "$x$", "$`y`$", "$$z$$", "\\_", "\\$", "<https://a.b/c\\_d>", "*", "**", "_", "~~", "[", "](x)", "![", "<b>", "|", " ", "word", "1", "\0"];
+  for (const one of pieces) for (const two of pieces) for (const three of pieces) for (const describe of [describeNote, describeMarkdown]) {
+    const raw = `Word ${one}${two}${three}${one} end`;
+    assert.ok(!describe(raw).includes("\0"), JSON.stringify([raw, describe(raw)]));
+  }
+  assert.equal(describeMarkdown("See <https://example.org/a\\_b>."), "See https://example.org/a_b.");
+});
+
+test("two megabytes of loose marks take no longer than a short note", () => {
+  const size = 2 * 1024 * 1024;
+  const line = (mark) => mark.repeat(Math.floor(1_998 / mark.length));
+  for (const mark of ["*b ", "**b ", "_b ", "`b ", "[b ", "![b ", "[b](", "<b ", "~~b ", "$b ", "| *b ", "|", "1 *1 "]) {
+    for (const [name, block] of [["list items", `- ${line(mark)}\n`], ["quotes", `> ${line(mark)}\n\n`], ["paragraphs", `${line(mark)}\n\n`]]) {
+      const raw = block.repeat(Math.floor(size / block.length));
+      for (const describe of [describeNote, describeMarkdown]) {
+        const started = performance.now();
+        describe(raw);
+        const ms = performance.now() - started;
+        // About a tenth of this on a laptop; without a limit, up to 4 seconds.
+        assert.ok(ms < 1_000, `${name} of ${JSON.stringify(mark)} took ${Math.round(ms)} ms`);
+      }
+    }
+  }
+});
+
 test("a document without prose gets the stock sentence", () => {
   assert.equal(FALLBACK_DESCRIPTION, "Detailed AI/ML learning notes and practical exercises.");
   for (const raw of ["", "# Title", "# Title\n\n- a\n- b\n", "```\ncode without an end", undefined, null]) {
@@ -163,9 +193,17 @@ for (const [name, raw, words] of [
   ["a quote over two lines", "> As simple as\n> possible\n", "As simple as possible"],
   ["a quoted list", "> - One\n> - Two\n", "One · Two"],
   ["maths", "The loss $L = y_i - x_j$ falls.\n", "The loss L = y_i - x_j falls."],
+  ["maths around code", "The loss $`L = 1`$ falls.\n", "The loss L = 1 falls."],
   ["prices", "Tea was $5 and lunch $10-$12.\n", "Tea was $5 and lunch $10-$12."],
   ["a bar", "P(A|B) is the *posterior*.\n", "P(A|B) is the posterior."],
   ["a table", "| Model | Recall |\n|:---|---:|\n| Tree | 0.9 |\n", "Model · Recall · Tree · 0.9"],
+  ["a table without outer bars", "Reader | Pass\n--- | ---\nBeginner | First\n", "Reader · Pass · Beginner · First"],
+  ["a quoted table", "> Reader | Pass\n> --- | ---\n> Beginner | First\n", "Reader · Pass · Beginner · First"],
+  ["a quote with a heading", "> ## Key idea\n> Keep it simple\n", "Keep it simple"],
+  ["a quote with an underlined heading", "> Key idea\n> ---\n> Keep it simple\n", "Keep it simple"],
+  ["a quote over a rule", "> Keep it simple\n---\n", "Keep it simple"],
+  ["a list and a link's address", "- one\n- two\n\n[g]: https://example.org/guide\n", "one · two"],
+  ["an image and its caption", `- ${IMAGE} Loss by epoch\n`, "Loss by epoch"],
   ["HTML", "<p>Hello <b>there</b></p>\n", "Hello there"],
   ["a heading over a list", "Shopping\n========\n\n- Milk\n", "Milk"],
 ]) {
@@ -175,9 +213,10 @@ for (const [name, raw, words] of [
 }
 
 test("a learner's note without any words gets no text", () => {
-  for (const raw of ["", undefined, null, "# Only a title", "# A\n\n## B\n", "```\ncode\n```\n", "$$\nx^2\n$$\n", "<!-- later -->\n", "---\n", "- \n- \n", "![plot](plot.png)\n"]) {
-    assert.equal(describeNote(raw), "", JSON.stringify(raw));
+  for (const raw of ["", undefined, null, "# Only a title", "# A\n\n## B\n", "```\ncode\n```\n", "$$\nx^2\n$$\n", "<!-- later -->\n", "---\n", "- \n- \n", "![plot](plot.png)\n", IMAGE, `<img src="data:image/png;base64,${"iVBORw0K".repeat(400)}">`, "[g]: https://example.org/guide\n", "[g]: <https://example.org> 'A guide'\n"]) {
+    assert.equal(describeNote(raw), "", String(raw).slice(0, 80));
   }
+  assert.equal(describeNote("[Note]: remember to buy milk"), "[Note]: remember to buy milk", "words after a label are no address");
 });
 
 test("a learner's note with a paragraph of prose follows the lectures' rule", () => {
@@ -185,6 +224,8 @@ test("a learner's note with a paragraph of prose follows the lectures' rule", ()
     assert.equal(describeNote(raw), describeMarkdown(raw));
   }
   assert.equal(describeNote("> A quote first.\n\nThe first sentence."), "The first sentence.");
+  assert.equal(describeNote(`${`${IMAGE}\n\n`.repeat(50)}The first sentence.`), "The first sentence.", "behind fifty images");
+  assert.equal(describeNote(`${"1 2 3 ".repeat(10_000)}\n\nThe first sentence.`), "The first sentence.", "behind a long row of numbers");
 });
 
 test("a learner's own words keep to the lectures' lengths", () => {
