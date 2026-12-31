@@ -5061,8 +5061,11 @@ library's cards, the reader's bar, its previous and next buttons and the
 whiteboard's header ended long titles in "…": at 390 px that was every Part on
 Home. Titles now wrap and their row grows. Home's list drops "Part 1 — " beside
 the number 01. On a phone the reader's bar says "Part 1 · Chapter 1", with the
-Part's full title in the tooltip. Library descriptions show four lines instead
-of three. On a phone's whiteboard the title stands above the buttons when large
+Part's full title in the tooltip. The number comes from the lecture's own title:
+tracks and the appendix read "Part 10 · Track 2" and "Part 1 · Appendix", and a
+lecture whose title has neither reads "Part 12" alone.
+`src/lib/lectureLabel.test.mjs` checks all 116. Library descriptions show four
+lines instead of three. On a phone's whiteboard the title stands above the buttons when large
 text leaves it no room; only a title of the learner's own that needs more than
 six lines there still ends in "…". `audit:visual` measures these titles at 320,
 390 and 1440 px, and at 320 px with 200% text, and checks that nothing scrolls

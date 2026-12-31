@@ -438,6 +438,11 @@ const titleChecks = async () => {
         await show(page, `#/read/${encodeURIComponent(longestPart.id)}`, ".reader-view .markdown-body h1");
         await page.waitForFunction((title) => document.querySelector(".reader-view .markdown-body h1")?.textContent.includes(title), { timeout: 15_000 }, withoutPrefix(longestPart.title));
         assert(await page.$eval(".reader-crumb > span", (node) => node.textContent) === `Part ${longestPart.partNumber}`, "a Part's own page is not labelled with its number alone");
+        const track = chapters.find((doc) => doc.title.startsWith("Track 2 "));
+        await show(page, `#/read/${encodeURIComponent(track.id)}`, ".reader-view .markdown-body h1");
+        await page.waitForFunction((title) => document.querySelector(".reader-view .markdown-body h1")?.textContent.includes(title), { timeout: 15_000 }, withoutPrefix(track.title));
+        const trackLabel = await page.$eval(".reader-crumb > span", (node) => node.textContent);
+        assert(trackLabel === `Part ${track.partNumber} · Track 2`, `“${track.title}” is labelled “${trackLabel}”`);
         await show(page, "#/read/notes%2F00-roadmap.md", ".reader-view .markdown-body h1");
         await page.waitForFunction(() => /Roadmap/.test(document.querySelector(".reader-view .markdown-body h1")?.textContent || ""), { timeout: 15_000 });
         assert(await page.$eval(".reader-crumb > span", (node) => node.textContent) === "Curriculum guides", "a guide lost its label");

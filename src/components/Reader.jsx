@@ -57,6 +57,7 @@ import { copyText } from "../lib/clipboard.js";
 import { buildSpeechTarget } from "../lib/speechContent.js";
 import { useMediaQuery } from "../lib/useMediaQuery.js";
 import { useModalDialog, visibleFocusables } from "../hooks/useModalDialog.js";
+import { lectureLabel } from "../lib/lectureLabel.js";
 import { safeLocalStorage } from "../lib/safeStorage.js";
 import AnnotationDialog from "./AnnotationDialog";
 import NarrationPanel from "./NarrationPanel";
@@ -86,11 +87,6 @@ const readPanelPreference = () => {
   const stored = safeLocalStorage.getItem(PANEL_PREFERENCE_KEY);
   if (stored === "open" || stored === "closed") return stored === "open";
   return window.innerWidth >= PANEL_DEFAULT_OPEN_MIN_WIDTH;
-};
-/** Where a lecture sits, by its numbers; its own title is the heading below. */
-const shortLabel = ({ partNumber, partTitle, chapterNumber, isIndex }) => {
-  if (!(partNumber > 0)) return partTitle;
-  return isIndex ? `Part ${partNumber}` : `Part ${partNumber} · Chapter ${chapterNumber}`;
 };
 const initialDrawer = () => (!isNarrowViewport() && readPanelPreference() ? "outline" : null);
 
@@ -1082,7 +1078,7 @@ export default function Reader({
       <div className="reading-progress" aria-hidden="true"><span style={{ width: `${Math.round((scrollPosition || 0) * 100)}%` }} /></div>
       <header className="reader-toolbar">
         <div className="reader-crumb">
-          <span title={document.partTitle}>{phone ? shortLabel(document) : document.partTitle}</span>
+          <span title={document.partTitle}>{phone ? lectureLabel(document) : document.partTitle}</span>
           <div className="reader-crumb-progress">
             <strong>{Math.round((scrollPosition || 0) * 100)}%</strong>
             {minutesLeft > 0 && <small className="reading-time-left">~{minutesLeft} min<span className="time-left-suffix"> left</span></small>}
