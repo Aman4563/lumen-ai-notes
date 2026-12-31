@@ -8824,6 +8824,8 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 .settings-card-heading h2,
 .storage-health-heading h2 { display: block; margin: 0; font: inherit; font-weight: 700; letter-spacing: normal; }
 .settings-help-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.settings-help-actions .button { min-height: 44px; }
+.settings-help-actions a { text-decoration: none; }
 .settings-card-heading + .settings-local-data { margin-top: 0; }
 .settings-page > .privacy-card { margin-bottom: 15px; }
 .sidebar-nav { display: flex; min-height: 0; flex: 1; flex-direction: column; }

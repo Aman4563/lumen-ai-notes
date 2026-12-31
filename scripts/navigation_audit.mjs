@@ -487,6 +487,13 @@ const doorChecks = async (width) => {
       // Which keys there are depends on the computer; a touch screen has none.
       assert(/^(⌘|Ctrl) K$/.test(await textOf(page, ".top-search kbd")), `${at}: the keys beside the search are “${await textOf(page, ".top-search kbd")}”`);
     }
+    await press(page, '[aria-label="Open settings"]');
+    await page.waitForSelector(".settings-drawer .help-card", { timeout: 15_000 });
+    const source = await page.$$eval(".help-card a", (links) => links.map((link) => ({ words: link.textContent.replace(/\s+/g, " ").trim(), href: link.href, target: link.target, rel: link.rel, height: link.getBoundingClientRect().height })));
+    assert(source.length === 1 && source[0].words === "Source code on GitHub (opens in a new tab)" && source[0].href === "https://github.com/Aman4563/lumen-ai-notes" && source[0].target === "_blank" && source[0].rel === "noreferrer" && source[0].height >= 44, `${at}: the link to the source code in Settings is ${JSON.stringify(source)}`);
+    await press(page, ".settings-close");
+    await page.waitForSelector(".settings-drawer", { hidden: true });
+
     if (width <= 980) await press(page, ".menu-button");
     const all = await page.$eval(".sidebar-section-title button", (button) => ({ words: button.textContent.trim(), name: button.getAttribute("aria-label"), height: button.getBoundingClientRect().height, size: Number.parseFloat(getComputedStyle(button).fontSize) }));
     assert(all.words === "View all" && all.name === "View all lessons in the library" && all.height >= 44 && all.size >= 12, `${at}: the button beside “Curriculum” is ${JSON.stringify(all)}`);
