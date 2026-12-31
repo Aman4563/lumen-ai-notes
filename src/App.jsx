@@ -39,6 +39,7 @@ import {
 import { documentMap, documents, guides, loadDocumentSearchIndex, loadDocumentSource, makeCustomDocument, parts } from "./lib/content";
 import { deleteData, getAllData, getData, initialProfile, normalizeProfile, replaceAllData, updateData } from "./lib/db";
 import { isProfileReplacementNewer, mergeProfileVersions, prepareProfileReplacement, profilePayloadEqual, PROFILE_REPLACEMENT_EVENT, PROFILE_SYNC_CHANNEL, PROFILE_SYNC_SIGNAL_KEY } from "./lib/profileSync.js";
+import { useSaveRetry } from "./hooks/useSaveRetry.js";
 import { useSpeech } from "./hooks/useSpeech";
 import { TUTOR_SPEECH_LABEL } from "./lib/speech.js";
 import { useWakeLock } from "./hooks/useWakeLock";
@@ -1007,6 +1008,7 @@ export default function App() {
   const [editorDirty, setEditorDirty] = useState(false);
   const [toast, setToast] = useState(null);
   const [saveStatus, setSaveStatus] = useState("saved");
+  const [saveRetry, saveAttempt] = useSaveRetry();
   const [storagePersisted, setStoragePersisted] = useState(false);
   const [updateRegistration, setUpdateRegistration] = useState(null);
   const [pwaIssue, setPwaIssue] = useState("");
@@ -1170,7 +1172,7 @@ export default function App() {
     // reducing local data; a backup keeps the change instead.
     const message = error instanceof StorageBudgetError
       ? `${learnerErrorText(error)} The current unsaved change remains visible in this tab; ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "export a backup" : "reduce local data"} before closing or reloading.`
-      : "Changes could not be saved to this browser. Keep this tab open and retry after checking available storage.";
+      : "Your changes could not be saved in this browser. They stay in this tab, so keep it open. Lumen tries again by itself.";
     if (lastPersistenceErrorRef.current === message) return;
     lastPersistenceErrorRef.current = message;
     notify(message, "error", 9000);
@@ -1321,10 +1323,12 @@ export default function App() {
     if (profileReplacementRef.current) return undefined;
     if (profile === profileBaseRef.current) {
       setSaveStatus("saved");
+      saveRetry.saved();
       return undefined;
     }
     const sequence = ++saveSequence.current;
-    setSaveStatus("saving");
+    // After a failure the status stays "error" until something is saved.
+    if (!saveRetry.failing) setSaveStatus("saving");
     saveTimer.current = setTimeout(() => {
       if (profileReplacementRef.current) return;
       let localSnapshot = null;
@@ -1343,6 +1347,7 @@ export default function App() {
           const baseSnapshot = profileBaseRef.current;
           if (localSnapshot === baseSnapshot) {
             // An earlier queued save already committed this state.
+            saveRetry.saved();
             if (sequence === saveSequence.current) setSaveStatus("saved");
             return null;
           }
@@ -1358,6 +1363,8 @@ export default function App() {
           if (!committedValue) return;
           const committed = normalizeProfile(committedValue);
           lastPersistenceErrorRef.current = "";
+          if (saveRetry.failing) notify("Your changes are saved now.");
+          saveRetry.saved();
           const current = profileRef.current;
           profileBaseRef.current = committed;
           signalProfileSyncRef.current(committed);
@@ -1380,13 +1387,14 @@ export default function App() {
         })
         .catch((error) => {
           if (sequence === saveSequence.current) setSaveStatus("error");
+          saveRetry.failed();
           reportPersistenceError(error);
         });
     // Finished AI turns are infrequent, valuable results. Commit them without
     // the typing debounce so a quick reload has a much smaller loss window.
     }, profile.aiTutorHistory !== profileBaseRef.current.aiTutorHistory ? 0 : 400);
     return () => clearTimeout(saveTimer.current);
-  }, [hydrated, profile, reportPersistenceError, reportSyncConflicts]);
+  }, [hydrated, notify, profile, reportPersistenceError, reportSyncConflicts, saveAttempt, saveRetry]);
 
   useEffect(() => {
     const flush = () => {

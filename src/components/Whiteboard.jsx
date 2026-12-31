@@ -39,6 +39,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import ReadFailure from "./ReadFailure.jsx";
+import { useSaveRetry } from "../hooks/useSaveRetry.js";
 import { getData, normalizeBoardDocument, updateDataGuarded } from "../lib/db";
 import { createId } from "../lib/id.js";
 import { boardPageToSvg } from "../lib/boardSvg.js";
@@ -514,6 +515,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   const [readFailure, setReadFailure] = useState(null);
   const unreadable = !loaded && readFailure?.documentId === documentId;
   const [saveStatus, setSaveStatus] = useState("saved");
+  const [saveRetry, saveAttempt] = useSaveRetry();
 
   boardRef.current = board;
   const activePage = useMemo(() => board.pages.find((page) => page.id === board.activePageId) || board.pages[0], [board]);
@@ -611,6 +613,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
 
         const current = boardRef.current;
         boardBaseRef.current = committed;
+        saveRetry.saved();
         reportBoardConflicts(mergeConflicts);
         if (boardPayloadEqual(current, localSnapshot)) {
           boardRef.current = committed;
@@ -632,13 +635,15 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
         if (replacementBlockedRef.current) return;
         if (loadedDocumentRef.current === targetDocumentId && (!sequence || sequence === saveSequenceRef.current)) {
           setSaveStatus("error");
-          notify?.(error instanceof StorageBudgetError
+          // One message for one failure, not one for every new try.
+          if (!saveRetry.failing) notify?.(error instanceof StorageBudgetError
             ? `${learnerErrorText(error)} This board change remains visible only in the current tab until ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "storage access recovers" : "you reduce local data"}.`
-            : "Whiteboard changes could not be saved. Keep this tab open and retry after checking browser storage.", "error", 9000);
+            : "Your drawing could not be saved in this browser. It stays on this screen, so keep this board open. Lumen tries again by itself.", "error", 9000);
+          saveRetry.failed();
         }
       });
     return saveQueueRef.current;
-  }, [notify, reportBoardConflicts]);
+  }, [notify, reportBoardConflicts, saveRetry]);
 
   useEffect(() => {
     const onProfileReplacement = (event) => {
@@ -660,6 +665,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   useEffect(() => {
     let active = true;
     loadedDocumentRef.current = "";
+    saveRetry.saved();
     setLoaded(false);
     setSelectedId("");
     Promise.all([getData(`board:${documentId}`), getData("profile")])
@@ -687,7 +693,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
         setReadFailure((current) => ({ documentId, attempt: readAttempt, failures: current?.documentId === documentId ? current.failures + 1 : 1 }));
       });
     return () => { active = false; };
-  }, [documentId, readAttempt]);
+  }, [documentId, readAttempt, saveRetry]);
 
   // The button that was pressed is gone; the keyboard goes on in the drawing.
   useEffect(() => {
@@ -787,15 +793,16 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
     clearTimeout(saveTimerRef.current);
     if (boardPayloadEqual(board, boardBaseRef.current)) {
       setSaveStatus("saved");
+      saveRetry.saved();
       return undefined;
     }
     const sequence = ++saveSequenceRef.current;
-    setSaveStatus("saving");
+    if (!saveRetry.failing) setSaveStatus("saving");
     saveTimerRef.current = setTimeout(() => {
       persistBoard(documentId, board, boardBaseRef.current, sequence);
     }, 350);
     return () => clearTimeout(saveTimerRef.current);
-  }, [board, documentId, loaded, persistBoard]);
+  }, [board, documentId, loaded, persistBoard, saveAttempt, saveRetry]);
 
   useEffect(() => {
     const flush = () => {
@@ -1983,7 +1990,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
       {selectedObjects.length > 0 && <div className={`board-selection-actions placement-${selectionPlacement}`} role="toolbar" aria-label="Selection actions">{editableSelection && <button onClick={() => openEditor(selectedObject)} aria-label={selectedObject.tool === "sticky" ? "Edit sticky note" : "Edit text"} title="Edit (Enter or double-click)" type="button"><PencilLine size={18} /></button>}<button onClick={bringForward} disabled={allLocked} aria-label="Bring selection forward" title="Bring forward" type="button"><ArrowUpToLine size={18} /></button><button onClick={sendBackward} disabled={allLocked} aria-label="Send selection backward" title="Send backward" type="button"><ArrowDownToLine size={18} /></button><button className={allLocked ? "active" : ""} onClick={toggleLockSelected} aria-label={allLocked ? "Unlock selection" : "Lock selection"} title={allLocked ? "Unlock (allow edits again)" : "Lock (prevent accidental edits)"} type="button">{allLocked ? <Lock size={18} /> : <LockOpen size={18} />}</button><button onClick={duplicateSelected} aria-label="Duplicate selected object" title="Duplicate selection" type="button"><Copy size={18} /></button><button onClick={deleteSelected} aria-label="Delete selected object" title="Delete selection (Delete)" type="button"><Trash2 size={18} /></button></div>}
       <p id={helpId} className="visually-hidden">Tab and Shift+Tab select objects; arrow keys move the selection, Enter edits text, Delete removes it, and Escape deselects.</p>
     </div>
-    {!unreadable && <p className="board-hint"><strong>{hintText}</strong><span>{visibleObjectCount} object{visibleObjectCount === 1 ? "" : "s"} · {board.pages.length} page{board.pages.length === 1 ? "" : "s"} · <span role="status">{saveStatus === "saving" ? "Saving…" : saveStatus === "error" ? "Save failed" : "Saved"}</span></span></p>}
+    {!unreadable && <p className="board-hint"><strong>{hintText}</strong><span>{visibleObjectCount} object{visibleObjectCount === 1 ? "" : "s"} · {board.pages.length} page{board.pages.length === 1 ? "" : "s"} · <span role="status">{saveStatus === "saving" ? "Saving…" : saveStatus === "error" ? "Not saved yet. Lumen tries again by itself." : "Saved"}</span></span></p>}
     <p className="visually-hidden" role="status">{announcement}</p>
     <section className="visually-hidden" aria-label="Whiteboard keyboard shortcuts"><dl>{BOARD_SHORTCUTS.map(([keys, action]) => <div key={keys}><dt>{keys}</dt><dd>{action}</dd></div>)}</dl></section>
     <TextEntryDialog key={pendingText ? `${pendingText.mode}-${pendingText.id || "new"}` : "closed"} pending={pendingText} onClose={() => setPendingText(null)} onSubmit={submitText} />
