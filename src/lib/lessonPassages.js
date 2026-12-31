@@ -68,8 +68,11 @@ export const searchProblem = ({ error, passages, trace, online }) => {
   return error ? { message: learnerErrorText(error, "The search stopped because of a problem in Lumen. Try again."), reload: false } : null;
 };
 
-/** What a reload ends besides the page, or "" when it costs nothing. */
-export const reloadCost = ({ downloading, conversation }) => {
+/** What a reload costs besides the page, or "" when it costs nothing. */
+export const reloadCost = ({ downloading, conversation, dropsText }) => {
   const ends = [downloading && "stops the download", conversation && "clears this conversation"].filter(Boolean);
-  return ends.length ? `Reloading ${ends.join(" and ")}.` : "";
+  return [
+    ends.length && `Reloading ${ends.join(" and ")}.`,
+    dropsText && "The box has no room for both questions: a reload keeps the one you searched for, not the one in it now.",
+  ].filter(Boolean).join(" ");
 };

@@ -8,6 +8,7 @@ import {
   retrieveLibrary,
   tokenizeLibraryQuery,
 } from "./libraryRetrieval.js";
+import { passagesToShow } from "./lessonPassages.js";
 
 const contentIndexUrl = new URL("../generated/content-index.json", import.meta.url);
 const contentSearchUrl = new URL("../generated/content-search.json", import.meta.url);
@@ -286,14 +287,68 @@ test("code in a passage keeps its lines where the lesson has them", async () => 
   }
 });
 
-test("a long block is cut between its lines, and each piece keeps its first line's indentation", async () => {
-  const code = Array.from({ length: 90 }, (_, index) => `${"    ".repeat(1 + (index % 3))}zeta_${index} = compute(alpha=${index}, beta=${index})`);
-  const { passages } = await retrieveLibrary("zeta compute alpha beta", {
-    documents: [{ id: "custom/long", title: "Zeta", source: "custom", raw: `    first = indented\n\n${code.join("\n")}` }],
-    maxPassages: 9,
-    maxPassagesPerDocument: 9,
-  });
-  const shown = passages.toSorted((left, right) => Number(left.text.match(/zeta_(\d+)/)[1]) - Number(right.text.match(/zeta_(\d+)/)[1])).flatMap((passage) => passage.text.split("\n")).filter(Boolean);
+// The passages of one note of the learner's own, at most three, in reading
+// order: by where the note has their first line about zeta.
+const passagesOf = async (raw, query) => {
+  const { passages } = await retrieveLibrary(query, { documents: [{ id: "custom/note", title: "Zeta", source: "custom", raw }], maxPassages: 3, maxPassagesPerDocument: 3 });
+  const place = (text) => raw.indexOf(text.split("\n").find((line) => line.includes("zeta")).trim());
+  return passages.map((passage) => passage.text).sort((left, right) => place(left) - place(right));
+};
+
+test("a long block of code is cut between its lines, and each piece keeps its first line's indentation", async () => {
+  const code = Array.from({ length: 70 }, (_, index) => `${"    ".repeat(1 + (index % 3))}for (zeta_${index} = 0; alpha < ${index}; beta += ${index}) compute(alpha);`);
+  const passages = await passagesOf(`\`\`\`js\n    first = indented\n\n${code.join("\n")}\n\`\`\``, "zeta compute alpha beta first");
   assert.ok(passages.length > 1, "the block was not cut");
+  const shown = passages.map((text) => {
+    assert.match(text, /^```js\n[^]*\n```$/, "a piece is not a code block of its own");
+    return text.slice(6, -4);
+  }).join("\n").split("\n").filter(Boolean);
   assert.deepEqual(shown, ["    first = indented", ...code]);
+});
+
+test("a code block longer than a passage is closed at the cut and opened again with its language", async () => {
+  const blocks = Array.from({ length: 24 }, (_, index) => [`# Vectorized step ${index}`, `def zeta_${index}(alpha):`, `    beta = alpha * ${index}  # ${"wide ".repeat(18)}`, "    return beta"].join("\n"));
+  const code = blocks.join("\n\n");
+  assert.ok(code.length > 4_000, `the block has only ${code.length} characters`);
+  for (const [open, close] of [["```python", "```"], ["~~~ python", "~~~"], ["````python", "````"]]) {
+    const passages = await passagesOf(`# Notes\n\n## Zeta\n\nBefore the code.\n\n${open}\n${code}\n${close}\n\nAfter the code, zeta ends.`, "zeta alpha beta vectorized");
+    assert.equal(passages.length, 3);
+    assert.equal(passages[0].split("\n").at(-1), close, "the first passage leaves its code block open");
+    for (const text of passages.slice(1)) assert.ok(text.startsWith(`${open}\n# Vectorized step`), `begins with ${JSON.stringify(text.slice(0, 40))}`);
+    for (const text of passages) assert.equal(text.split("\n").filter((line) => line === open || line === close).length % 2, 0, "a code block is open or closed twice");
+    assert.ok(passages.at(-1).endsWith(`${close}\n\nAfter the code, zeta ends.`), "the text after the code became code");
+    const inside = passages.join("\n\n").split("\n").filter((line) => ![open, close].includes(line)).join("\n");
+    assert.ok(inside.includes(code), "a line of the code changed or is missing");
+    // What the learner is shown keeps the first line too: it is a comment, no heading.
+    const shown = passagesToShow(passages.map((text, index) => ({ id: String(index), documentId: String(index), text })), [], { limit: 9 });
+    assert.deepEqual(shown.slice(1).map(({ markdown }) => markdown), passages.slice(1));
+  }
+});
+
+test("a code block inside a list stays one when it is cut or begins a passage", async () => {
+  const code = Array.from({ length: 60 }, (_, index) => `    zeta_${index} = compute(alpha=${index}, beta=${index})${index % 5 === 4 ? "\n" : ""}`).join("\n");
+  const passages = await passagesOf(`1. Do this:\n\n    \`\`\`python\n${code}\n        deeper = zeta\n    \`\`\`\n\n    Then go on with zeta.`, "zeta compute alpha beta");
+  assert.ok(passages.length >= 2);
+  assert.match(passages[0], /^1\. Do this:\n\n {4}```python\n {4}zeta_0 [^]*\n {4}```$/);
+  assert.match(passages[1], /^```python\nzeta_\d+ [^]*\n {4}deeper = zeta\n```\n\n {4}Then go on with zeta\.$/);
+});
+
+test("no passage begins or ends with an empty code block", async () => {
+  const filler = (characters) => `zeta${characters} ${"alpha ".repeat(400)}`.slice(0, characters).trimEnd();
+  const lines = Array.from({ length: 30 }, (_, index) => `zeta_${index} = ${"alpha ".repeat(8)}`.trimEnd());
+  // The cut falls right before the closing line, then right after the opening one.
+  const closing = await passagesOf(`\`\`\`python\n${lines.join("\n")}\n\n\`\`\`\n${filler(600)}`, "zeta alpha");
+  const opening = await passagesOf(`${filler(1_600)}\n\`\`\`python\n${filler(900)}\n\`\`\``, "zeta alpha");
+  for (const text of [...closing, ...opening]) assert.doesNotMatch(text, /```python\n\s*```/);
+  assert.ok(closing.length === 2 && opening.length === 2, `${closing.length} and ${opening.length} passages`);
+  assert.equal(closing[1], filler(600));
+  assert.equal(opening[0], filler(1_600));
+});
+
+test("a passage that begins with an indented list item or paragraph is text, not code", async () => {
+  const start = `- ${"zeta alpha ".repeat(155).trim()}`;
+  for (const line of ["    - beta inside the list of zeta", "    More about zeta in the same item."]) {
+    const [, second] = await passagesOf(`${start}\n\n${line}\n    ${"zeta ".repeat(30).trim()}`, "zeta alpha beta");
+    assert.ok(second.startsWith(line.trim()), JSON.stringify(second.slice(0, 40)));
+  }
 });

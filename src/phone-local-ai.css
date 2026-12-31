@@ -40,14 +40,15 @@
 .phone-local-ai-message ul { margin: 7px 0 0; padding-left: 20px; }
 .phone-local-ai-note { padding: 11px 12px 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-2); font-size: .85rem; line-height: 1.5; }
 .phone-local-ai-note p { margin: 0; }
-.phone-local-ai-note summary { display: flex; align-items: center; width: max-content; min-width: 44px; min-height: 44px; font-weight: 700; cursor: pointer; }
+.phone-local-ai-note summary { width: max-content; min-height: 44px; }
 .phone-local-ai-note ul { margin: 0 0 10px; padding-left: 20px; color: var(--ink-soft); }
-/* The download, behind one line on a phone. */
+/* The download, behind one line. */
 .phone-local-ai-offer { border-top: 1px solid var(--line); }
-.phone-local-ai-offer > summary { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 6px 2px 0; font-size: .85rem; font-weight: 700; line-height: 1.35; list-style: none; cursor: pointer; }
-.phone-local-ai-offer > summary::-webkit-details-marker { display: none; }
-.phone-local-ai-offer > summary > svg { flex: 0 0 auto; color: var(--teal); transition: transform 160ms ease; }
-.phone-local-ai-offer[open] > summary > svg { transform: rotate(90deg); }
+.phone-local-ai-offer > summary { min-height: 46px; padding: 6px 2px 0; font-size: .85rem; line-height: 1.35; }
+.phone-local-ai :is(.phone-local-ai-offer, .phone-local-ai-note details) > summary { display: flex; align-items: center; gap: 8px; font-weight: 700; list-style: none; cursor: pointer; }
+.phone-local-ai :is(.phone-local-ai-offer, .phone-local-ai-note details) > summary::-webkit-details-marker { display: none; }
+.phone-local-ai :is(.phone-local-ai-offer, .phone-local-ai-note details) > summary > svg { flex: 0 0 auto; color: var(--teal); transition: transform 160ms ease; }
+.phone-local-ai :is(.phone-local-ai-offer, .phone-local-ai-note details)[open] > summary > svg { transform: rotate(90deg); }
 .phone-local-ai-offer > :not(summary) { margin-top: 10px; }
 .phone-local-ai-stay { margin: 0; color: var(--ink-soft); font-size: .8rem; }
 .phone-local-ai-consent { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid color-mix(in srgb, var(--teal) 44%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--teal-soft) 72%, var(--paper)); cursor: pointer; }
@@ -75,5 +76,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .phone-local-ai .spin { animation: none; }
-  .phone-local-ai-offer > summary > svg { transition: none; }
+  .phone-local-ai :is(.phone-local-ai-offer, .phone-local-ai-note details) > summary > svg { transition: none; }
 }

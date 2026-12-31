@@ -5107,6 +5107,13 @@ question longer than On-device Lite's box takes stays where it is.
 `LUMEN_AI_UI_CASES=no-server npm run audit:ai-ui` covers the switch on three
 kinds of hosts, typing while the check runs, and a browser without storage.
 
+The box keeps the learner's own words. An excerpt from "Ask AI" or a prepared
+question that nobody edited makes way for the next one; anything else stays
+above it. Nothing is cut to make room: if both don't fit, the box stays as it is
+and a notice says so. An excerpt too long for the empty box ends at a word, and
+a notice says that too. `src/lib/liteDraft.test.mjs` covers these rules, and the
+cases without a model cover them in the page, after leaving and a reload too.
+
 **A question finds passages without a model.** On-device Lite could not do
 anything before its 710 MB download. Its button now reads "Find in lessons"
 until a model is loaded, also while one downloads: it searches the lessons and
@@ -5117,24 +5124,29 @@ questions, 16 of them not looked at while choosing the order, 85 of the 125
 passages shown fit the question, and the first one did for 26. An index or a
 lesson that can't be loaded is not called "no match": the message offers a
 reload, because a browser keeps a failed download until then, and the question
-is still in the box afterwards. Ending a search never ends a download. With a
-model the button names what it does ("Make a quiz").
+is still in the box afterwards, above what was typed since. Ending a search
+never ends a download. With a model the button names what it does ("Make a
+quiz"). A code block longer than a passage is closed at the cut and opened again
+in the next one, so that a long note shows its code as code; the passages of the
+built-in lessons stayed the same.
 `src/lib/lessonPassages.test.mjs` covers the choice of passages;
 `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui` covers the
 states, the app's own lessons, a blocked index, a note with a script in it, odd
 questions, axe and the sizes at 320, 390 and 1440 px.
 
 **On-device Lite says plainly what it needs.** The panel with the download
-filled a phone's first screen and hid the welcome under the question box. While
-a download would be needed, its approval and button now sit behind one line,
-"Want a written answer? Load a small model (about 710 MB)": closed on a phone,
-open from 720 px. Turning the phone closes nothing that was opened, and the
-panel stays the same element, because drawing it anew would end a download. It
-says to stay on the page until the download has finished. On a phone the mode
-and the grounding appear once a model is loaded: they shape its answers, and
-finding passages uses neither. "Built with Llama" stands in the panel in every
-state. A browser that can't run the model gets a plain note instead of a red
-alert, with the reasons behind "Why not?", and finds passages like any other.
+filled a phone's first screen and hid the welcome under the question box; at
+1440×900 it pushed the box off the screen. While a download would be needed, its
+approval and button now sit behind one closed line, "Want written answers,
+quizzes or flashcards? Load a small model (about 710 MB)". Turning the phone
+closes nothing that was opened, and the panel stays the same element, because
+drawing it anew would end a download. It says to stay on the page until the
+download has finished. The mode and the grounding appear once a model is loaded:
+they shape its answers, and finding passages uses neither. Without a scroll a
+first visit shows the welcome at 390×844, and the whole question box as well at
+1440×900 and 1280×720. "Built with Llama" stands in the panel in every state. A
+browser that can't run the model gets a plain note instead of a red alert, with
+the reasons behind "Why not?", and finds passages like any other.
 The note and the badge name what is missing: the browser's support, the device's
 memory or free storage, in that order; only an iPhone or iPad is told to update
 Safari. The card on Mac local promises only what holds in every browser. The

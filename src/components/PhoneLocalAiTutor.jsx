@@ -30,7 +30,7 @@ import TutorSheet from "./TutorSheet.jsx";
 import { fitQuestionBox, holdLatest, useTutorDock } from "../hooks/useTutorDock.js";
 import { useScrollableRegions } from "../lib/useScrollableRegions.js";
 import { passagesToShow, reloadCost, searchProblem } from "../lib/lessonPassages.js";
-import { readLiteDraft, rememberLiteDraft } from "../lib/liteDraft.js";
+import { excerptQuestion, insertIntoLite, LITE_FIRST_MODE, questionAfterReload, readLiteDraft, rememberLiteDraft } from "../lib/liteDraft.js";
 import { withoutBlankEdges } from "../lib/passageText.js";
 import { revealFocusedField } from "../lib/revealField.js";
 import { useMediaQuery } from "../lib/useMediaQuery.js";
@@ -404,7 +404,7 @@ const turnLabel = (task) => (task === PASSAGES_TASK ? "Find in lessons" : PHONE_
 const outboundHistory = (history) => selectCompletedPhoneHistory(history.filter((message) => message.task !== PASSAGES_TASK), MAX_HISTORY_MESSAGES)
   .map((message) => ({ ...message, content: cleanText(message.content, 600) }));
 
-export default function PhoneLocalAiTutor({ sources = [], initialPrompt, initialModeId = "", initialFocus = false, initialSelection = null, insertPrompt = null, onInsertConsumed, retrieveLibrary, engine: providedEngine, initialHistory = [], onHistoryChange, onNavigateSource, onSearchLibrary, onCreateFlashcardDrafts, onSaveAnswerNote, onNotify, onInteractionChange, speech = null }) {
+export default function PhoneLocalAiTutor({ sources = [], initialPrompt, initialModeId = "", initialInserted = "", initialFocus = false, initialSelection = null, insertPrompt = null, onInsertConsumed, retrieveLibrary, engine: providedEngine, initialHistory = [], onHistoryChange, onNavigateSource, onSearchLibrary, onCreateFlashcardDrafts, onSaveAnswerNote, onNotify, onInteractionChange, speech = null }) {
   const engine = useMemo(() => providedEngine || getPhoneLocalAiEngine(), [providedEngine]);
   // KaTeX loads while the learner reads or types, not when the first answer arrives.
   useTutorMath();
@@ -436,8 +436,12 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt, initial
   const [selectedIds, setSelectedIds] = useState(initiallySelected);
   // The studio may hand over a question the learner began elsewhere, already
   // joined with an unsent one from here; otherwise that one comes back.
-  const [opening] = useState(() => (initialPrompt === undefined ? readLiteDraft() : { prompt: initialPrompt, modeId: initialModeId }));
-  const [modeId, setModeId] = useState(PHONE_TUTOR_MODES.some((mode) => mode.id === opening.modeId) ? opening.modeId : "explain");
+  const [opening] = useState(() => (initialPrompt === undefined ? readLiteDraft() : { prompt: initialPrompt, modeId: initialModeId, inserted: initialInserted }));
+  // Empty until the learner chooses a mode or opens a question prepared for one.
+  const [chosenModeId, setChosenModeId] = useState(PHONE_TUTOR_MODES.some((mode) => mode.id === opening.modeId) ? opening.modeId : "");
+  const modeId = chosenModeId || LITE_FIRST_MODE;
+  // A question that brings its mode along chooses none when it is this one.
+  const setModeId = (id) => { if (id !== modeId) setChosenModeId(id); };
   const [depth, setDepth] = useState("intermediate");
   const [sourceMode, setSourceMode] = useState("library-first");
   const [responseLength, setResponseLength] = useState("standard");
@@ -445,7 +449,9 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt, initial
   // The box starts empty, with the mode's suggested question as its
   // placeholder and one tap away, so the dock stays one line tall.
   const [prompt, setPrompt] = useState(opening.prompt);
-  useEffect(() => { rememberLiteDraft({ prompt, modeId }); }, [modeId, prompt]);
+  const [inserted, setInserted] = useState(opening.inserted);
+  const draft = { prompt, modeId: chosenModeId, inserted };
+  useEffect(() => { rememberLiteDraft(draft); }, [chosenModeId, inserted, prompt]);
   const [allowSearch, setAllowSearch] = useState(false);
   const [history, setHistory] = useState(() => Array.isArray(initialHistory) ? initialHistory.slice(-MAX_SESSION_MESSAGES) : []);
   const [engineStatus, setEngineStatus] = useState({ state: "checking", loaded: false, supported: false });
@@ -723,25 +729,28 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt, initial
   }, []);
 
   // Reader "Ask AI" excerpts and prepared questions from other screens
-  // (TFEAT-07, kind "prompt") reach this engine too; each is applied once,
-  // never sent, and added below an unsent question the learner wrote rather
-  // than over it. A prepared question also sets its mode.
+  // (TFEAT-07, kind "prompt") reach this engine too; each is applied once and
+  // never sent. The learner's own unsent text stays above it, an insert nobody
+  // edited or the suggested question makes way, and nothing is cut: without
+  // room for both the box stays as it is. A prepared question sets its mode.
   const consumedInsertRef = useRef(null);
   useEffect(() => {
-    const prepared = insertPrompt?.kind === "prompt" ? cleanText(insertPrompt.prompt, MAX_PROMPT_CHARS) : "";
+    const prepared = insertPrompt?.kind === "prompt" ? cleanText(insertPrompt.prompt) : "";
     if ((!insertPrompt?.text && !prepared) || consumedInsertRef.current === insertPrompt.nonce) return;
     consumedInsertRef.current = insertPrompt.nonce;
-    const lecture = cleanText(insertPrompt.title, 200);
-    const inserted = prepared || `Explain this excerpt from my lecture${lecture ? ` “${lecture}”` : ""} in context:\n\n"${insertPrompt.text}"`;
-    const preparedMode = prepared ? PHONE_TUTOR_MODES.find((mode) => mode.id === insertPrompt.modeId) : null;
-    if (preparedMode) setModeId(preparedMode.id);
-    setPrompt((current) => {
-      const draft = current.trim();
-      const keepDraft = Boolean(draft) && draft !== inserted && !PHONE_TUTOR_MODES.some((mode) => mode.prompt === draft) && !draft.startsWith("Explain this excerpt from my lecture");
-      return cleanText(keepDraft ? `${draft}\n\n${inserted}` : inserted, MAX_PROMPT_CHARS);
-    });
     onInsertConsumed?.(insertPrompt.nonce);
     globalThis.setTimeout?.(focusPrompt, 0);
+    const question = prepared ? { prompt: prepared } : excerptQuestion({ text: cleanText(insertPrompt.text), title: cleanText(insertPrompt.title, 200) }, MAX_PROMPT_CHARS);
+    const suggested = PHONE_TUTOR_MODES.some((mode) => mode.prompt === prompt.trim());
+    const next = insertIntoLite({ prompt: suggested ? "" : prompt, inserted }, question.prompt, MAX_PROMPT_CHARS);
+    if (!next) {
+      onNotify?.("Your unsent question is still in the box, and there is no room for both. Send or clear it, then try again.", "warning", 10_000);
+      return;
+    }
+    if (prepared && PHONE_TUTOR_MODES.some((mode) => mode.id === insertPrompt.modeId)) setModeId(insertPrompt.modeId);
+    setPrompt(next.prompt);
+    setInserted(next.inserted);
+    if (question.shortened) onNotify?.("The excerpt was too long for the question box, so its end was left out.", "warning", 10_000);
   }, [insertPrompt]);
 
   const answerFocusIdRef = useRef("");
@@ -971,6 +980,14 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt, initial
     setSearch({ status: writing ? "found" : "idle", message: writing ? PASSAGES_READY : "", question: "" });
   };
 
+  // What could not be loaded comes back only with a reload, and so does the
+  // question that was searched, wherever the box has gone since.
+  const afterReload = search.reload ? questionAfterReload(search.question, prompt, MAX_PROMPT_CHARS) : null;
+  const reload = () => {
+    rememberLiteDraft({ ...draft, prompt: afterReload.prompt });
+    window.location.reload();
+  };
+
   // Ends the search alone, never a model's download. The question's turn goes
   // and its text stays in the box.
   const cancelSearch = () => {
@@ -1192,7 +1209,7 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt, initial
   const selectMode = (nextId) => {
     const next = PHONE_TUTOR_MODES.find((mode) => mode.id === nextId) || PHONE_TUTOR_MODES[0];
     const previousDefault = currentMode.prompt;
-    setModeId(next.id);
+    setChosenModeId(next.id);
     // An empty box shows the new mode's suggestion; the old one is cleared.
     setPrompt((value) => value === previousDefault ? "" : value);
     setRequestState({ status: "idle", message: "" });
@@ -1307,8 +1324,8 @@ export default function PhoneLocalAiTutor({ sources = [], initialPrompt, initial
           </section>}
 
           {["error", "cancelled", "declined", "success"].includes(requestState.status) && requestState.message && <div className={`phone-tutor__request-state is-${requestState.status}`} role={requestState.status === "error" ? "alert" : "status"}>{requestState.status === "error" && <AlertTriangle size={18} aria-hidden="true" />}<span>{requestState.message}</span>{["error", "cancelled"].includes(requestState.status) && lastRequestRef.current && <button type="button" disabled={!engineStatus.loaded || !requestFit.fits} title={!engineStatus.loaded ? "Load the on-device model again before retrying" : !requestFit.fits ? requestFit.message : undefined} onClick={retry}><RefreshCw size={15} aria-hidden="true" /> Retry</button>}</div>}
-          {["empty", "error"].includes(search.status) && <div className={`phone-tutor__request-state is-${search.status}`} role={search.status === "error" ? "alert" : "status"}>{search.status === "error" && <AlertTriangle size={18} aria-hidden="true" />}<span>{[search.message, search.reload && reloadCost({ downloading, conversation: history.some((message) => message.role === "assistant") })].filter(Boolean).join(" ")}</span>{search.status === "error"
-            ? <button type="button" ref={searchActionRef} onClick={() => (search.reload ? window.location.reload() : findPassages(search.question, { again: true }))}><RefreshCw size={15} aria-hidden="true" /> {search.reload ? "Reload" : "Retry"}</button>
+          {["empty", "error"].includes(search.status) && <div className={`phone-tutor__request-state is-${search.status}`} role={search.status === "error" ? "alert" : "status"}>{search.status === "error" && <AlertTriangle size={18} aria-hidden="true" />}<span>{[search.message, search.reload && reloadCost({ downloading, conversation: history.some((message) => message.role === "assistant"), dropsText: afterReload.drops })].filter(Boolean).join(" ")}</span>{search.status === "error"
+            ? <button type="button" ref={searchActionRef} onClick={() => (search.reload ? reload() : findPassages(search.question, { again: true }))}><RefreshCw size={15} aria-hidden="true" /> {search.reload ? "Reload" : "Retry"}</button>
             : onSearchLibrary && <button type="button" ref={searchActionRef} onClick={() => onSearchLibrary(search.question)}><Search size={15} aria-hidden="true" /> Search the library</button>}</div>}
           <p className="visually-hidden" role="status">{search.status === "found" && search.message}</p>
           <div className="phone-tutor__conversation-end" ref={conversationEndRef} aria-hidden="true" />

@@ -113,6 +113,12 @@ test("a reload says what it ends: a download, a conversation, both or nothing", 
   assert.equal(reloadCost({ downloading: true, conversation: true }), "Reloading stops the download and clears this conversation.");
 });
 
+test("a reload says before the press that it drops what was typed since the search", () => {
+  const drops = "The box has no room for both questions: a reload keeps the one you searched for, not the one in it now.";
+  assert.equal(reloadCost({ dropsText: true }), drops);
+  assert.equal(reloadCost({ conversation: true, dropsText: true }), `Reloading clears this conversation. ${drops}`);
+});
+
 test("any other failure can be tried again as it is, and no match is no failure", () => {
   assert.deepEqual(searchProblem({ error: new TypeError("Cannot read properties of undefined (reading 'raw')"), online: true }), { message: "The search stopped because of a problem in Lumen. Try again.", reload: false });
   assert.equal(searchProblem({ passages: [], trace: { corpus: { searchIndex: "ready" }, selection: { failedDocuments: [] } }, online: false }), null);

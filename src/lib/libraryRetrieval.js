@@ -204,6 +204,17 @@ const cleanHeading = (value) => cleanText(value, 300)
   .replace(/[*_`~]/g, "")
   .trim();
 
+// The code block that is open after a line, or null. A block may stand inside a
+// list, be fenced with tildes, and hold a shorter fence as text.
+const FENCE = /^([^\S\n]*)(`{3,}|~{3,})(.*)$/u;
+const fenceAfter = (open, line) => {
+  const [, indent, marks, info] = line.match(FENCE) || [];
+  if (!marks) return open;
+  if (!open) return marks[0] === "`" && info.includes("`") ? null : { indent, marks, info };
+  return marks[0] === open.marks[0] && marks.length >= open.marks.length && !info.trim() ? null : open;
+};
+const fenceAfterText = (open, text) => text.split("\n").reduce(fenceAfter, open);
+
 const splitMarkdownSections = (markdown) => {
   const lines = cleanText(markdown).split("\n");
   const sections = [];
@@ -211,7 +222,7 @@ const splitMarkdownSections = (markdown) => {
   const hierarchy = [];
   let activeAnchor = "";
   let active = { startLine: 1, lines: [], section: "Introduction", anchor: "" };
-  let inFence = false;
+  let fence = null;
 
   const flush = (endLine) => {
     const text = withoutBlankEdges(active.lines.join("\n"));
@@ -219,8 +230,8 @@ const splitMarkdownSections = (markdown) => {
   };
 
   lines.forEach((line, index) => {
-    if (/^\s*```/.test(line)) inFence = !inFence;
-    const match = !inFence ? line.match(/^(#{1,4})\s+(.+?)\s*$/) : null;
+    fence = fenceAfter(fence, line);
+    const match = !fence ? line.match(/^(#{1,4})\s+(.+?)\s*$/) : null;
     if (!match) {
       active.lines.push(line);
       return;
@@ -248,44 +259,76 @@ const splitMarkdownSections = (markdown) => {
   return sections;
 };
 
-const splitLargeBlock = (block, targetCharacters) => {
-  if (block.length <= targetCharacters) return [block];
+const splitLargeBlock = (block, targetCharacters, fence) => {
   const pieces = [];
   let remaining = block;
+  let open = fence;
   while (remaining.length > targetCharacters) {
     const candidate = remaining.slice(0, targetCharacters);
-    const breakAt = Math.max(candidate.lastIndexOf("\n"), candidate.lastIndexOf(". "), candidate.lastIndexOf("; "));
+    const lineEnd = candidate.lastIndexOf("\n");
+    // Code is cut between its lines, never at a semicolon.
+    const inCode = lineEnd > 0 && fenceAfterText(open, candidate.slice(0, lineEnd));
+    const breakAt = inCode ? lineEnd : Math.max(lineEnd, candidate.lastIndexOf(". "), candidate.lastIndexOf("; "));
     const end = breakAt >= Math.floor(targetCharacters * 0.55) ? breakAt + 1 : targetCharacters;
-    pieces.push(withoutBlankEdges(remaining.slice(0, end)));
+    const piece = remaining.slice(0, end);
+    pieces.push(withoutBlankEdges(piece));
+    open = fenceAfterText(open, piece);
     // A cut inside a line leaves the space after the word; one after a line
     // must not take the next line's indentation.
     const rest = remaining.slice(end);
     remaining = withoutBlankEdges(remaining[end - 1] === "\n" ? rest : rest.replace(/^[^\S\n]+/u, ""));
   }
-  if (remaining) pieces.push(remaining);
-  return pieces;
+  return [...pieces, remaining];
 };
 
+const withoutIndent = (line, characters) => line.slice(Math.min(characters, line.length - line.trimStart().length));
+
+/**
+ * A section in passages of about `targetCharacters`, cut at blank lines. A cut
+ * inside a code block closes it and opens it again, with its language, in the
+ * next passage. A passage begins at the left edge: its first line's indentation
+ * means something only inside code, and is kept there.
+ */
 const sectionPassages = (section, targetCharacters = 1_800) => {
-  const blocks = section.markdown.split(/\n\s*\n/u)
-    .flatMap((block) => splitLargeBlock(withoutBlankEdges(block), targetCharacters))
-    .filter(Boolean);
   const results = [];
   let current = [];
   let length = 0;
+  let fence = null; // the code block that is open where `current` ends
+  let opened = false; // by its last line, so that nothing stands in it yet
+  let shift = 0; // the indentation of a code block that begins the passage
   const flush = () => {
-    if (!current.length) return;
-    results.push(current.join("\n\n"));
+    const text = current.join("\n\n");
+    if (fence && opened) results.push(text.slice(0, text.lastIndexOf("\n") + 1).trimEnd());
+    else if (fence) results.push(`${text}\n${withoutIndent(fence.indent + fence.marks, shift)}`);
+    else results.push(text);
     current = [];
     length = 0;
   };
-  blocks.forEach((block) => {
-    if (current.length && length + block.length + 2 > targetCharacters) flush();
-    current.push(block);
-    length += block.length + (current.length > 1 ? 2 : 0);
-  });
+  for (const paragraph of section.markdown.split(/\n\s*\n/u)) {
+    for (const block of splitLargeBlock(withoutBlankEdges(paragraph), targetCharacters, fence)) {
+      if (!block) continue;
+      if (current.length && length + block.length + 2 > targetCharacters) flush();
+      const lines = [];
+      for (const line of block.split("\n")) {
+        const before = fence;
+        fence = fenceAfter(before, line);
+        opened = !before && Boolean(fence);
+        const first = !current.length && !lines.length;
+        // The last passage has closed this block already.
+        if (first && before && !fence) continue;
+        if (first) shift = (before || fence)?.indent.length || 0;
+        if (first && before) lines.push(before.marks + before.info);
+        if (first && !before) lines.push(line.trimStart());
+        else lines.push(before || fence ? withoutIndent(line, shift) : line);
+        if (!fence) shift = 0;
+      }
+      if (!lines.length) continue;
+      current.push(lines.join("\n"));
+      length += block.length + (current.length > 1 ? 2 : 0);
+    }
+  }
   flush();
-  return results;
+  return results.filter(Boolean);
 };
 
 const sourceForDocument = async (record, { edits, personalNotes, loadSource, signal }) => {
@@ -328,7 +371,7 @@ const makeCandidatePassages = (record, markdown, personalNote, query, selectedDo
         title: cleanText(record.document?.title || "Untitled source", 240).trim(),
         section: cleanText(section.section || record.document?.partTitle || "", 300).trim(),
         anchor: cleanText(section.anchor, 240),
-        text: withoutBlankEdges(text),
+        text: text.trim(),
         startLine: section.startLine,
         endLine: section.endLine,
         revision: section.section === "Personal note" ? `${revision}:personal-note:${hashText(personalNote)}` : revision,

@@ -237,7 +237,7 @@ does not contact the network or approve itself.
 
 Declining calls the same method once with `consent: false`, consumes the one-use plan, and confirms that the displayed query was not sent. Search approval is never remembered globally.
 
-On-device conversation history is intentionally session-only and is visually separated from the durable Mac-local conversation. It is held in App memory, so switching engines or navigating away and back preserves completed turns while active or aborted turns are removed; the model's GPU memory is still released on unmount. It is not written to IndexedDB or exported in a backup. Reloading the page clears it. Only an unsent question stays in its box, with its mode, for this tab (`sessionStorage`), as in the Mac tutor. Generated flashcards can still be explicitly added to the normal review deck through the existing callback.
+On-device conversation history is intentionally session-only and is visually separated from the durable Mac-local conversation. It is held in App memory, so switching engines or navigating away and back preserves completed turns while active or aborted turns are removed; the model's GPU memory is still released on unmount. It is not written to IndexedDB or exported in a backup. Reloading the page clears it. Only an unsent question stays in its box, with the mode the learner chose, for this tab (`sessionStorage`), as in the Mac tutor. Generated flashcards can still be explicitly added to the normal review deck through the existing callback.
 
 Plain answers stream into a live mobile response card at animation-frame cadence.
 They use the same DOMPurify-sanitized GFM + KaTeX renderer as the Mac tutor, including

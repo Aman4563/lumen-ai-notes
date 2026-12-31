@@ -113,6 +113,7 @@ export default function AiLearningStudio(props) {
           <LiteTutor
             initialPrompt={handover?.prompt}
             initialModeId={handover?.modeId}
+            initialInserted={handover?.inserted}
             initialFocus={handover?.focused}
             initialSelection={handover && [handover.selectionStart, handover.selectionEnd]}
             sources={props.sources}

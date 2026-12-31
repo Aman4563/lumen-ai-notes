@@ -1221,11 +1221,15 @@ export default function AiTutor({
   // lecture is named, and the composer is revealed and focused. A prepared
   // question from another screen (kind "prompt") is handled further down.
   const consumedInsertRef = useRef(null);
+  // The last insert as it came, for On-device Lite should the question move
+  // there: until somebody edits it, the next insert takes its place.
+  const insertedRef = useRef("");
   useEffect(() => {
     if (!insertPrompt?.text || insertPrompt.kind === "prompt" || consumedInsertRef.current === insertPrompt.nonce) return;
     consumedInsertRef.current = insertPrompt.nonce;
     const lecture = asTrimmedString(insertPrompt.title, 200);
     const inserted = `Explain this excerpt from my lecture${lecture ? ` “${lecture}”` : ""} in context:\n\n"${insertPrompt.text}"`;
+    insertedRef.current = inserted;
     const draft = latestPromptRef.current.trim();
     const keepDraft = Boolean(draft)
       && !MODE_OPTIONS.some((mode) => mode.prompt === draft)
@@ -3179,10 +3183,11 @@ export default function AiTutor({
   // What the learner would ask: the box and, below a draft, a prepared question
   // that still waits, which also sets the mode. The cursor of the box alone.
   readQuestionRef.current = () => (pendingPrefill
-    ? { prompt: [prompt.trim(), pendingPrefill.prompt].filter(Boolean).join("\n\n"), modeId: pendingPrefill.modeId, focused: true }
+    ? { prompt: [prompt.trim(), pendingPrefill.prompt].filter(Boolean).join("\n\n"), modeId: pendingPrefill.modeId, inserted: pendingPrefill.prompt, focused: true }
     : {
       prompt,
       modeId,
+      inserted: insertedRef.current,
       focused: document.activeElement === promptRef.current,
       selectionStart: promptRef.current?.selectionStart,
       selectionEnd: promptRef.current?.selectionEnd,
@@ -3197,6 +3202,7 @@ export default function AiTutor({
     setPendingStarter(null);
     setModeId(composerModeFor(prefill.modeId).id);
     setPrompt(prefill.prompt);
+    insertedRef.current = prefill.prompt;
     outboundChanged();
     retrievalHintRef.current = prefill.documentId;
     retrievalQueryHintRef.current = { prompt: prefill.prompt, query: prefill.retrievalQuery };

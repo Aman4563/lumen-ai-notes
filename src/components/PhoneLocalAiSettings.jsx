@@ -25,9 +25,6 @@ const CANNOT_RUN = Object.freeze({
   memory: ["Not on this device", "This device has too little memory for the small model, so there are no written answers here. Finding passages in your lessons works."],
   storage: ["Needs space", `This browser has too little free storage for the small model. Free about ${SPACE_NEEDED} and reload to get written answers. Finding passages in your lessons works.`],
 });
-// On a phone the download would fill the first screen, so it waits behind
-// one line there.
-const PHONE_WIDTH = "(max-width: 719px)";
 
 const initialStatus = Object.freeze({ state: "checking", cached: false, loaded: false, consented: false, supported: false, reasons: [], warnings: [], storage: {} });
 
@@ -45,8 +42,9 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
   const [consentChecked, setConsentChecked] = useState(false);
   const [error, setError] = useState("");
   const [operationState, setOperationState] = useState("");
-  // Decided once: turning the phone closes nothing the learner opened.
-  const [offerOpen, setOfferOpen] = useState(() => !window.matchMedia(PHONE_WIDTH).matches);
+  // The download waits behind one line, so that the question box is on the
+  // first screen. A cancelled download comes back to what was open.
+  const [offerOpen, setOfferOpen] = useState(false);
   // Download & load and Cancel take each other's place in the page, and the
   // focus follows from the one that was pressed.
   const loadButtonRef = useRef(null);
@@ -204,11 +202,11 @@ export default function PhoneLocalAiSettings({ engine: providedEngine, onNotify,
       {/* Nothing is broken: a question still finds passages in the lessons. */}
       {cannotRun && <div className="phone-local-ai-note">
         <p>{cannotRun[1]}</p>
-        <details><summary>Why not?</summary><ul>{status.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul></details>
+        <details><summary><ChevronRight size={17} aria-hidden="true" /><span>Why not?</span></summary><ul>{status.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul></details>
       </div>}
 
       {needsDownload && <details className="phone-local-ai-offer" open={offerOpen} onToggle={(event) => setOfferOpen(event.currentTarget.open)}>
-        <summary><ChevronRight size={17} aria-hidden="true" /><span>Want a written answer? Load a small model (about {MODEL_SIZE})</span></summary>
+        <summary><ChevronRight size={17} aria-hidden="true" /><span>Want written answers, quizzes or flashcards? Load a small model (about {MODEL_SIZE})</span></summary>
         {!status.consented && <label className="phone-local-ai-consent">
           <input type="checkbox" checked={consentChecked} disabled={controlsBusy} onChange={(event) => setConsentChecked(event.target.checked)} />
           <span><strong>I approve this one-time large download.</strong><small>{PHONE_LOCAL_AI_DISCLOSURE.download} This approval is remembered for this model in this browser until you clear its files; it is not requested for every local answer.</small></span>

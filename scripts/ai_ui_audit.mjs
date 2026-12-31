@@ -920,6 +920,26 @@ const auditOpensOnLite = async () => {
     });
   }
 
+  // On-device Lite was open before, and nobody chose a mode there: the one
+  // chosen now on the Mac tutor moves along, with an empty box too.
+  {
+    let gate = heldReply();
+    await scenario("a mode chosen on a second visit", { configReply: () => gate.configReply() }, async (page) => {
+      await page.goto(`${baseUrl}#/ai`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector(macField, { timeout: 15_000 });
+      gate.release();
+      await openedOnLite(page, "a first visit without a choice");
+      assert.equal(await liteMode(page), "Explain");
+      gate = heldReply();
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector(macField, { timeout: 15_000 });
+      await chooseMode(page, "Quiz");
+      gate.release();
+      await openedOnLite(page, "a second visit with a choice");
+      assert.equal(await liteMode(page), "Quiz", "a mode nobody had chosen on On-device Lite won over the one chosen now");
+    });
+  }
+
   // A mode only the Mac tutor has becomes Explain, and a box without the focus
   // doesn't take it.
   {
@@ -989,6 +1009,25 @@ const auditOpensOnLite = async () => {
       }
     });
   }
+
+  // Two mistakes opened one after the other: the first moves over from the Mac
+  // tutor, the second comes to On-device Lite itself. Nobody typed either.
+  await scenario("two mistakes one after the other", { configReply: () => hostReply }, async (page) => {
+    const second = createMistake({ prompt: "Why does a random forest vote over many trees?", expected: "Averaging lowers the variance of single trees.", response: "Because one tree is slow.", documentId: "notes/part-05-supervised-learning/01-linear-regression.md" });
+    await page.goto(`${baseUrl}#/home`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.waitForSelector(".bottom-nav", { timeout: 15_000 });
+    await patchStoredProfile(page, { mistakes: [mistake, second] });
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 30_000 });
+    for (const item of [mistake, second]) {
+      await goTo(page, "#/review", ".mistake-card");
+      await page.$$eval(".mistake-card", (cards, prompt) => [...cards.find((card) => card.textContent.includes(prompt)).querySelectorAll("button")].find((button) => button.textContent.includes("Work through with tutor")).click(), item.prompt);
+      await openedOnLite(page, "a mistake");
+      const question = mistakeTutorRequest(item).prompt;
+      await page.waitForFunction((selector, expected) => document.querySelector(selector).value.includes(expected), { timeout: 5_000 }, liteField, question).catch(() => assert.fail("a mistake did not reach the question box"));
+      assert.equal((await boxOf(page, liteField)).value, question, "two mistakes nobody edited piled up");
+      assert.equal(await liteMode(page), "Socratic");
+    }
+  });
 
   // On-device Lite's box holds 1,800 characters.
   for (const [characters, moves] of [[1_800, true], [1_801, false]]) {

@@ -149,6 +149,7 @@
 .phone-tutor__working, .phone-tutor__request-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 11px 12px; border-radius: 12px; background: var(--teal-soft); font-size: .78rem; }
 .phone-tutor__working span { display: inline-flex; align-items: center; gap: 8px; }
 .phone-tutor__working button, .phone-tutor__request-state button, .phone-tutor__empty button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--paper); cursor: pointer; }
+.phone-tutor__request-state.is-empty { border: 1px solid var(--line); background: var(--paper-2); }
 .phone-tutor__request-state.is-error { color: color-mix(in srgb, var(--coral) 45%, var(--ink)); background: var(--coral-soft); }
 .phone-tutor__request-state.is-declined, .phone-tutor__request-state.is-cancelled { color: color-mix(in srgb, var(--gold) 45%, var(--ink)); background: var(--gold-soft); }
 
@@ -288,16 +289,21 @@
   .phone-tutor__composer { position: relative; bottom: auto; }
 }
 
+/* The mode and the grounding shape a model's answer; finding passages uses
+   neither. Until a model is loaded they leave their room to the question. */
+.phone-tutor:not(.is-loaded) :is(.phone-tutor__mode-select, .phone-tutor__mode-tabs, .phone-tutor__mode-description, .phone-tutor__sources) { display: none; }
+.phone-tutor:not(.is-loaded) .phone-tutor__layout { grid-template-columns: minmax(0, 1fr); }
+
 /* Wide screens, nothing asked yet: the question box waits in the page flow
    right under the welcome, and docks with the first question. Docked over
    the top of the page it cut the mode tabs (1280x720), the welcome (1280x609,
-   1024x640) or covered Download & load. Once the model is loaded the chrome
-   above folds up as the Mac tutor's does, so the box is on screen in a
-   short window; a first run keeps its spacing. Touch keeps 44px targets. */
+   1024x640) or covered Download & load. The chrome above folds up as the
+   Mac tutor's does, so the box is on screen in a short window. Touch keeps
+   44px targets. */
 @media (min-width: 981px) {
   .phone-tutor:has(.phone-tutor__welcome) .phone-tutor__composer { position: relative; bottom: auto; }
   .phone-tutor__conversation:has(> .phone-tutor__welcome) { min-height: 0; }
-  .phone-tutor.is-loaded { gap: 8px; }
+  .phone-tutor { gap: 8px; }
   .is-loaded .phone-tutor__mode-tabs { gap: 6px; padding-block: 0; }
   .is-loaded .phone-tutor__mode-description { margin-top: -4px; }
   .is-loaded :is(.phone-tutor__mode-tabs, .phone-tutor__composer-meta) button { min-height: 36px; padding-block: 5px; }
@@ -309,10 +315,6 @@
 
 @media (max-width: 719px) {
   .is-loaded .phone-tutor__send-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-  /* The mode and the grounding shape a model's answer; finding passages uses
-     neither. Until a model is loaded they leave their room to the welcome. */
-  .phone-tutor:not(.is-loaded) :is(.phone-tutor__mode-select, .phone-tutor__mode-description, .phone-tutor__sources) { display: none; }
 
   /* Without a model the button's words show at every width: it sits in the
      row with Options, under the whole width of the question. Moved here, not

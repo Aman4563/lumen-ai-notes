@@ -447,14 +447,21 @@ const auditLiteChatFit = async ({ appUrl, fixtureUrl }) => {
         expect(g.welcomeText && heading, `${name} ${state}: no welcome`, { welcome: g.welcomeText });
         if (loaded) expect(g.welcomeText?.bottom <= g.composer.top + 1, `${name} loaded: the dock covers the welcome at the top of the page`, { heading, welcome: g.welcomeText, composer: g.composer });
         else {
-          const approval = await page.evaluate(() => [".phone-local-ai-consent", ".phone-local-ai-actions .button.primary"].map((selector) => {
-            const rect = document.querySelector(selector)?.getBoundingClientRect();
-            return rect ? Math.round(rect.bottom) : null;
-          }));
-          expect(approval.every((bottom) => bottom !== null && bottom <= g.composer.top + 1), `${name} first run: the dock covers the download approval or Download & load`, { approval, composer: g.composer });
           expect(heading && (g.welcomeText.bottom <= g.composer.top + 1 || heading.top >= g.composer.top - 1), `${name} first run: the dock cuts the welcome`, { heading, welcome: g.welcomeText, composer: g.composer });
         }
         waitsUnderWelcome(g, `${name} ${state}`);
+        if (!loaded) {
+          // The approval and the button come with a press on their line.
+          await openDownloadOffer(page);
+          await page.waitForSelector(".phone-local-ai-consent", { visible: true, timeout: 5_000 });
+          const opened = await geometry(page);
+          const approval = await page.evaluate(() => [".phone-local-ai-consent", ".phone-local-ai-actions .button.primary"].map((selector) => {
+            const node = document.querySelector(selector);
+            return node?.checkVisibility() ? Math.round(node.getBoundingClientRect().bottom) : null;
+          }));
+          expect(approval.every((bottom) => bottom !== null && bottom <= opened.composer.top + 1), `${name} first run: the dock covers the download approval or Download & load`, { approval, composer: opened.composer });
+          waitsUnderWelcome(opened, `${name} first run with the offer open`);
+        }
         await toEnd(page);
         const end = await geometry(page);
         expect(inView(end, end.field) && inView(end, end.send), `${name} ${state}: at the page end the question box or Send is off screen`, { field: end.field, send: end.send });
@@ -580,7 +587,7 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
   const button = ".phone-tutor__send";
   const turn = ".phone-tutor__message.is-passages";
   const phone = { width: 390, height: 844 };
-  const scenario = async (label, run, { url = `${fixtureUrl}/__phone-ai-audit?shell`, viewport = phone, largeText = false, theme = "", found = FOUND, blocked = null, checking = false } = {}) => {
+  const scenario = async (label, run, { url = `${fixtureUrl}/__phone-ai-audit?shell`, viewport = phone, largeText = false, theme = "", found = FOUND, blocked = null, checking = false, gpu = null } = {}) => {
     const context = await browser.createBrowserContext();
     const page = await context.newPage();
     try {
@@ -605,6 +612,9 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
         try { localStorage.setItem("lumen.ai.engine.v1", "phone-local"); } catch { /* the fixture needs no engine choice */ }
         if (large) document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = "200%"; });
       }, largeText);
+      if (gpu !== null) await page.evaluateOnNewDocument((hasGpu) => {
+        Object.defineProperty(navigator, "gpu", { configurable: true, value: hasGpu ? { requestAdapter: async () => ({ limits: { maxStorageBufferBindingSize: 2 ** 31 }, features: new Set() }) } : undefined });
+      }, gpu);
       await page.goto(url, { waitUntil: "networkidle2", timeout: 45_000 });
       await page.waitForSelector(".phone-tutor__composer", { timeout: 20_000 });
       if (!checking) await page.waitForFunction(() => !/Checking/.test(document.querySelector(".phone-local-ai-badge")?.textContent || "Checking"), { timeout: 15_000 });
@@ -801,6 +811,98 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
     await pressReload(page, "What is a gradient?");
   });
 
+  // The learner goes on writing while a search runs that can't read the
+  // lessons: a reload brings back both texts, or says which one it keeps.
+  for (const [label, typed, words, back] of [
+    ["a reload after typing something else", "And what is a slope?", LOAD_FAILED, "What is a gradient?\n\nAnd what is a slope?"],
+    ["a reload without room for both", "And what is a slope? ".repeat(85).trim(), `${LOAD_FAILED} The box has no room for both questions: a reload keeps the one you searched for, not the one in it now.`, "What is a gradient?"],
+  ]) {
+    await scenario(label, async (page) => {
+      await engine(page, `(audit) => { audit.holdNextRetrieval = true; audit.found = ${JSON.stringify(NOT_READABLE)}; }`);
+      await ask(page, "What is a gradient?");
+      await page.waitForSelector(".phone-tutor__working");
+      await type(page, typed);
+      await engine(page, (audit) => audit.releaseRetrieval());
+      await waitForWords(page, words);
+      await pressReload(page, back);
+    });
+  }
+
+  // Excerpts and prepared questions from other screens meet unsent text: none
+  // of it is cut, the learner's own words stay, and inserts don't pile up.
+  let nonce = 0;
+  const insert = async (page, what) => {
+    nonce += 1;
+    await page.evaluate((item) => window.__PHONE_INSERT__(item), { title: "Gradient descent", ...what, nonce });
+    await page.waitForFunction((id) => window.__PHONE_AI_AUDIT__.consumedInserts.includes(id), { timeout: 5_000 }, nonce);
+  };
+  const comeBack = async (page) => {
+    await page.reload({ waitUntil: "networkidle2", timeout: 45_000 });
+    await page.waitForSelector(field, { timeout: 15_000 });
+  };
+  const boxHolds = async (page, text, message) => {
+    await page.waitForFunction((selector, expected) => document.querySelector(selector).value === expected, { timeout: 2_000 }, field, text).catch(() => {});
+    assert.equal(await boxText(page), text, message);
+  };
+  const excerpt = (text) => `Explain this excerpt from my lecture “Gradient descent” in context:\n\n"${text}"`;
+  const prepared = { kind: "prompt", prompt: "Work through this mistake with me, one question at a time.\n\nQuestion: Why does gradient descent step against the gradient?", modeId: "socratic" };
+  await scenario("inserts nobody edited", async (page) => {
+    await insert(page, { text: "The first excerpt." });
+    await insert(page, prepared);
+    await boxHolds(page, prepared.prompt, "an excerpt nobody edited stayed above the next insert");
+    await insert(page, { text: "The second excerpt." });
+    await boxHolds(page, excerpt("The second excerpt."), "a prepared question nobody edited stayed above the next insert");
+    await insert(page, prepared);
+    await comeBack(page);
+    await insert(page, { text: "The third excerpt." });
+    await boxHolds(page, excerpt("The third excerpt."), "after coming back, an insert nobody edited stayed above the next one");
+  });
+  await scenario("words typed below an excerpt", async (page) => {
+    await insert(page, { text: "The first excerpt." });
+    const edited = `${excerpt("The first excerpt.")}\n\nWhy is that so?`;
+    await type(page, edited);
+    await insert(page, { text: "The second excerpt." });
+    await boxHolds(page, `${edited}\n\n${excerpt("The second excerpt.")}`, "an excerpt replaced words typed below the last one");
+    await type(page, edited);
+    await comeBack(page);
+    await insert(page, { text: "The third excerpt." });
+    await boxHolds(page, `${edited}\n\n${excerpt("The third excerpt.")}`, "after coming back, an excerpt replaced words typed below the last one");
+  });
+  // The box and the mode stay as they are, and a notice says why.
+  await scenario("no room for an insert", async (page) => {
+    const own = "Why does a step follow the slope? ".repeat(50).trim();
+    await type(page, own);
+    await insert(page, prepared);
+    await boxHolds(page, own, "the learner's own text was cut or replaced, or what came to it was cut");
+    assert.deepEqual(await engine(page, (audit) => audit.notifications.at(-1)), ["Your unsent question is still in the box, and there is no room for both. Send or clear it, then try again.", "warning"], "nothing says that there was no room");
+    assert.equal(await activeMode(page), "Explain", "a question that found no room set its mode");
+    await type(page, "");
+    await insert(page, prepared);
+    await boxHolds(page, prepared.prompt, "the prepared question did not come once the box was empty");
+    assert.equal(await activeMode(page), "Socratic");
+  });
+  await scenario("an excerpt longer than the box", async (page) => {
+    await insert(page, { text: "gradient ".repeat(220).trim() });
+    await page.waitForFunction((selector) => document.querySelector(selector).value.startsWith("Explain this excerpt"), { timeout: 2_000 }, field);
+    const long = await boxText(page);
+    assert.ok(long.length <= 1_800 && long.length > 1_780 && long.endsWith('gradient gradient…"'), `a long excerpt was cut without a word: ${long.length} characters, ${long.slice(-30)}`);
+    assert.deepEqual(await engine(page, (audit) => audit.notifications.at(-1)), ["The excerpt was too long for the question box, so its end was left out.", "warning"]);
+  });
+
+  // A mode comes back once the learner has chosen it; the one a visit starts
+  // in is nobody's choice.
+  await scenario("the chosen mode", async (page) => {
+    const kept = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("lumen.ai.lite-draft.v1")).modeId);
+    await type(page, "What is a gradient?");
+    assert.equal(await kept(), "", "a mode nobody chose was stored");
+    for (const [mode, id] of [["Quiz", "quiz"], ["Explain", "explain"]]) {
+      await chooseMode(page, mode);
+      await page.reload({ waitUntil: "networkidle2", timeout: 45_000 });
+      await page.waitForSelector(field, { timeout: 15_000 });
+      assert.deepEqual([await activeMode(page), await kept()], [mode, id], `${mode} was gone after a reload`);
+    }
+  }, { url: `${fixtureUrl}/__phone-ai-audit?shell&loaded` });
+
   // Anything else that fails can be tried again as it is, by keyboard too: the
   // focus stays with what the learner can press next.
   await scenario("a search tried again", async (page) => {
@@ -983,7 +1085,7 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
       focus: document.activeElement === document.body ? "" : document.activeElement.textContent.trim().slice(0, 40),
     };
   }, STAY);
-  const OFFER = "Want a written answer? Load a small model (about 710 MB)";
+  const OFFER = "Want written answers, quizzes or flashcards? Load a small model (about 710 MB)";
   await scenario("the download offer on a phone", async (page) => {
     await page.$eval(".phone-local-ai", (node) => { node.lumenSame = true; });
     const first = await panel(page);
@@ -1016,9 +1118,21 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
     assert.deepEqual([loaded.small, loaded.offer, loaded.stay], [LICENCE, null, false], "with the model loaded");
     assert.equal(await page.$eval(".phone-local-ai", (node) => node.lumenSame === true), true, "the panel was drawn anew, which would cancel a download");
   });
+  // Mode and grounding shape a model's answer, so they come with the model.
   await scenario("the download offer on a wide screen", async (page) => {
+    const modeAndGrounding = () => page.$$eval(".phone-tutor__mode-tabs, .phone-tutor__mode-description, .phone-tutor__sources", (nodes) => nodes.map((node) => node.checkVisibility()));
     const { offer, approval, stay, buttons, small } = await panel(page);
-    assert.deepEqual({ offer, approval, stay, buttons, small }, { offer: [OFFER, true], approval: true, stay: true, buttons: ["Download & load (~710 MB)"], small: LICENCE });
+    assert.deepEqual({ offer, approval, stay, buttons, small }, { offer: [OFFER, false], approval: false, stay: false, buttons: [], small: LICENCE });
+    assert.deepEqual(await modeAndGrounding(), [false, false, false], "without a model the page shows Mode or Grounding");
+    const [conversation, box] = await page.$$eval(".phone-tutor__conversation, .phone-tutor__composer", (nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().width)));
+    assert.equal(conversation, box, "Grounding left its room empty");
+    await openDownloadOffer(page);
+    await page.click(".phone-local-ai-consent input");
+    const open = await panel(page);
+    assert.deepEqual([open.approval, open.stay, open.buttons], [true, true, ["Download & load (~710 MB)"]], "the opened offer");
+    await page.click(".phone-local-ai-actions .button.primary");
+    await page.waitForFunction(() => document.querySelector(".phone-local-ai-badge")?.textContent.includes("Loaded"), { timeout: 10_000 });
+    assert.deepEqual(await modeAndGrounding(), [true, true, true], "with a model Mode or Grounding is missing");
   }, { viewport: { width: 1440, height: 900 } });
   await scenario("a model already on this device", async (page) => {
     const { offer, stay, buttons, small } = await panel(page);
@@ -1040,9 +1154,12 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
       assert.deepEqual(shown, { badge: "Not in this browser", small: LICENCE, offer: null, approval: false, buttons: [], stay: false, alerts: 0, welcome: true, heading: "Lumen On-device Lite", focus: "" });
       assert.deepEqual(await page.$eval(".phone-local-ai-note", (node) => [node.querySelector("p").textContent, node.querySelector("details").open, node.querySelector("summary").textContent.trim(), [...node.querySelectorAll("li")].map((item) => item.textContent)]), [CANNOT, false, "Why not?", ["WebGPU is unavailable in this browser."]]);
       assert.equal(await welcome(), "Ask a question and Lumen shows the passages in your lessons that match.");
-      assert.doesNotMatch(await page.$eval(".phone-tutor", (node) => node.innerText), /Want a written answer|load the small model/);
+      assert.doesNotMatch(await page.$eval(".phone-tutor", (node) => node.innerText), /Want written answers|load (?:a|the) small model/i);
+      const chevron = () => page.$eval(".phone-local-ai-note summary > svg", (node) => getComputedStyle(node).transform).catch(() => "no chevron");
+      assert.equal(await chevron(), "none", "nothing shows that “Why not?” opens");
       await page.$eval(".phone-local-ai-note summary", (node) => node.click());
       await settled(page, "the reasons");
+      assert.equal(await chevron(), "matrix(0, 1, -1, 0, 0, 0)", "the chevron of “Why not?” does not turn as the offer's does");
       await page.evaluate(axeSource);
       for (const theme of ["paper", "dark"]) {
         await page.evaluate((name) => { document.documentElement.dataset.theme = name; }, theme);
@@ -1054,6 +1171,13 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
       assert.equal(await engine(page, (audit) => audit.modelLoads), 0);
     }, { url: `${fixtureUrl}/__phone-ai-audit?shell&unsupported&checking`, viewport: { width, height }, checking: true });
   }
+
+  await scenario("finding nothing is no success", async (page) => {
+    await ask(page, "zzqxv");
+    await waitForWords(page, "No passage matches. Try other words, or search the library.");
+    const [note, nothing] = await page.$$eval(".phone-local-ai-note, .phone-tutor__request-state", (nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
+    assert.equal(nothing, note, "“No passage matches” does not look like a plain note");
+  }, { url: `${fixtureUrl}/__phone-ai-audit?shell&unsupported`, found: NOTHING_FOUND });
 
   await scenario("the welcome waits for the check", async (page) => {
     const welcome = () => page.$eval(".phone-tutor__welcome p", (node) => node.textContent);
@@ -1147,6 +1271,65 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
 
   // The app itself, with its own lessons.
   const realApp = { url: `${appUrl}#/ai`, found: null };
+  // The first screen, without a scroll: what the tutor is for, and on a wide
+  // screen the whole question box with its buttons.
+  for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]]) {
+    for (const gpu of [true, false]) {
+      await scenario(`the first screen, ${width}x${height}, ${gpu ? "with" : "without"} WebGPU`, async (page) => {
+        await still(page);
+        assert.equal(await page.$eval(".phone-local-ai-badge", (node) => node.textContent.trim()), gpu ? "Available" : "Not in this browser");
+        const cut = await page.evaluate((wide) => {
+          const top = document.querySelector(".app-topbar").getBoundingClientRect().bottom;
+          const box = document.querySelector(".phone-tutor__composer").getBoundingClientRect();
+          const nav = document.querySelector(".bottom-nav");
+          const end = nav?.checkVisibility() ? nav.getBoundingClientRect().top : innerHeight;
+          const outside = (selector, bottom) => {
+            const rect = document.querySelector(selector).getBoundingClientRect();
+            return rect.height > 0 && rect.top >= top && rect.bottom <= bottom ? [] : [`${selector} ${Math.round(rect.top)} to ${Math.round(rect.bottom)} of ${Math.round(bottom)}`];
+          };
+          return [
+            ...[".phone-tutor__welcome h3", ".phone-tutor__welcome p"].flatMap((selector) => outside(selector, box.top)),
+            ...[".phone-tutor__composer textarea", ".phone-tutor__send", ...(wide ? [".phone-tutor__options", ".phone-tutor__composer"] : [])].flatMap((selector) => outside(selector, end)),
+            ...(scrollY ? [`scrolled by ${scrollY}`] : []),
+          ];
+        }, width >= 981);
+        assert.deepEqual(cut, [], "the first screen cuts something off");
+      }, { ...realApp, viewport: { width, height }, gpu });
+    }
+  }
+
+  // Ask AI in a lesson, twice: one excerpt nobody edited makes way for the
+  // next, however the learner came back; words typed below it stay.
+  await scenario("Ask AI again", async (page) => {
+    const askAbout = async (which) => {
+      await page.evaluate(() => { location.hash = "#/read/notes%2Fpart-05-supervised-learning%2F01-linear-regression.md"; });
+      await page.waitForSelector(".markdown-body p", { timeout: 15_000 });
+      const text = await page.$eval(".markdown-body", (article, index) => {
+        const paragraph = [...article.querySelectorAll("p")].filter((node) => node.innerText.trim().length > 80 && node.innerText.trim().length < 400 && !node.querySelector("math"))[index];
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+        return paragraph.textContent.replace(/\s+/g, " ").trim().slice(0, 40);
+      }, which);
+      await page.waitForFunction(() => [...document.querySelectorAll(".document-tools button")].some((node) => node.classList.contains("selection-ready") && node.textContent.includes("Ask AI")), { timeout: 5_000 });
+      await clickByText(page, ".document-tools button", "Ask AI");
+      await page.waitForSelector(field, { timeout: 15_000 });
+      await page.waitForFunction((selector, start) => document.querySelector(selector).value.includes(start), { timeout: 5_000 }, field, text).catch(() => assert.fail("an excerpt did not reach the question box"));
+      return text;
+    };
+    const excerpts = async () => (await boxText(page)).match(/Explain this excerpt/g).length;
+    const first = await askAbout(0);
+    await askAbout(1);
+    assert.deepEqual([await excerpts(), (await boxText(page)).includes(first)], [1, false], "two excerpts nobody edited piled up");
+    const edited = `${await boxText(page)}\n\nWhy is that so?`;
+    await type(page, edited);
+    await askAbout(2);
+    assert.equal(await excerpts(), 2);
+    assert.ok((await boxText(page)).startsWith(`${edited}\n\nExplain this excerpt`), "an excerpt replaced or cut the learner's own words");
+  }, realApp);
+
   await scenario("the app's own lessons", async (page, sent) => {
     const before = sent.length;
     await ask(page, "What is backpropagation?");
@@ -1196,6 +1379,17 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
   // and that is not the learner's fault. A reload brings it back.
   let connected = false;
   await scenario("the search index is out of reach", async (page) => {
+    // Something else is typed before the search can answer: in the same moment.
+    await type(page, "vanishing curvature");
+    await page.evaluate(async ([send, box]) => {
+      document.querySelector(send).click();
+      await Promise.resolve();
+      const node = document.querySelector(box);
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(node, "And what is a slope?");
+      node.dispatchEvent(new Event("input", { bubbles: true }));
+    }, [button, field]);
+    await waitForWords(page, LOAD_FAILED);
+    await pressReload(page, "vanishing curvature\n\nAnd what is a slope?");
     await ask(page, "vanishing curvature");
     await waitForWords(page, LOAD_FAILED);
     connected = true;
