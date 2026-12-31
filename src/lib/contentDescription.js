@@ -27,8 +27,6 @@ const LIST_IN_PARAGRAPH = /^ {0,3}(?:[-*+]|1[.)])\s/;
 const QUOTE_OR_TABLE = /^ {0,3}[>|]/;
 const INDENTED = /^(?: {2}|\t)/;
 const INDENTED_CODE = /^(?: {4}|\t)/;
-// An address for links elsewhere in the text: "[guide]: https://example.org".
-const LINK_ADDRESS = /^ {0,3}\[[^\]]+\]:\s*\S+(?:\s+["'(].*)?\s*$/;
 // The dashes under a table's first row.
 const TABLE_DASHES = /^(?=.*-)(?=.*\|)[\s>|:-]+$/;
 
@@ -124,8 +122,7 @@ const linesOf = (raw) => String(raw || "")
   .replace(/data:[\w+.-]+\/[^\s()<>"'`]{100,}/g, "")
   .replace(/^\uFEFF?---\r?\n(?=[\w-]+:)[\s\S]*?\n---(?=\r?\n|$)/, "")
   .slice(0, NOTE_HEAD)
-  .split(/\r?\n/)
-  .filter((line) => !LINK_ADDRESS.test(line));
+  .split(/\r?\n/);
 
 /** The document's paragraphs, without lists, quotes and tables. */
 const paragraphsOf = function* (raw) {

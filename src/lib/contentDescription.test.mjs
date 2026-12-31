@@ -212,7 +212,8 @@ for (const [name, raw, words] of [
   ["a quote with a heading", "> ## Key idea\n> Keep it simple\n", "Keep it simple"],
   ["a quote with an underlined heading", "> Key idea\n> ---\n> Keep it simple\n", "Keep it simple"],
   ["a quote over a rule", "> Keep it simple\n---\n", "Keep it simple"],
-  ["a list and a link's address", "- one\n- two\n\n[g]: https://example.org/guide\n", "one · two"],
+  // A line that only holds a link's address is shown like any other line.
+  ["a list and a link's address", "- one\n- two\n\n[g]: https://example.org/guide\n", "[g]: https://example.org/guide"],
   ["an image and its caption", `- ${IMAGE} Loss by epoch\n`, "Loss by epoch"],
   ["HTML", "<p>Hello <b>there</b></p>\n", "Hello there"],
   ["a heading over a list", "Shopping\n========\n\n- Milk\n", "Milk"],
@@ -223,10 +224,18 @@ for (const [name, raw, words] of [
 }
 
 test("a learner's note without any words gets no text", () => {
-  for (const raw of ["", undefined, null, "# Only a title", "# A\n\n## B\n", "```\ncode\n```\n", "$$\nx^2\n$$\n", "<!-- later -->\n", "---\n", "- \n- \n", "![plot](plot.png)\n", IMAGE, IMAGE.replace("png", "svg+xml;charset=utf-8"), `![plot](data:image/svg+xml,${"%3Cpath%20d".repeat(400)})`, `<img src="data:image/png;base64,${"iVBORw0K".repeat(400)}">`, "[g]: https://example.org/guide\n", "[g]: <https://example.org> 'A guide'\n"]) {
+  for (const raw of ["", undefined, null, "# Only a title", "# A\n\n## B\n", "```\ncode\n```\n", "$$\nx^2\n$$\n", "<!-- later -->\n", "---\n", "- \n- \n", "![plot](plot.png)\n", IMAGE, IMAGE.replace("png", "svg+xml;charset=utf-8"), `![plot](data:image/svg+xml,${"%3Cpath%20d".repeat(400)})`, `<img src="data:image/png;base64,${"iVBORw0K".repeat(400)}">`]) {
     assert.equal(describeNote(raw), "", String(raw).slice(0, 80));
   }
+  // The address of a link counts as words: the line is shown as it stands.
+  assert.equal(describeNote("[g]: https://example.org/guide\n"), "[g]: https://example.org/guide");
+  assert.equal(describeNote("[g]: <https://example.org> 'A guide'\n"), "[g]: https://example.org 'A guide'");
   assert.equal(describeNote("[Note]: remember to buy milk"), "[Note]: remember to buy milk", "words after a label are no address");
+});
+
+test("a learner's line that starts with a name in brackets keeps its words", () => {
+  for (const raw of ["[Anna]: agreed (finally) to ship on Friday.", "[Ben]: agreed"]) assert.equal(describeNote(raw), raw);
+  assert.equal(describeNote("Anna writes\n[Ben]: agreed\nand we ship."), "Anna writes [Ben]: agreed and we ship.");
 });
 
 test("a learner's note with a paragraph of prose follows the lectures' rule", () => {
