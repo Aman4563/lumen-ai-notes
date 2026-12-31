@@ -4,7 +4,7 @@ import { createSimulatedBrowser, settleStorage } from "../../scripts/simulated_s
 import { mergeBoardVersions } from "./boardSync.js";
 import { initialProfile, normalizeBoardDocument, normalizeProfile } from "./db.js";
 import { learnerErrorText } from "./learnerError.js";
-import { mergeProfileVersions, prepareProfileReplacement } from "./profileSync.js";
+import { mergeProfileVersions, onTwoTexts, prepareProfileReplacement } from "./profileSync.js";
 import { gradeReviewItem, recordReviewUsage } from "./review.js";
 
 // Saved work and a browser whose database fails for a moment. The study data is
@@ -54,14 +54,17 @@ const openTab = async (browser, name = "tab") => {
     tab.boards.set(id, { base, shown: base, generation: profile?.syncMeta?.generation || "" });
     return base;
   };
-  tab.saveBoard = async (id, change) => {
+  tab.saveBoard = async (id, change, during = () => {}) => {
     const open = tab.boards.get(id);
     const { base, generation } = open;
     const local = normalizeBoardDocument(change(open.shown));
     const result = await tab.run(() => tab.db.updateDataGuarded(`board:${id}`, "profile", (profile) => (
       (profile?.syncMeta?.generation || "") === generation
       && !(profile?.deletedCustomDocumentIds || []).includes(id)
-    ), (stored) => mergeBoardVersions(base, local, stored, { writerId: tab.writerId }).board));
+    ), (stored) => {
+      during();
+      return mergeBoardVersions(base, local, stored, { writerId: tab.writerId }).board;
+    }));
     if (result.applied) Object.assign(open, { base: normalizeBoardDocument(result.value), shown: normalizeBoardDocument(result.value) });
     return result.applied;
   };
@@ -353,6 +356,40 @@ test("a board put aside does not return after its document was deleted, and a wa
   assert.deepEqual(shapes(await fresh.openBoard(CUSTOM)), []);
   assert.equal(second.stored(`board:${CUSTOM}`), undefined, "the board is gone from the database too");
   assert.deepEqual(waiting(second), []);
+});
+
+test("a board deletion that is tried again later spares the board a restore has brought back", async () => {
+  const stillDeleted = { guardKey: "profile", guard: (profile) => profile.deletedCustomDocumentIds.includes(CUSTOM) };
+  const removeDocument = (profile) => ({ customDocuments: profile.customDocuments.filter((doc) => doc.id !== CUSTOM), deletedCustomDocumentIds: [CUSTOM] });
+  for (const state of ["database at work", "database fails", "the restore waits in the reserve store"]) {
+    const browser = await studiedBrowser();
+    const tabA = await startedTab(browser, "a");
+    const tabB = await startedTab(browser, "b");
+    await tabB.openBoard(CUSTOM);
+    await tabB.saveBoard(CUSTOM, addShape("o1", 0.1));
+    const backup = await tabB.all();
+    const deleteBoard = () => tabA.run(() => tabA.db.deleteData(`board:${CUSTOM}`, stillDeleted));
+
+    // Not named by the stored profile: nothing is removed.
+    await deleteBoard();
+    assert.deepEqual(shapes(browser.stored(`board:${CUSTOM}`)), [["o1", 0.1]], state);
+
+    await tabA.save(removeDocument);
+    if (state === "the restore waits in the reserve store") tabB.fail("request");
+    const restored = prepareProfileReplacement(backup.profile, { reason: "restore", writerId: tabB.writerId });
+    await tabB.run(() => tabB.db.replaceAllData({ ...backup, profile: restored }));
+    if (state === "database fails") tabA.fail("request", 1);
+    await deleteBoard();
+    tabA.heal();
+    const fresh = await startedTab(browser, "fresh");
+    assert.deepEqual(fresh.shown.customDocuments.map((doc) => doc.id), [CUSTOM], state);
+    assert.deepEqual(shapes(await fresh.openBoard(CUSTOM)), [["o1", 0.1]], state);
+
+    // Deleted again, and this time for good.
+    await fresh.save(removeDocument);
+    await fresh.run(() => fresh.db.deleteData(`board:${CUSTOM}`, stillDeleted));
+    assert.deepEqual(Object.keys(await (await openTab(browser)).all()).filter((key) => key.startsWith("board:")), [], state);
+  }
 });
 
 test("a deletion that waits does not remove a board another tab went on drawing", async () => {
@@ -749,4 +786,178 @@ test("storage health calls a workspace it can't read not measured", async () => 
   tab.fail("request");
   await assert.rejects(tab.run(() => tab.db.getStorageBudgetSummary()), { code: "BUDGET_STATE_UNAVAILABLE" });
   assert.deepEqual((await freshStart(browser)).personalNotes, NOTES);
+});
+
+for (const webStorage of ["blocked", "full"]) {
+  test(`a change that both stores refused does not come back as a second version of the note (reserve store ${webStorage})`, async () => {
+    const browser = await studiedBrowser();
+    const tab = await startedTab(browser);
+    tab.webStorage = webStorage;
+    await tab.save(note("n1", "one, edited"));
+    tab.fail("transaction");
+    await assert.rejects(tab.save(note("n1", 'She said "abc"')), { message: "Persistent browser storage is unavailable" });
+    tab.heal();
+    assert.equal((await tab.save(note("n1", 'She said "abc def"'))).personalNotes.n1, 'She said "abc def"', "what the learner sees after typing on");
+    await tab.save(note("n1", 'She said "abc def ghi"'));
+    const fresh = await freshStart(browser);
+    assert.deepEqual(fresh.personalNotes, { ...NOTES, n1: 'She said "abc def ghi"' });
+    assert.deepEqual(fresh.customDocuments.map((document) => document.id), [CUSTOM]);
+  });
+}
+
+test("a restore that both stores refused is not carried out later, over work saved since", async () => {
+  const browser = await studiedBrowser();
+  const tab = await startedTab(browser);
+  tab.webStorage = "blocked";
+  await tab.save(theme("dark"));
+  tab.fail("transaction");
+  await assert.rejects(tab.reset(normalizeProfile({ ...initialProfile, personalNotes: { old: "from the backup" } }), "restore"), { code: "BACKUP_NOT_STORED" });
+  tab.heal();
+  await tab.save(note("n3", "typed after the restore failed"));
+  assert.deepEqual((await freshStart(browser)).personalNotes, { ...NOTES, n3: "typed after the restore failed" });
+});
+
+/** One save of `tab`; `during` runs inside its updater, where another tab's process may write as well. */
+const saveNoteWhile = async (tab, id, text, during) => {
+  const { base } = tab;
+  const local = normalizeProfile({ ...tab.shown, ...note(id, text)(tab.shown) });
+  return tab.run(() => tab.db.updateData("profile", (stored) => {
+    during();
+    return mergeProfileVersions(base, local, stored, { writerId: tab.writerId }).profile;
+  }));
+};
+/** What `action` puts into the reserve store, which is then as it was before. */
+const entriesOf = async (browser, action) => {
+  const before = browser.local.get("lumen-ai-notes-fallback");
+  await action();
+  const entries = browser.journal();
+  browser.local.set("lumen-ai-notes-fallback", before);
+  return entries;
+};
+
+test("an entry another tab writes while this tab builds its own is not overwritten, for a note and for a board", async () => {
+  const browser = await studiedBrowser();
+  const tabA = await startedTab(browser, "a");
+  const tabB = await startedTab(browser, "b");
+  for (const tab of [tabA, tabB]) {
+    await tab.openBoard(LECTURE);
+    tab.fail("request");
+  }
+  const noteB = await entriesOf(browser, () => tabB.save(note("n4", "from B")));
+  let writes = [() => browser.writeJournal(noteB)];
+  await saveNoteWhile(tabA, "n3", "from A", () => writes.pop()?.());
+  const boardB = await entriesOf(browser, () => tabB.saveBoard(LECTURE, addShape("o2", 0.2)));
+  writes = [() => browser.writeJournal(boardB)];
+  await tabA.saveBoard(LECTURE, (board) => addShape("o1", 0.1)(board), () => writes.pop()?.());
+  assert.deepEqual(writes, []);
+  const fresh = await startedTab(browser, "fresh");
+  assert.deepEqual(fresh.shown.personalNotes, { ...NOTES, n3: "from A", n4: "from B" });
+  assert.deepEqual(shapes(await fresh.openBoard(LECTURE)).sort(), [["o1", 0.1], ["o2", 0.2]]);
+});
+
+test("a save that never finds the reserve store at rest counts as failed and overwrites nothing", async () => {
+  const browser = await studiedBrowser();
+  const tabA = await startedTab(browser, "a");
+  const tabB = await startedTab(browser, "b");
+  tabA.fail("request");
+  tabB.fail("request");
+  const entries = await entriesOf(browser, () => tabB.save(note("n4", "from B")));
+  let count = 0;
+  const other = () => { count += 1; browser.writeJournal({ ...entries, profile: { ...entries.profile, revision: `entry-${count}` } }); };
+  await assert.rejects(saveNoteWhile(tabA, "n3", "from A", other), { message: "Persistent browser storage is unavailable" });
+  assert.ok(count > 1 && count < 10, `${count} tries`);
+  assert.equal(browser.journal().profile.revision, `entry-${count}`);
+  assert.deepEqual((await freshStart(browser)).personalNotes, { ...NOTES, n4: "from B" });
+});
+
+test("the reserve store is looked at once more right before each change of it", async () => {
+  // A process may write between any two steps of another one. "r" and "w" are
+  // the steps of tab A; B's entry appears after each "r" that no "w" follows.
+  const run = async (healed, moment) => {
+    const browser = await studiedBrowser();
+    const tabA = await startedTab(browser, "a");
+    const tabB = await startedTab(browser, "b");
+    tabA.fail("request");
+    tabB.fail("request");
+    await tabA.save(note("n3", "from A"));
+    const entries = await entriesOf(browser, () => tabB.save(note("n4", "from B")));
+    if (healed) tabA.heal();
+    const { get, set } = browser.local;
+    let steps = "";
+    Object.assign(browser.local, {
+      get(key) {
+        const value = get.call(this, key);
+        steps += "r";
+        if (steps.length - 1 === moment) set.call(this, key, JSON.stringify(entries));
+        return value;
+      },
+      set(key, value) { steps += "w"; return set.call(this, key, value); },
+    });
+    await tabA.save(note("n5", "from A, later"));
+    Object.assign(browser.local, { get, set });
+    return { steps, notes: (await freshStart(browser)).personalNotes };
+  };
+  for (const healed of [false, true]) {
+    const { steps } = await run(healed, -1);
+    assert.doesNotMatch(steps, /(^|w)rw/, `each change needs two looks: ${steps}`);
+    for (let moment = 0; moment < steps.length; moment += 1) {
+      if (steps[moment] !== "r" || steps[moment + 1] === "w") continue;
+      const { notes } = await run(healed, moment);
+      assert.deepEqual(notes, { ...NOTES, n3: "from A", n4: "from B", n5: "from A, later" }, `${healed ? "healed" : "failing"}, after step ${moment} of ${steps}`);
+    }
+  }
+});
+
+test("the learner is told when a join kept two texts, at a start and in the middle of a save, and only then", async () => {
+  const told = [];
+  const listen = () => onTwoTexts((conflicts) => told.push(...conflicts.map(({ collection, recordId }) => [collection, recordId])));
+  let stop = listen();
+  const heard = async () => { await settleStorage(5); return told.splice(0); };
+  try {
+    for (const inSave of [false, true]) {
+      const browser = await studiedBrowser();
+      const tabA = await startedTab(browser, "a");
+      const tabB = await startedTab(browser, "b");
+      tabA.fail("request");
+      await tabB.save(note("n1", "one, from B"));
+      await tabA.save(note("n1", "one, from A"));
+      await tabA.save(theme("dark"));
+      assert.deepEqual(await heard(), [], "nothing is joined yet");
+      const shown = inSave ? await tabB.save(note("n2", "two, later")) : await freshStart(browser);
+      assert.deepEqual([...new Set((await heard()).map(String))], ["personalNotes,n1"], inSave ? "in a save" : "at a start");
+      const texts = [shown.personalNotes.n1, shown.customDocuments.find((document) => document.id !== CUSTOM)?.raw.split("\n").at(-1)];
+      assert.deepEqual(texts.sort(), ["one, from A", "one, from B"]);
+    }
+
+    // Other work that is joined needs no message, not even a card with two wordings.
+    const reword = (front) => (profile) => ({ reviewItems: profile.reviewItems.map((item) => item.id === "c1" ? { ...item, front } : item) });
+    const browser = await studiedBrowser();
+    const tabA = await startedTab(browser, "a");
+    const tabB = await startedTab(browser, "b");
+    tabA.fail("request");
+    await tabB.save(note("n7", "from B"));
+    await tabB.save(reword("worded by B"));
+    await tabA.save(note("n6", "from A"));
+    await tabA.save(reword("worded by A"));
+    const joined = await freshStart(browser);
+    assert.deepEqual(joined.personalNotes, { ...NOTES, n6: "from A", n7: "from B" });
+    assert.deepEqual(joined.reviewItems.map((item) => item.front).filter((front) => front.startsWith("worded")).sort(), ["worded by A", "worded by B"]);
+    assert.deepEqual(await heard(), []);
+
+    // What was joined before the app listens is told once it does.
+    stop();
+    tabA.heal();
+    await tabA.save(theme("dark"));
+    await tabB.start();
+    tabA.fail("request");
+    await tabB.save(note("n1", "one, from B"));
+    await tabA.save(note("n1", "one, from A"));
+    const { shown } = await startedTab(browser, "c");
+    assert.deepEqual([shown.personalNotes.n1, ...shown.customDocuments.filter((document) => document.id !== CUSTOM).map((document) => document.raw.split("\n").at(-1))].sort(), ["one, from A", "one, from B"]);
+    assert.deepEqual(await heard(), []);
+    stop = listen();
+    assert.deepEqual((await heard()).map(String), ["personalNotes,n1"]);
+  } finally {
+    stop();
+  }
 });

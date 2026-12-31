@@ -35,6 +35,7 @@ export const PROFILE_VERSION = 4;
 const FIRST_OPEN_LIMIT_MS = 8_000;
 const OPEN_LIMIT_MS = 1_800;
 const TRANSACTION_LIMIT_MS = 8_000;
+const FALLBACK_ATTEMPTS = 5;
 
 let databasePromise;
 let openedBefore = false;
@@ -223,26 +224,55 @@ const visibleFallbackEntries = (entries) => Object.fromEntries(
 // Returned only when the browser refused the read, never for a missing key.
 const UNREADABLE = Symbol("unreadable journal");
 
-const readFallback = () => {
+const readFallbackText = () => {
   try {
-    const stored = durableLocalStorage.getItem(FALLBACK_KEY, UNREADABLE);
-    if (stored === UNREADABLE) return memoryFallback;
-    const parsed = JSON.parse(stored || "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : memoryFallback;
+    return durableLocalStorage.getItem(FALLBACK_KEY, UNREADABLE);
   } catch {
-    return memoryFallback;
+    return UNREADABLE;
   }
 };
-
-const writeFallback = (value) => {
-  memoryFallback = value;
+const parseFallback = (text) => {
   try {
-    // A refused write returns false; the in-memory copy above still keeps
-    // the current session usable.
-    return durableLocalStorage.setItem(FALLBACK_KEY, JSON.stringify(value));
-  } catch {
-    return false;
+    const parsed = text === UNREADABLE ? null : JSON.parse(text || "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch { /* the copy in memory counts */ }
+  return { ...memoryFallback };
+};
+const readFallback = () => parseFallback(readFallbackText());
+
+// Returns false when the browser refuses the write. The copy in memory keeps
+// this tab usable even then. `keepRefused: false` is for study data: a refused
+// change stays on the screen and is saved again from there. Left here as well,
+// it would be joined with the learner's own later version.
+const writeFallback = (value, { keepRefused = true, text = JSON.stringify(value) } = {}) => {
+  const before = memoryFallback;
+  memoryFallback = value;
+  let written = false;
+  try {
+    written = durableLocalStorage.setItem(FALLBACK_KEY, text);
+  } catch { /* refused */ }
+  if (!written && !keepRefused) memoryFallback = before;
+  return written;
+};
+
+/**
+ * Changes the reserve store. `change` gets what is there and returns what shall
+ * be there, or null to leave it as it is. Another tab may run in a process of
+ * its own and write between any two steps here, and localStorage knows no
+ * transaction. So the store is looked at once more right before the write, and
+ * if it is not what `change` worked with, `change` starts again, a few times at
+ * most. This narrows the gap, it does not close it: an entry written between
+ * the last look and the write is still overwritten. False if nothing was written.
+ */
+const changeFallback = (change, options) => {
+  for (let attempt = 0; attempt < FALLBACK_ATTEMPTS; attempt += 1) {
+    const seen = readFallbackText();
+    const next = change(parseFallback(seen));
+    if (!next) return true;
+    const text = JSON.stringify(next);
+    if (readFallbackText() === seen) return writeFallback(next, { ...options, text });
   }
+  return false;
 };
 
 const fallbackBudgetLedger = (entries = readFallback()) => {
@@ -254,14 +284,14 @@ const fallbackBudgetLedger = (entries = readFallback()) => {
 const mirrorBudgetLedger = (ledger) => {
   const normalized = cacheBudgetLedger(ledger);
   if (!normalized) return false;
-  const entries = readFallback();
-  const existing = normalizeBudgetLedger(entries[STORAGE_BUDGET_LEDGER_KEY]);
-  if (existing && existing.revision > normalized.revision) {
-    cacheBudgetLedger(existing);
-    return true;
-  }
-  entries[STORAGE_BUDGET_LEDGER_KEY] = normalized;
-  return writeFallback(entries);
+  return changeFallback((entries) => {
+    const existing = normalizeBudgetLedger(entries[STORAGE_BUDGET_LEDGER_KEY]);
+    if (existing && existing.revision > normalized.revision) {
+      cacheBudgetLedger(existing);
+      return null;
+    }
+    return { ...entries, [STORAGE_BUDGET_LEDGER_KEY]: normalized };
+  });
 };
 
 const fallbackLedgerForMutation = (entries) => {
@@ -269,33 +299,41 @@ const fallbackLedgerForMutation = (entries) => {
   return fallbackBudgetLedger(entries);
 };
 
-const persistFallbackOwnedMutation = (key, value, deleted, databaseError, origin) => {
-  const entries = readFallback();
-  const currentLedger = fallbackLedgerForMutation(entries);
-  if (!currentLedger) throw unknownBudgetError();
-  const nextLedger = nextLedgerForRecord(currentLedger, key, value, deleted);
-  if (hasAuthoritativeSnapshot(entries)) {
-    if (deleted) delete entries[key];
+/** Puts a record aside that is not study data. There is no merge for it, so it
+ * is kept in memory for this visit even if the browser refuses the write. */
+const putAside = (key, entry) => changeFallback((entries) => ({ ...entries, [key]: entry }));
+
+/** Puts one change aside. `build` makes it from what is in the reserve store:
+ * `{ value, deleted, origin }`, or null for no change. */
+const persistFallbackOwnedMutation = (key, build, databaseError) => {
+  let made;
+  let nextLedger;
+  const written = changeFallback((journal) => {
+    made = build(journal);
+    if (!made) return null;
+    const { value, deleted = false, origin } = made;
+    const currentLedger = fallbackLedgerForMutation(journal);
+    if (!currentLedger) throw unknownBudgetError();
+    nextLedger = nextLedgerForRecord(currentLedger, key, value, deleted);
+    const entries = { ...journal, [STORAGE_BUDGET_LEDGER_KEY]: nextLedger };
+    if (!hasAuthoritativeSnapshot(journal)) entries[key] = makeFallbackEntry(value, deleted, origin);
+    else if (deleted) delete entries[key];
     else entries[key] = makeFallbackEntry(value);
-  } else {
-    entries[key] = makeFallbackEntry(value, deleted, origin);
-  }
-  entries[STORAGE_BUDGET_LEDGER_KEY] = nextLedger;
-  if (!writeFallback(entries)) {
-    throw new Error(deleted ? "The deletion could not be persisted" : "Persistent browser storage is unavailable", { cause: databaseError });
-  }
-  cacheBudgetLedger(nextLedger);
-  return deleted ? undefined : value;
+    return entries;
+  }, { keepRefused: false });
+  if (!written) throw new Error(made.deleted ? "The deletion could not be persisted" : "Persistent browser storage is unavailable", { cause: databaseError });
+  if (made) cacheBudgetLedger(nextLedger);
 };
 
 // Removes the entry a save has taken over, and only that one: another tab may
 // have put newer work aside in the meantime.
 const removeFallbackEntry = (key, entry) => {
   if (entry === undefined) return;
-  const entries = readFallback();
-  if (!hasOwn(entries, key) || !sameFallbackEntry(entries[key], entry)) return;
-  delete entries[key];
-  writeFallback(entries);
+  changeFallback((entries) => {
+    if (!hasOwn(entries, key) || !sameFallbackEntry(entries[key], entry)) return null;
+    const { [key]: _takenOver, ...others } = entries;
+    return others;
+  });
 };
 
 class StorageTimeoutError extends Error {
@@ -603,25 +641,36 @@ const readUnlessTimedOut = (keys, databaseError) => databaseError instanceof Sto
 /**
  * Puts a change aside that the database did not take. The read is the last
  * thing awaited: from looking at the waiting entry to writing the new one
- * nothing else runs in this tab, so another tab's entry isn't overwritten.
+ * nothing else runs in this process. A tab in another process can still write
+ * in between; `changeFallback` narrows that gap and does not close it.
  */
 const journalOwnedMutation = async (key, updater, databaseError, { deleted = false, replace = false, guardKey = "", guard = null } = {}) => {
   const readStored = await readUnlessTimedOut(recordsNeededFor(key, guardKey), databaseError);
-  const journal = readFallback();
-  const current = currentRecord(key, journal, readStored);
-  if (guard) {
-    const guardRecord = currentRecord(guardKey, journal, readStored);
-    if (guardRecord.unread) throw new StorageReadError(databaseError);
-    if (!guard(guardRecord.value)) return { applied: false, value: current.value };
-  }
-  if (current.blind && !replace && !deleted) throw new StorageReadError(databaseError);
-  const value = deleted ? undefined : updater(current.value);
-  persistFallbackOwnedMutation(key, value, deleted, databaseError, {
-    basedOn: current.basedOn,
-    profileGeneration: isBoardKey(key) ? versionOf(currentRecord("profile", journal, readStored).value)?.generation : undefined,
-  });
-  rememberRecord(key, value);
-  return { applied: true, value };
+  let result;
+  persistFallbackOwnedMutation(key, (journal) => {
+    const current = currentRecord(key, journal, readStored);
+    if (guard) {
+      const guardRecord = currentRecord(guardKey, journal, readStored);
+      if (guardRecord.unread) throw new StorageReadError(databaseError);
+      if (!guard(guardRecord.value)) {
+        result = { applied: false, value: current.value };
+        return null;
+      }
+    }
+    if (current.blind && !replace && !deleted) throw new StorageReadError(databaseError);
+    const value = deleted ? undefined : updater(current.value);
+    result = { applied: true, value };
+    return {
+      value,
+      deleted,
+      origin: {
+        basedOn: current.basedOn,
+        profileGeneration: isBoardKey(key) ? versionOf(currentRecord("profile", journal, readStored).value)?.generation : undefined,
+      },
+    };
+  }, databaseError);
+  if (result.applied) rememberRecord(key, result.value);
+  return result;
 };
 
 /** Changes one owned record in the database or, if that fails, in the journal. */
@@ -734,9 +783,8 @@ const reconcileAuthoritativeSnapshot = async (fallback) => {
   const snapshot = visibleFallbackEntries(fallback);
   rememberOnly(snapshot);
   await replaceDatabaseEntries(snapshot, { stillWanted: () => sameJournal(readFallback(), fallback) });
-  if (!sameJournal(readFallback(), fallback)) return;
   const ledger = budgetLedgerCache || makeBudgetLedgerFromRecords(snapshot);
-  writeFallback({ [STORAGE_BUDGET_LEDGER_KEY]: ledger });
+  changeFallback((entries) => sameJournal(entries, fallback) ? { [STORAGE_BUDGET_LEDGER_KEY]: ledger } : null);
 };
 
 /** What waits in the journal after the replacement in it was carried out, if it could be. */
@@ -800,12 +848,9 @@ export const setData = async (key, value) => {
   const fallback = readFallback();
   if (hasAuthoritativeSnapshot(fallback)) {
     if (isOwnedDataKey(key)) {
-      persistFallbackOwnedMutation(key, value, false);
+      persistFallbackOwnedMutation(key, () => ({ value }));
       rememberRecord(key, value);
-    } else {
-      fallback[key] = makeFallbackEntry(value);
-      if (!writeFallback(fallback)) throw new Error("Persistent browser storage is unavailable");
-    }
+    } else if (!putAside(key, makeFallbackEntry(value))) throw new Error("Persistent browser storage is unavailable");
     try {
       await reconcileAuthoritativeSnapshot(readFallback());
     } catch {
@@ -823,9 +868,7 @@ export const setData = async (key, value) => {
     removeFallbackEntry(key, fallback[key]);
     return result;
   } catch (databaseError) {
-    const entries = readFallback();
-    entries[key] = makeFallbackEntry(value);
-    if (!writeFallback(entries)) throw new Error("Persistent browser storage is unavailable", { cause: databaseError });
+    if (!putAside(key, makeFallbackEntry(value))) throw new Error("Persistent browser storage is unavailable", { cause: databaseError });
     return key;
   }
 };
@@ -983,17 +1026,19 @@ export const updateDataGuarded = async (key, guardKey, guard, updater) => {
   }
 };
 
-export const deleteData = async (key) => {
+/** With `guard`, only if it accepts what is stored under `guardKey` when the record is removed. */
+export const deleteData = async (key, { guardKey = "", guard = null } = {}) => {
   if (isInternalStorageKey(key)) throw new TypeError("Reserved storage metadata cannot be changed directly");
   const fallback = readFallback();
   if (hasAuthoritativeSnapshot(fallback)) {
     if (isOwnedDataKey(key)) {
-      persistFallbackOwnedMutation(key, undefined, true);
-      rememberRecord(key, undefined);
-    } else {
-      delete fallback[key];
-      if (!writeFallback(fallback)) throw new Error("The deletion could not be persisted");
-    }
+      let applied = false;
+      persistFallbackOwnedMutation(key, (journal) => {
+        applied = !guard || Boolean(guard(visibleFallbackEntries(journal)[guardKey]));
+        return applied ? { deleted: true } : null;
+      });
+      if (applied) rememberRecord(key, undefined);
+    } else if (!putAside(key, undefined)) throw new Error("The deletion could not be persisted");
     try {
       await reconcileAuthoritativeSnapshot(readFallback());
     } catch {
@@ -1002,7 +1047,7 @@ export const deleteData = async (key) => {
     return undefined;
   }
   if (isOwnedDataKey(key)) {
-    await changeOwnedRecord(key, () => undefined, { deleted: true });
+    await changeOwnedRecord(key, () => undefined, { deleted: true, guardKey, guard });
     return undefined;
   }
   try {
@@ -1010,9 +1055,7 @@ export const deleteData = async (key) => {
     removeFallbackEntry(key, fallback[key]);
     return result;
   } catch (databaseError) {
-    const entries = readFallback();
-    entries[key] = makeFallbackEntry(undefined, true);
-    if (!writeFallback(entries)) throw new Error("The deletion could not be persisted", { cause: databaseError });
+    if (!putAside(key, makeFallbackEntry(undefined, true))) throw new Error("The deletion could not be persisted", { cause: databaseError });
     return undefined;
   }
 };
@@ -1156,7 +1199,7 @@ export const replaceAllData = async (entries) => {
       [STORAGE_BUDGET_LEDGER_KEY]: nextLedger,
       ...Object.fromEntries(Object.entries(safeEntries).map(([key, value]) => [key, makeFallbackEntry(value)])),
     };
-    if (!writeFallback(journal)) throw learnerError("BACKUP_NOT_STORED", "The imported backup could not be persisted", databaseError);
+    if (!writeFallback(journal, { keepRefused: false })) throw learnerError("BACKUP_NOT_STORED", "The imported backup could not be persisted", databaseError);
     cacheBudgetLedger(nextLedger);
     rememberOnly(safeEntries);
     return undefined;

@@ -885,3 +885,19 @@ test("two devices that each graded the same card before their first sync still a
   assert.deepEqual(schedules(forward).c0, schedules(gradeProfile(laptop, "c0", "again", at(2, 60_000), "a-phone")).c0, "both grades count, in the order they were given");
   assert.deepEqual(schedules(forward).c1, schedules(shared).c1, "the other card stays where it was");
 });
+
+test("a card graded in one tab and reworded later in another keeps the time of the rewording, so an older rewording doesn't replace it", () => {
+  const base = studyProfile(1);
+  const reword = (profile, front, days) => normalizeProfile({ ...profile, reviewItems: profile.reviewItems.map((item) => ({ ...item, front, updatedAt: at(days) })) });
+  const graded = gradeProfile(base, "c0", "good", at(1), "a1");
+  const reworded = reword(base, "the later question", 3);
+  const elsewhere = reword(base, "an older question", 2);
+  const merge = (left, right) => mergeProfileVersions(base, left, right, { now: at(4), writerId: "merge" }).profile;
+  for (const joined of [merge(graded, reworded), merge(reworded, graded)]) {
+    assert.deepEqual(schedules(joined).c0, schedules(graded).c0);
+    for (const last of [merge(joined, elsewhere), merge(elsewhere, joined)]) {
+      assert.equal(last.reviewItems.find((item) => item.id === "c0").front, "the later question");
+      assert.deepEqual(schedules(last).c0, schedules(graded).c0);
+    }
+  }
+});

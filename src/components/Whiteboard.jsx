@@ -40,7 +40,8 @@ import {
 } from "lucide-react";
 import ReadFailure from "./ReadFailure.jsx";
 import { useSaveRetry } from "../hooks/useSaveRetry.js";
-import { getData, normalizeBoardDocument, updateDataGuarded } from "../lib/db";
+import { getData, normalizeBoardDocument } from "../lib/db";
+import { createBoardDraft, createBoardSaver, draftChanged } from "../lib/boardSaver.js";
 import { createId } from "../lib/id.js";
 import { boardPageToSvg } from "../lib/boardSvg.js";
 import { exportBoardDocument, mergeImportedPages, parseBoardInterchange } from "../lib/boardInterchange.js";
@@ -437,6 +438,9 @@ function RenamePageDialog({ page, onClose, onRename }) {
   return <div className="modal-layer board-text-layer"><button className="modal-scrim" onClick={onClose} aria-label="Cancel page rename" type="button" /><form ref={dialogRef} className="board-rename-dialog" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onRename(name.trim()); }} role="dialog" aria-modal="true" aria-labelledby="board-rename-title"><div className="popover-heading"><div><span className="eyebrow">Whiteboard page</span><strong id="board-rename-title">Rename page</strong></div><button className="icon-button small" onClick={onClose} aria-label="Cancel page rename" type="button"><X size={17} /></button></div><label><span>Page name</span><input ref={inputRef} value={name} maxLength={60} onChange={(event) => setName(event.target.value)} aria-label="Whiteboard page name" /></label><div className="modal-actions"><button className="button ghost" onClick={onClose} type="button">Cancel</button><button className="button primary" disabled={!name.trim()} type="submit">Save name</button></div></form></div>;
 }
 
+// One for the page: a board may be opened again while its last save is under way.
+const boardSaver = createBoardSaver();
+
 export default function Whiteboard({ documentId, documentTitle, notify }) {
   const rootRef = useRef(null);
   const toolbarRef = useRef(null);
@@ -447,19 +451,14 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   const drawingRef = useRef(null);
   const movingRef = useRef(null);
   const saveTimerRef = useRef(null);
-  const saveQueueRef = useRef(Promise.resolve());
-  const saveSequenceRef = useRef(0);
   const signalBoardSyncRef = useRef(() => {});
   const boardWriterIdRef = useRef(createId());
-  const replacementBlockedRef = useRef(false);
-  const profileGenerationRef = useRef("");
   const knownConflictIdsRef = useRef(new Set());
-  const boardRef = useRef(null);
-  if (!boardRef.current) boardRef.current = createBoard();
-  const boardBaseRef = useRef(boardRef.current);
-  const loadedDocumentRef = useRef("");
+  // The board on the screen as the saves see it; without a document until it was read.
+  const draftRef = useRef(null);
+  if (!draftRef.current) draftRef.current = createBoardDraft("", createBoard());
   const historyRef = useRef({ past: [], future: [] });
-  const [board, setBoard] = useState(boardRef.current);
+  const [board, setBoard] = useState(draftRef.current.board);
   const [historyCounts, setHistoryCounts] = useState({ past: 0, future: 0 });
   const [tool, setTool] = useState("pen");
   const [color, setColor] = useState(inks[0].value);
@@ -517,7 +516,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   const [saveStatus, setSaveStatus] = useState("saved");
   const [saveRetry, saveAttempt] = useSaveRetry();
 
-  boardRef.current = board;
+  useLayoutEffect(() => { draftRef.current.board = board; }, [board]);
   const activePage = useMemo(() => board.pages.find((page) => page.id === board.activePageId) || board.pages[0], [board]);
   const objects = activePage?.objects || [];
   const activePageSize = activePage?.size;
@@ -566,97 +565,48 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
     if (unseen.length) notify?.("Concurrent whiteboard work was merged; conflicting edits were preserved on the board.", "warning", 6500);
   }, [notify]);
 
-  const persistBoard = useCallback((targetDocumentId, localSnapshot, baseSnapshot, sequence = 0) => {
-    if (replacementBlockedRef.current) return Promise.resolve(null);
-    let mergeConflicts = [];
-    saveQueueRef.current = saveQueueRef.current
-      .catch(() => {})
-      .then(() => {
-        if (replacementBlockedRef.current) return null;
-        return updateDataGuarded(
-          `board:${targetDocumentId}`,
-          "profile",
-          (storedProfile) => (
-            (storedProfile?.syncMeta?.generation || "") === profileGenerationRef.current
-            && !(storedProfile?.deletedCustomDocumentIds || []).includes(targetDocumentId)
-            && (!targetDocumentId.startsWith("custom/") || (storedProfile?.customDocuments || []).some((document) => document.id === targetDocumentId))
-          ),
-          (stored) => {
-          // The check inside the transaction fences a save that was queued
-          // before a reset/restore but began after the replacement event.
-          if (replacementBlockedRef.current) {
-            const error = new Error("Whiteboard save cancelled by data replacement");
-            error.name = "BoardReplacementAbort";
-            throw error;
-          }
-          const result = mergeBoardVersions(baseSnapshot, localSnapshot, stored, {
-            writerId: boardWriterIdRef.current,
-          });
-          mergeConflicts = result.conflicts;
-          return result.board;
-          },
-        ).then((result) => {
-          if (!result.applied) {
-            replacementBlockedRef.current = true;
-            clearTimeout(saveTimerRef.current);
-            saveSequenceRef.current += 1;
-            return null;
-          }
-          return result.value;
-        });
-      })
-      .then((committedValue) => {
-        if (!committedValue || replacementBlockedRef.current) return committedValue;
-        const committed = normalizeBoardDocument(committedValue);
-        signalBoardSyncRef.current(targetDocumentId, committed);
-        if (loadedDocumentRef.current !== targetDocumentId) return committed;
-
-        const current = boardRef.current;
-        boardBaseRef.current = committed;
+  const persistBoard = useCallback((draft) => {
+    // Null: a save of this board waits already and will take the latest drawing.
+    boardSaver.save(draft, boardWriterIdRef.current)?.then(({ committed, conflicts }) => {
+      if (committed) signalBoardSyncRef.current(draft.documentId, committed);
+      if (draft.left) return;
+      if (draft.stopped) {
+        clearTimeout(saveTimerRef.current);
+        return;
+      }
+      saveRetry.saved();
+      reportBoardConflicts(conflicts);
+      if (committed) setBoard(draft.board);
+      if (!draftChanged(draft)) setSaveStatus("saved");
+    }).catch((error) => {
+      if (draft.stopped || draft.queued) return;
+      if (draft.left) {
+        if (draftChanged(draft)) notify?.("Your last changes on the whiteboard you left could not be saved in this browser.", "error", 9000);
+        return;
+      }
+      if (!draftChanged(draft)) {
+        // What could not be saved has been undone meanwhile.
         saveRetry.saved();
-        reportBoardConflicts(mergeConflicts);
-        if (boardPayloadEqual(current, localSnapshot)) {
-          boardRef.current = committed;
-          setBoard(committed);
-          if (!sequence || sequence === saveSequenceRef.current) setSaveStatus("saved");
-          return committed;
-        }
-
-        const rebased = mergeBoardVersions(localSnapshot, current, committed, {
-          advanceRevision: false,
-          writerId: boardWriterIdRef.current,
-        });
-        boardRef.current = rebased.board;
-        setBoard(rebased.board);
-        reportBoardConflicts(rebased.conflicts);
-        return committed;
-      })
-      .catch((error) => {
-        if (replacementBlockedRef.current) return;
-        if (loadedDocumentRef.current === targetDocumentId && (!sequence || sequence === saveSequenceRef.current)) {
-          setSaveStatus("error");
-          // One message for one failure, not one for every new try.
-          if (!saveRetry.failing) notify?.(error instanceof StorageBudgetError
-            ? `${learnerErrorText(error)} This board change remains visible only in the current tab until ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "storage access recovers" : "you reduce local data"}.`
-            : "Your drawing could not be saved in this browser. It stays on this screen, so keep this board open. Lumen tries again by itself.", "error", 9000);
-          saveRetry.failed();
-        }
-      });
-    return saveQueueRef.current;
+        setSaveStatus("saved");
+        return;
+      }
+      setSaveStatus("error");
+      // One message for one failure, not one for every new try.
+      if (!saveRetry.failing) notify?.(error instanceof StorageBudgetError
+        ? `${learnerErrorText(error)} This board change remains visible only in the current tab until ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "storage access recovers" : "you reduce local data"}.`
+        : "Your drawing could not be saved in this browser. It stays on this screen, so keep this board open. Lumen tries again by itself.", "error", 9000);
+      saveRetry.failed();
+    });
   }, [notify, reportBoardConflicts, saveRetry]);
 
   useEffect(() => {
     const onProfileReplacement = (event) => {
-      if (event.detail?.phase === "cancel") {
-        replacementBlockedRef.current = false;
-        // Re-trigger the normal debounce if a failed replacement left local
-        // whiteboard work dirty.
-        setBoard((current) => ({ ...current }));
-        return;
-      }
-      replacementBlockedRef.current = true;
-      clearTimeout(saveTimerRef.current);
-      saveSequenceRef.current += 1;
+      const draft = draftRef.current;
+      draft.stopped = event.detail?.phase !== "cancel";
+      // Re-trigger the normal debounce if a failed replacement left local
+      // whiteboard work dirty.
+      if (!draft.stopped) setBoard((current) => ({ ...current }));
+      else clearTimeout(saveTimerRef.current);
     };
     window.addEventListener(PROFILE_REPLACEMENT_EVENT, onProfileReplacement);
     return () => window.removeEventListener(PROFILE_REPLACEMENT_EVENT, onProfileReplacement);
@@ -664,22 +614,20 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
 
   useEffect(() => {
     let active = true;
-    loadedDocumentRef.current = "";
+    draftRef.current = createBoardDraft("", draftRef.current.board);
     saveRetry.saved();
     setLoaded(false);
     setSelectedId("");
-    Promise.all([getData(`board:${documentId}`), getData("profile")])
+    boardSaver.settled(documentId)
+      .then(() => Promise.all([getData(`board:${documentId}`), getData("profile")]))
       .then(([saved, storedProfile]) => {
         if (!active) return;
-        profileGenerationRef.current = storedProfile?.syncMeta?.generation || "";
         const normalized = normalizeBoardDocument(saved);
+        draftRef.current = createBoardDraft(documentId, normalized, storedProfile?.syncMeta?.generation || "");
         setBoard(normalized);
-        boardRef.current = normalized;
-        boardBaseRef.current = normalized;
         knownConflictIdsRef.current = new Set(normalized.syncMeta.conflicts.map((conflict) => conflict.id));
         historyRef.current = { past: [], future: [] };
         syncHistoryCounts();
-        loadedDocumentRef.current = documentId;
         setLoaded(true);
       })
       .catch(() => {
@@ -688,11 +636,13 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
         // not stand in for a drawing that could not be read.
         const empty = createBoard();
         setBoard(empty);
-        boardRef.current = empty;
-        boardBaseRef.current = empty;
+        draftRef.current = createBoardDraft("", empty);
         setReadFailure((current) => ({ documentId, attempt: readAttempt, failures: current?.documentId === documentId ? current.failures + 1 : 1 }));
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      draftRef.current.left = true;
+    };
   }, [documentId, readAttempt, saveRetry]);
 
   // The button that was pressed is gone; the keyboard goes on in the drawing.
@@ -703,14 +653,15 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   }, [documentId, loaded, readFailure]);
 
   useEffect(() => {
-    if (!loaded || loadedDocumentRef.current !== documentId || replacementBlockedRef.current) return undefined;
+    const draft = draftRef.current;
+    if (!loaded || draft.documentId !== documentId || draft.stopped) return undefined;
     let active = true;
     let reading = false;
     let pending = false;
     let channel;
 
     const readLatestBoard = async () => {
-      if (replacementBlockedRef.current) return;
+      if (draft.stopped) return;
       if (reading) {
         pending = true;
         return;
@@ -720,15 +671,14 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
         do {
           pending = false;
           const storedValue = await getData(`board:${documentId}`);
-          if (!active || replacementBlockedRef.current || !storedValue || loadedDocumentRef.current !== documentId) continue;
+          if (!active || draft.stopped || !storedValue) continue;
           const remote = normalizeBoardDocument(storedValue);
-          const base = boardBaseRef.current;
+          const { base, board: current } = draft;
           if (boardPayloadEqual(base, remote) && remote.syncMeta.revision <= (base.syncMeta?.revision || 0)) continue;
-          const current = boardRef.current;
-          const localDirty = !boardPayloadEqual(current, base);
-          boardBaseRef.current = remote;
+          const localDirty = draftChanged(draft);
+          draft.base = remote;
           if (!localDirty) {
-            boardRef.current = remote;
+            draft.board = remote;
             setBoard(remote);
             setSaveStatus("saved");
           } else {
@@ -736,7 +686,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
               advanceRevision: false,
               writerId: boardWriterIdRef.current,
             });
-            boardRef.current = rebased.board;
+            draft.board = rebased.board;
             setBoard(rebased.board);
             reportBoardConflicts(rebased.conflicts);
           }
@@ -789,33 +739,34 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   }, [documentId, loaded, reportBoardConflicts]);
 
   useEffect(() => {
-    if (!loaded || loadedDocumentRef.current !== documentId || replacementBlockedRef.current) return undefined;
+    const draft = draftRef.current;
+    if (!loaded || draft.documentId !== documentId || draft.stopped) return undefined;
     clearTimeout(saveTimerRef.current);
-    if (boardPayloadEqual(board, boardBaseRef.current)) {
+    if (boardPayloadEqual(board, draft.base)) {
       setSaveStatus("saved");
       saveRetry.saved();
       return undefined;
     }
-    const sequence = ++saveSequenceRef.current;
     if (!saveRetry.failing) setSaveStatus("saving");
-    saveTimerRef.current = setTimeout(() => {
-      persistBoard(documentId, board, boardBaseRef.current, sequence);
-    }, 350);
+    saveTimerRef.current = setTimeout(() => persistBoard(draft), 350);
     return () => clearTimeout(saveTimerRef.current);
   }, [board, documentId, loaded, persistBoard, saveAttempt, saveRetry]);
 
   useEffect(() => {
     const flush = () => {
-      if (replacementBlockedRef.current || !loaded || loadedDocumentRef.current !== documentId) return;
+      const draft = draftRef.current;
+      if (!loaded || draft.documentId !== documentId || draft.stopped) return;
       clearTimeout(saveTimerRef.current);
-      const current = boardRef.current;
-      const base = boardBaseRef.current;
-      if (!boardPayloadEqual(current, base)) persistBoard(documentId, current, base);
+      if (draftChanged(draft)) persistBoard(draft);
     };
     const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
     window.addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", onVisibility);
-    return () => { window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", onVisibility); flush(); };
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
+    };
   }, [documentId, loaded, persistBoard]);
 
   // Legacy and imported pages without a size adopt the canvas they are first
@@ -824,7 +775,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   // portrait drawing's aspect. Empty pages adopt on their first edit instead,
   // so merely opening a lecture's board never creates a stored record.
   useEffect(() => {
-    if (!loaded || loadedDocumentRef.current !== documentId || replacementBlockedRef.current) return;
+    if (!loaded || draftRef.current.documentId !== documentId || draftRef.current.stopped) return;
     if (!board.pages.some((page) => !page.size && page.objects.length)) return;
     if (isShortViewport()) return;
     const size = measuredCanvasSize();
@@ -1034,7 +985,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
           center,
           startPointerAngle: Math.atan2((point.y - center.y) * size.height, (point.x - center.x) * size.width),
           startRotation: target.rotation || 0,
-          before: boardRef.current,
+          before: draftRef.current.board,
           rotated: false,
         };
         return;
@@ -1053,7 +1004,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
             rotation: target.rotation || 0,
             center,
             originalPoints: target.points.map((item) => ({ ...item })),
-            before: boardRef.current,
+            before: draftRef.current.board,
             resized: false,
           };
           return;
@@ -1078,7 +1029,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
           // The whole group's extent limits the move (BOARD-5).
           limits: translationLimits(movable, size),
           originals: new Map(movable.map((object) => [object.id, object.points])),
-          before: boardRef.current,
+          before: draftRef.current.board,
           moved: false,
         };
       }
@@ -1811,7 +1762,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   const boardFileRef = useRef(null);
   const exportToggleRef = useRef(null);
   const exportBoardJson = () => {
-    const envelope = exportBoardDocument(boardRef.current, { title: documentTitle });
+    const envelope = exportBoardDocument(draftRef.current.board, { title: documentTitle });
     const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");

@@ -426,6 +426,11 @@ const applyReviewSchedule = (item, schedule) => ({
   ...item,
   ...Object.fromEntries(REVIEW_SCHEDULE_FIELDS.map((key) => [key, schedule?.[key]])),
 });
+// The same, but a later change of the card's own text keeps its time.
+const applyScheduleOnly = (item, schedule) => ({
+  ...applyReviewSchedule(item, schedule),
+  updatedAt: isoTime(item.updatedAt) > isoTime(schedule.updatedAt) ? item.updatedAt : schedule.updatedAt,
+});
 
 // Snapshots and calculated interval fields may legitimately be rewritten by a
 // prior reconciliation. These fields identify the immutable review event.
@@ -535,7 +540,7 @@ const reconcileReviewAttemptDeltas = (baseItems, mergedItems, baseAttempts, merg
       && !equal(reviewAttemptEvent(attempt), reviewAttemptEvent(mergedAttemptsById.get(attempt.id))));
     const complete = rewritten ? [] : sidesByCard.filter((side) => side.items.has(cardId) && eventsText(side.attempts.get(cardId)) === wanted);
     if (complete.length === 1) {
-      mergedItemsById.set(cardId, applyReviewSchedule(mergedItem, complete[0].items.get(cardId)));
+      mergedItemsById.set(cardId, applyScheduleOnly(mergedItem, complete[0].items.get(cardId)));
       return;
     }
     if (complete.length === 2) return;
@@ -575,9 +580,7 @@ const reconcileReviewAttemptDeltas = (baseItems, mergedItems, baseAttempts, merg
 
     // Preserve any later semantic edit timestamp while keeping the schedule
     // and last-review timestamps produced by replay.
-    const schedule = reviewScheduleSnapshot(cursor);
-    schedule.updatedAt = isoTime(mergedItem.updatedAt) > isoTime(schedule.updatedAt) ? mergedItem.updatedAt : schedule.updatedAt;
-    mergedItemsById.set(cardId, applyReviewSchedule(mergedItem, schedule));
+    mergedItemsById.set(cardId, applyScheduleOnly(mergedItem, cursor));
   });
 
   const items = mergedItems.map((item) => mergedItemsById.get(item.id) || item);
@@ -832,8 +835,38 @@ export const mergeProfileVersions = (baseValue, localValue, remoteValue, options
   return { profile, conflicts };
 };
 
+/** Whether a merge kept two versions of one text: one in its place, the other as a recovered note. */
+export const keptTwoTexts = ({ recordId, preservedRecordId }) => preservedRecordId !== recordId
+  && String(preservedRecordId || "").startsWith("custom/sync-conflict-");
+
+const untoldTexts = new Map();
+let tellTwoTexts = null;
+const tellUntold = () => {
+  if (!tellTwoTexts || !untoldTexts.size) return;
+  const conflicts = [...untoldTexts.values()];
+  untoldTexts.clear();
+  tellTwoTexts(conflicts);
+};
+/**
+ * db.js joins waiting work wherever it meets it: at a start, inside a save. The
+ * app doesn't see that merge, so `listener` hears here when it kept two texts,
+ * at once also about joins from before it was registered. The same conflict can
+ * come more than once. Returns a function that ends it.
+ */
+export const onTwoTexts = (listener) => {
+  tellTwoTexts = listener;
+  tellUntold();
+  return () => { if (tellTwoTexts === listener) tellTwoTexts = null; };
+};
+
 // db.js joins work that waited for the database with what is stored now.
-registerRecordMerge("profile", (waiting, stored, options) => mergeProfileVersions(undefined, waiting, stored, options).profile);
+registerRecordMerge("profile", (waiting, stored, options) => {
+  const { profile, conflicts } = mergeProfileVersions(undefined, waiting, stored, options);
+  conflicts.filter(keptTwoTexts).forEach((conflict) => untoldTexts.set(conflict.id, conflict));
+  // Not from inside a database transaction.
+  queueMicrotask(tellUntold);
+  return profile;
+});
 
 export const profilePayloadEqual = (left, right) => {
   if (left === right) return true;

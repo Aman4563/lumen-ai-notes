@@ -38,7 +38,7 @@ import {
 } from "lucide-react";
 import { documentMap, documents, guides, loadDocumentSearchIndex, loadDocumentSource, makeCustomDocument, parts } from "./lib/content";
 import { deleteData, getAllData, getData, initialProfile, normalizeProfile, replaceAllData, updateData } from "./lib/db";
-import { isProfileReplacementNewer, mergeProfileVersions, prepareProfileReplacement, profilePayloadEqual, PROFILE_REPLACEMENT_EVENT, PROFILE_SYNC_CHANNEL, PROFILE_SYNC_SIGNAL_KEY } from "./lib/profileSync.js";
+import { isProfileReplacementNewer, keptTwoTexts, mergeProfileVersions, onTwoTexts, prepareProfileReplacement, profilePayloadEqual, PROFILE_REPLACEMENT_EVENT, PROFILE_SYNC_CHANNEL, PROFILE_SYNC_SIGNAL_KEY } from "./lib/profileSync.js";
 import { useSaveRetry } from "./hooks/useSaveRetry.js";
 import { useSpeech } from "./hooks/useSpeech";
 import { TUTOR_SPEECH_LABEL } from "./lib/speech.js";
@@ -1182,8 +1182,24 @@ export default function App() {
     const fresh = (conflicts || []).filter((conflict) => conflict?.id && !reportedSyncConflictsRef.current.has(conflict.id));
     if (!fresh.length) return;
     fresh.forEach((conflict) => reportedSyncConflictsRef.current.add(conflict.id));
-    notify(`Reconciled ${fresh.length} concurrent tab change${fresh.length === 1 ? "" : "s"}. Newer edits were kept; any competing text was preserved as a recovered note.`, "warning", 8000);
+    notify(fresh.some(keptTwoTexts)
+      ? "The same text was changed in two places. One version is in its place, the other was kept as a recovered note."
+      : `Reconciled ${fresh.length} concurrent tab change${fresh.length === 1 ? "" : "s"}.`, "warning", 8000);
   }, [notify]);
+  useEffect(() => onTwoTexts(reportSyncConflicts), [reportSyncConflicts]);
+
+  // Boards of deleted documents, until the stores have taken their deletion.
+  // The profile that names the document as deleted is stored first, and is
+  // asked again: a restore may have brought the document back.
+  const boardsToDelete = useRef(new Set());
+  const deleteBoards = useCallback(async () => {
+    const isDeleted = (id) => (stored) => Boolean(stored?.deletedCustomDocumentIds?.includes(id));
+    for (const id of [...boardsToDelete.current]) {
+      if (isDeleted(id)(profileBaseRef.current)) await deleteData(`board:${id}`, { guardKey: "profile", guard: isDeleted(id) });
+      else if (isDeleted(id)(profileRef.current)) continue;
+      boardsToDelete.current.delete(id);
+    }
+  }, []);
 
   // "Try again" on the screen for unreadable work repeats this read.
   const [startRead, setStartRead] = useState({ attempt: 1, failures: 0 });
@@ -1321,7 +1337,7 @@ export default function App() {
     if (!hydrated) return undefined;
     clearTimeout(saveTimer.current);
     if (profileReplacementRef.current) return undefined;
-    if (profile === profileBaseRef.current) {
+    if (profile === profileBaseRef.current && !boardsToDelete.current.size) {
       setSaveStatus("saved");
       saveRetry.saved();
       return undefined;
@@ -1329,6 +1345,11 @@ export default function App() {
     const sequence = ++saveSequence.current;
     // After a failure the status stays "error" until something is saved.
     if (!saveRetry.failing) setSaveStatus("saving");
+    const allSaved = () => {
+      lastPersistenceErrorRef.current = "";
+      if (saveRetry.failing) notify("Your changes are saved now.");
+      saveRetry.saved();
+    };
     saveTimer.current = setTimeout(() => {
       if (profileReplacementRef.current) return;
       let localSnapshot = null;
@@ -1345,12 +1366,8 @@ export default function App() {
           // both refs together, so the pair is always consistent here.
           localSnapshot = profileRef.current;
           const baseSnapshot = profileBaseRef.current;
-          if (localSnapshot === baseSnapshot) {
-            // An earlier queued save already committed this state.
-            saveRetry.saved();
-            if (sequence === saveSequence.current) setSaveStatus("saved");
-            return null;
-          }
+          // An earlier queued save already committed this state.
+          if (localSnapshot === baseSnapshot) return null;
           return updateData("profile", (stored) => {
           const result = mergeProfileVersions(baseSnapshot, localSnapshot, stored, {
             writerId: profileWriterIdRef.current,
@@ -1362,9 +1379,7 @@ export default function App() {
         .then((committedValue) => {
           if (!committedValue) return;
           const committed = normalizeProfile(committedValue);
-          lastPersistenceErrorRef.current = "";
-          if (saveRetry.failing) notify("Your changes are saved now.");
-          saveRetry.saved();
+          if (!boardsToDelete.current.size) allSaved();
           const current = profileRef.current;
           profileBaseRef.current = committed;
           signalProfileSyncRef.current(committed);
@@ -1373,7 +1388,6 @@ export default function App() {
           if (current === localSnapshot) {
             profileRef.current = committed;
             setProfile(committed);
-            if (sequence === saveSequence.current) setSaveStatus("saved");
             return;
           }
 
@@ -1385,6 +1399,12 @@ export default function App() {
           setProfile(rebased.profile);
           reportSyncConflicts(rebased.conflicts);
         })
+        .then(async () => {
+          if (profileReplacementRef.current) return;
+          await deleteBoards();
+          allSaved();
+          if (sequence === saveSequence.current && profileRef.current === profileBaseRef.current) setSaveStatus("saved");
+        })
         .catch((error) => {
           if (sequence === saveSequence.current) setSaveStatus("error");
           saveRetry.failed();
@@ -1394,12 +1414,13 @@ export default function App() {
     // the typing debounce so a quick reload has a much smaller loss window.
     }, profile.aiTutorHistory !== profileBaseRef.current.aiTutorHistory ? 0 : 400);
     return () => clearTimeout(saveTimer.current);
-  }, [hydrated, notify, profile, reportPersistenceError, reportSyncConflicts, saveAttempt, saveRetry]);
+  }, [deleteBoards, hydrated, notify, profile, reportPersistenceError, reportSyncConflicts, saveAttempt, saveRetry]);
 
   useEffect(() => {
     const flush = () => {
       if (!hydrated || profileReplacementRef.current || profileRef.current === profileBaseRef.current) return;
       let localSnapshot = null;
+      let mergeConflicts = [];
       saveQueue.current = saveQueue.current
         .catch(() => {})
         .then(() => {
@@ -1409,9 +1430,11 @@ export default function App() {
           localSnapshot = profileRef.current;
           const baseSnapshot = profileBaseRef.current;
           if (localSnapshot === baseSnapshot) return null;
-          return updateData("profile", (stored) => mergeProfileVersions(baseSnapshot, localSnapshot, stored, {
-            writerId: profileWriterIdRef.current,
-          }).profile);
+          return updateData("profile", (stored) => {
+            const result = mergeProfileVersions(baseSnapshot, localSnapshot, stored, { writerId: profileWriterIdRef.current });
+            mergeConflicts = result.conflicts;
+            return result.profile;
+          });
         })
         .then((committedValue) => {
           if (!committedValue) return;
@@ -1419,6 +1442,7 @@ export default function App() {
           const current = profileRef.current;
           profileBaseRef.current = committed;
           signalProfileSyncRef.current(committed);
+          reportSyncConflicts(mergeConflicts.filter(keptTwoTexts));
           if (current === localSnapshot) {
             profileRef.current = committed;
             setProfile(committed);
@@ -1442,7 +1466,7 @@ export default function App() {
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [hydrated]);
+  }, [hydrated, reportSyncConflicts]);
 
   const replaceProfileData = useCallback(async (records, reason) => {
     profileReplacementRef.current = true;
@@ -2134,15 +2158,19 @@ export default function App() {
     const localSnapshot = applyDeletion(profileRef.current);
     profileRef.current = localSnapshot;
     setProfile(localSnapshot);
+    boardsToDelete.current.add(id);
     clearTimeout(saveTimer.current);
     const sequence = ++saveSequence.current;
     setSaveStatus("saving");
     // Commit the deletion tombstone before the final board delete. A stale tab
     // then fails its generation/document guard instead of recreating private
     // whiteboard content after deletion.
-    saveQueue.current = saveQueue.current.catch(() => {}).then(() => updateData("profile", (stored) => mergeProfileVersions(baseSnapshot, localSnapshot, stored, {
-      writerId: profileWriterIdRef.current,
-    }).profile)).then(async (committedValue) => {
+    let mergeConflicts = [];
+    saveQueue.current = saveQueue.current.catch(() => {}).then(() => updateData("profile", (stored) => {
+      const result = mergeProfileVersions(baseSnapshot, localSnapshot, stored, { writerId: profileWriterIdRef.current });
+      mergeConflicts = result.conflicts;
+      return result.profile;
+    })).then(async (committedValue) => {
       const committed = normalizeProfile(committedValue);
       const current = profileRef.current;
       profileBaseRef.current = committed;
@@ -2158,12 +2186,15 @@ export default function App() {
         reportSyncConflicts(rebased.conflicts);
       }
       signalProfileSyncRef.current(committed);
-      await deleteData(`board:${id}`);
+      reportSyncConflicts(mergeConflicts.filter(keptTwoTexts));
+      await deleteBoards();
       if (sequence === saveSequence.current) setSaveStatus("saved");
     }).catch((error) => {
       setSaveStatus("error");
+      saveRetry.failed();
+      if (error instanceof StorageBudgetError) lastPersistenceErrorRef.current = "";
       reportPersistenceError(error);
-      notify("The document is hidden in this tab, but its durable deletion could not be completed. Keep this tab open and retry before clearing browser data.", "error", 9000);
+      if (!(error instanceof StorageBudgetError)) notify("The document is gone from this tab, but this browser has not finished its deletion yet. Keep this tab open: Lumen tries again by itself.", "error", 9000);
     });
     if (currentDocumentId === id) {
       setCurrentDocumentId(initialDocumentId);
