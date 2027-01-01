@@ -8305,10 +8305,23 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 .diff-discard code { text-decoration: line-through; }
 
 /* Wave 8: search facets, notebook mistake results */
-.library-facets { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 13px; }
-.library-facets button { position: relative; display: inline-flex; min-height: 32px; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--paper); color: var(--ink-soft); font-size: 0.75rem; font-weight: 750; text-align: left; }
+/* One line that scrolls sideways instead of a screen of chips; the one cut off
+   at the edge shows that there are more. The 7px around them are the room of
+   the focus ring. */
+.library-facets { display: flex; gap: 7px; margin: -7px -7px 6px; padding: 7px; overflow-x: auto; scroll-padding-inline: 7px; }
+/* A wheel alone doesn't scroll sideways, so a mouse gets a bar that stays;
+   the system's own thin one can hide until something scrolls. */
+.library-facets::-webkit-scrollbar { height: 8px; }
+.library-facets::-webkit-scrollbar-track { margin-inline: 7px; }
+.library-facets::-webkit-scrollbar-thumb { border-radius: 99px; background: var(--control-border); }
+@supports not selector(::-webkit-scrollbar) { .library-facets { scrollbar-width: thin; } }
+.library-facets button { position: relative; display: inline-flex; flex: 0 0 auto; min-height: 32px; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--paper); color: var(--ink-soft); font-size: 0.75rem; font-weight: 750; text-align: left; }
 .library-facets button strong { color: var(--ink); }
-@media (pointer: coarse) { .library-facets button { min-height: 44px; } }
+@media (pointer: coarse) {
+  .library-facets { scrollbar-width: none; }
+  .library-facets::-webkit-scrollbar { display: none; }
+  .library-facets button { min-height: 44px; }
+}
 
 /* Issue 52: iPhone-sized (44px) Library targets and a quieter card corner. */
 @media (max-width: 740px) {
@@ -8318,11 +8331,10 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   .library-search-tips.is-searching { display: none; }
   .library-facets button,
   .search-chip button { min-height: 44px; }
-  /* Part facets stay on one scrolling line instead of a screen of chips; a
-     long name takes a second line in its own chip. */
-  .library-facets { flex-wrap: nowrap; margin-right: -16px; padding: 2px 16px 4px 0; overflow-x: auto; scrollbar-width: none; }
-  .library-facets::-webkit-scrollbar { display: none; }
-  .library-facets button { max-width: min(17rem, 78vw); flex: 0 0 auto; }
+  /* The line of chips runs to the edge of the screen, and a long name takes a
+     second line in its own chip. */
+  .library-facets { margin: -5px -16px 10px -7px; padding-right: 16px; }
+  .library-facets button { max-width: min(17rem, 78vw); }
   .search-chip button + button { min-width: 44px; justify-content: center; }
   .empty-state-actions .button { min-height: 44px; }
   .library-view-controls > div button { width: 44px; height: 44px; }
@@ -8883,5 +8895,6 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   .library-search:has(input:focus-visible) { outline: 3px solid Highlight; }
   /* The system draws the select and its arrow in forced colours. */
   .ui-select { appearance: auto; background-image: none; border-color: ButtonText; }
+  .library-facets::-webkit-scrollbar-thumb { background: ButtonText; }
   .skip-link, .offline-status:not(:empty) { border: 2px solid CanvasText; }
 }

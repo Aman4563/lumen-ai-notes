@@ -940,8 +940,11 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
       {normalized && visible.length > 0 && !selectedPart && (() => {
         const facets = libraryFacets(visible, parts);
         if (facets.length < 2) return null;
+        // The browser leaves a chip half in view when Tab reaches it. Under a
+        // mouse or finger none moves: the press would end beside it.
+        const showFocused = ({ target }) => { if (target.matches(":focus-visible")) target.scrollIntoView({ block: "nearest", inline: "nearest" }); };
         // A number alone says nothing to a screen reader: "Part 20 · Reinforcement Learning".
-        return <div className="library-facets" role="group" aria-label="Results by Part">{facets.map(({ filter, label, count }) => <button key={filter} onClick={() => setSelectedPart(filter)} type="button">{/^\d/.test(label) && <span className="visually-hidden">Part </span>}{label} <strong>{count}</strong><span className="visually-hidden"> {count === 1 ? "result" : "results"}</span></button>)}</div>;
+        return <div className="library-facets" role="group" aria-label="Results by Part" onFocus={showFocused}>{facets.map(({ filter, label, count }) => <button key={filter} onClick={() => setSelectedPart(filter)} type="button">{/^\d/.test(label) && <span className="visually-hidden">Part </span>}{label} <strong>{count}</strong><span className="visually-hidden"> {count === 1 ? "result" : "results"}</span></button>)}</div>;
       })()}
       <div className={layout === "list" ? "document-grid list-layout" : "document-grid"}>
         {visible.map((doc) => <DocumentCard key={doc.id} doc={doc} profile={profile} onOpen={openResult} compact={layout === "list"} />)}

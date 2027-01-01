@@ -462,6 +462,79 @@ const firstScreenChecks = async ([width, height]) => {
   });
 };
 
+// The Parts of a broad search stand on one line that scrolls sideways, so
+// that the results under it are on the first screen.
+const broadSearchChecks = async ([width, height]) => {
+  const at = `A broad search at ${width} x ${height}px`;
+  const phone = width < 700;
+  const CHIP = ".library-facets button";
+  await visit(at, width, null, async (page) => {
+    if (!phone) await page.setViewport({ width, height, deviceScaleFactor: 1 });
+    await openLibraryAt(page);
+    await search(page, "gradient");
+    await countSays(page, results(found("gradient").length), `${at}: the count`);
+    await settled(page, at);
+    const line = await page.evaluate((selector) => {
+      const row = document.querySelector(".library-facets");
+      const chips = [...document.querySelectorAll(selector)];
+      const boxes = chips.map((chip) => chip.getBoundingClientRect());
+      const edge = row.getBoundingClientRect().right;
+      const bar = getComputedStyle(row, "::-webkit-scrollbar");
+      const nav = document.querySelector(".bottom-nav");
+      return {
+        chips: chips.length,
+        // A name on two lines makes a chip taller than the one for the guides.
+        plain: boxes.every((box) => Math.abs(box.top - boxes[0].top) < 1 && Math.abs(box.height - boxes.at(-1).height) < 1) && chips.every((chip) => chip.scrollWidth <= chip.clientWidth),
+        cut: boxes.some((box) => box.left < edge && box.right > edge + 1),
+        bar: getComputedStyle(row).scrollbarWidth === "auto" && bar.display !== "none" && Number.parseFloat(bar.height) >= 6,
+        title: Math.round(document.querySelector(".document-card strong").getBoundingClientRect().bottom),
+        screen: Math.round(nav?.checkVisibility() ? nav.getBoundingClientRect().top : innerHeight),
+      };
+    }, CHIP);
+    assert(line.cut, `${at}: no chip is cut off at the edge, so nothing shows that there are more`);
+    // The test browser hides every bar, so this reads the style, not the bar.
+    same(line.bar, !phone, `${at}: a scroll bar under the chips`);
+    if (!phone) {
+      assert(line.plain, `${at}: the chips are not on one line with their whole names`);
+      assert(line.title <= line.screen, `${at}: the title of the first result ends at ${line.title}px, the screen at ${line.screen}px`);
+    }
+
+    // The keyboard reaches every chip, and none hides its focus ring.
+    const tabTo = async (index) => {
+      await page.focus('[aria-label="List layout"]');
+      const hidden = [];
+      for (let step = 0; step <= index; step += 1) {
+        await page.keyboard.press("Tab");
+        const problem = await page.evaluate((selector, wanted) => {
+          const chip = document.activeElement;
+          if (chip !== document.querySelectorAll(selector)[wanted]) return `the focus is on ${chip.textContent.slice(0, 30)}`;
+          const { outlineStyle, outlineWidth, outlineOffset, boxShadow } = getComputedStyle(chip);
+          const ring = outlineStyle === "none" ? NaN : Math.max(Number.parseFloat(outlineWidth) + Number.parseFloat(outlineOffset), Number.parseFloat(boxShadow.match(/([\d.]+)px$/)?.[1] || 0));
+          const box = chip.getBoundingClientRect();
+          const row = chip.parentElement.getBoundingClientRect();
+          const room = Math.min(box.left - row.left, row.right - box.right, box.top - row.top, row.top + chip.parentElement.clientHeight - box.bottom);
+          return room >= ring - 0.5 ? "" : `${Math.round(room * 10) / 10}px of room for a ${ring}px ring`;
+        }, CHIP, step);
+        if (problem) hidden.push(`chip ${step + 1}: ${problem}`);
+      }
+      assert(hidden.length === 0, `${at}, by keyboard: ${hidden.join("; ")}`);
+    };
+    for (const index of [line.chips - 2, line.chips - 1]) {
+      const name = await page.$$eval(CHIP, (chips, wanted) => chips[wanted].textContent, index);
+      const number = Number(name.match(/^Part (\d+)/)?.[1] || 0);
+      await tabTo(index);
+      await page.keyboard.press("Enter");
+      await countSays(page, `${results(found("gradient", number).length)} ${number ? inPart(number) : "in the guides"}`, `${at}: the count after “${name}” by keyboard`);
+      await pressNamed(page, ".filter-row button", "All");
+      await page.waitForSelector(CHIP);
+    }
+    await noSidewaysScroll(page, at);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await settled(page, `${at} with 200% text`);
+    await noSidewaysScroll(page, `${at} with 200% text`);
+  });
+};
+
 const lessonTitle = (page) => page.waitForSelector(".reader-view .markdown-body h1", { timeout: 15_000 }).then((node) => node.evaluate((heading) => heading.textContent.trim()), () => "no lesson");
 const boardTitle = async (page) => {
   if (page.viewport().width <= 980) await sidebar(page, ".sidebar-primary button:last-child");
@@ -581,6 +654,7 @@ try {
     await doorChecks(width);
   }
   for (const screen of [[1440, 900], [768, 1024]]) await firstScreenChecks(screen);
+  for (const screen of [[320, 844], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) await broadSearchChecks(screen);
 } finally {
   await browser.close();
   await rm(profileDirectory, { recursive: true, force: true });
