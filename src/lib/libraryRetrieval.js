@@ -205,13 +205,22 @@ const cleanHeading = (value) => cleanText(value, 300)
   .trim();
 
 // The code block that is open after a line, or null. A block may stand inside a
-// list, be fenced with tildes, and hold a shorter fence as text.
-const FENCE = /^([^\S\n]*)(`{3,}|~{3,})(.*)$/u;
-const fenceAfter = (open, line) => {
-  const [, indent, marks, info] = line.match(FENCE) || [];
+// list, also on the line of a marker, be fenced with tildes, and hold as text a
+// shorter fence, one after a marker or one four spaces deeper than its own.
+const FENCE = /^((?:[^\S\n]*(?:[-*+]|\d{1,9}[.)])(?=[^\S\n]))*[^\S\n]*)(`{3,}|~{3,})(.*)$/u;
+const columns = (indent) => indent.replace(/\t/gu, "    ").length;
+const indentOf = (line) => columns(line.match(/^\s*/u)[0]);
+// A block on the line of a marker ends with its list item, closed or not.
+const openAt = (open, line) => (open?.listed && line.trim() && indentOf(line) < columns(open.indent) ? null : open);
+const fenceAfter = (previous, line) => {
+  const open = openAt(previous, line);
+  const [, before, marks, info] = line.match(FENCE) || [];
   if (!marks) return open;
-  if (!open) return marks[0] === "`" && info.includes("`") ? null : { indent, marks, info };
-  return marks[0] === open.marks[0] && marks.length >= open.marks.length && !info.trim() ? null : open;
+  const indent = before.replace(/\S/gu, " ");
+  const listed = before !== indent;
+  if (!open) return marks[0] === "`" && info.includes("`") ? null : { indent, marks, info, listed };
+  const closes = !listed && columns(indent) < columns(open.indent) + 4 && marks[0] === open.marks[0] && marks.length >= open.marks.length && !info.trim();
+  return closes ? null : open;
 };
 const fenceAfterText = (open, text) => text.split("\n").reduce(fenceAfter, open);
 
@@ -273,15 +282,21 @@ const splitLargeBlock = (block, targetCharacters, fence) => {
     const piece = remaining.slice(0, end);
     pieces.push(withoutBlankEdges(piece));
     open = fenceAfterText(open, piece);
-    // A cut inside a line leaves the space after the word; one after a line
-    // must not take the next line's indentation.
+    // A cut inside a line leaves the space after the word, and the rest stays
+    // in its code block; one after a line must not take the next line's
+    // indentation.
     const rest = remaining.slice(end);
-    remaining = withoutBlankEdges(remaining[end - 1] === "\n" ? rest : rest.replace(/^[^\S\n]+/u, ""));
+    remaining = withoutBlankEdges(remaining[end - 1] === "\n" ? rest : (open?.indent || "") + rest.replace(/^[^\S\n]+/u, ""));
   }
   return [...pieces, remaining];
 };
 
-const withoutIndent = (line, characters) => line.slice(Math.min(characters, line.length - line.trimStart().length));
+// Of a tab that reaches past `width`, the rest stays as spaces.
+const withoutIndent = (line, width) => {
+  let start = 0;
+  while (columns(line.slice(0, start)) < width && /^\s/u.test(line.slice(start))) start += 1;
+  return " ".repeat(Math.max(0, columns(line.slice(0, start)) - width)) + line.slice(start);
+};
 
 /**
  * A section in passages of about `targetCharacters`, cut at blank lines. A cut
@@ -303,6 +318,7 @@ const sectionPassages = (section, targetCharacters = 1_800) => {
     else results.push(text);
     current = [];
     length = 0;
+    shift = 0;
   };
   for (const paragraph of section.markdown.split(/\n\s*\n/u)) {
     for (const block of splitLargeBlock(withoutBlankEdges(paragraph), targetCharacters, fence)) {
@@ -310,13 +326,15 @@ const sectionPassages = (section, targetCharacters = 1_800) => {
       if (current.length && length + block.length + 2 > targetCharacters) flush();
       const lines = [];
       for (const line of block.split("\n")) {
-        const before = fence;
+        const before = openAt(fence, line);
+        // Opened again without its marker, it can't end with its list item.
+        if (fence && !before && shift) lines.push(withoutIndent(fence.indent + fence.marks, shift));
         fence = fenceAfter(before, line);
         opened = !before && Boolean(fence);
         const first = !current.length && !lines.length;
         // The last passage has closed this block already.
         if (first && before && !fence) continue;
-        if (first) shift = (before || fence)?.indent.length || 0;
+        if (first) shift = before ? columns(before.indent) : indentOf(line);
         if (first && before) lines.push(before.marks + before.info);
         if (first && !before) lines.push(line.trimStart());
         else lines.push(before || fence ? withoutIndent(line, shift) : line);

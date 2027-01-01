@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
+import { marked } from "marked";
 
 import {
   LIBRARY_RETRIEVAL_LIMITS,
@@ -331,6 +332,128 @@ test("a code block inside a list stays one when it is cut or begins a passage", 
   assert.ok(passages.length >= 2);
   assert.match(passages[0], /^1\. Do this:\n\n {4}```python\n {4}zeta_0 [^]*\n {4}```$/);
   assert.match(passages[1], /^```python\nzeta_\d+ [^]*\n {4}deeper = zeta\n```\n\n {4}Then go on with zeta\.$/);
+});
+
+// The passages of a note with the words of `queries`, and what the page would
+// draw of them: the code of their blocks, and their text.
+const drawnPassages = async (raw, queries) => {
+  const passages = new Map();
+  for (const query of queries) {
+    const found = await retrieveLibrary(query, { documents: [{ id: "custom/note", title: "Zeta", source: "custom", raw }], maxPassages: 3, maxPassagesPerDocument: 3 });
+    for (const passage of found.passages) {
+      const code = [];
+      const prose = [];
+      marked.walkTokens(marked.lexer(passage.text), (token) => {
+        if (token.type === "code") code.push(token.text);
+        else if (["heading", "paragraph", "text"].includes(token.type)) prose.push(token.text);
+      });
+      passages.set(passage.text, { text: passage.text, section: passage.section, code: code.join("\n"), prose: prose.join("\n") });
+    }
+  }
+  return [...passages.values()];
+};
+const proseLines = Array.from({ length: 12 }, (_, index) => `Sentence ${index} is ordinary text about gamma and delta, and ${"no more than that ".repeat(8)}.`);
+const proseDrawnAsText = (passages, section) => {
+  for (const line of proseLines) {
+    const holders = passages.filter((passage) => passage.text.includes(line));
+    assert.ok(holders.length, `not found: ${line.slice(0, 11)}`);
+    for (const { code, prose, section: under } of holders) {
+      assert.ok(prose.includes(line) && !code.includes("Sentence"), `${line.slice(0, 11)} is drawn as code`);
+      assert.equal(under, section, `${line.slice(0, 11)} is under the wrong heading`);
+    }
+  }
+};
+
+test("a code block that opens on the line of a list marker ends where the note ends it", async () => {
+  const spaces = (marker) => " ".repeat(marker.length);
+  for (const marker of ["- ", "* ", "1. ", "10) ", "- 1. ", "  - "]) for (const fence of ["```", "~~~", "````"]) for (const [indent, end] of [[spaces(marker), fence], [spaces(marker), ""], ...(marker === "- " ? [["\t", fence]] : [])]) {
+    const note = `# Setup\n\n${marker}${fence}bash\n${indent}npm install zeta\n${indent}${end}\n\n## Usage\n\n${proseLines.join("\n\n")}`;
+    const passages = await drawnPassages(note, ["zeta install", "gamma delta ordinary sentence"]);
+    const where = `${JSON.stringify(marker + fence)}${end ? "" : ", never closed"}${indent === "\t" ? ", with a tab" : ""}`;
+    assert.deepEqual(passages.map(({ code }) => code.trim()).filter(Boolean), ["npm install zeta"], where);
+    for (const { text } of passages) assert.doesNotMatch(text, /^(?:```|~~~)/, `${where}: a passage begins with a fence the note doesn't have there`);
+    proseDrawnAsText(passages, "Usage");
+  }
+});
+
+test("a long code block that opens on the line of a list marker is closed at the cut and opened again", async () => {
+  const code = Array.from({ length: 48 }, (_, index) => `${"    ".repeat(index % 3)}zeta_${index} = compute(alpha=${index}, beta=${index})`);
+  for (const marker of ["- ", "1. ", "- 1. ", "    - "]) for (const fence of ["```", "~~~"]) {
+    const indent = " ".repeat(marker.length);
+    const body = code.map((line, index) => `${indent}${line}${index % 6 === 5 ? "\n" : ""}`).join("\n");
+    // Long enough for the block to begin a passage of its own.
+    const before = `Before the list of zeta: ${"alpha ".repeat(290).trim()}.`;
+    for (const start of ["", `${before}\n\n`]) {
+      const passages = await passagesOf(`${start}${marker}${fence}python\n${body}\n${indent}${fence}\n\nAfter the list, zeta ends.`, "zeta compute alpha beta before list");
+      const where = `${JSON.stringify(marker + fence)}${start ? " after a passage" : ""}`;
+      const blocks = passages.filter((text) => text.includes("zeta_"));
+      assert.ok(blocks.length > 1, `${where}: the block was not cut`);
+      assert.ok(blocks[0].startsWith(`${marker.trimStart()}${fence}python\n`), `${where}: ${JSON.stringify(blocks[0].slice(0, 20))}`);
+      for (const text of blocks.slice(1)) assert.ok(text.startsWith(`${fence}python\n`), `${where}: opened again without its language: ${JSON.stringify(text.slice(0, 20))}`);
+      const drawn = blocks.map((text) => marked.lexer(text).flatMap(function codeIn(token) { return token.type === "code" ? [token.text] : [...(token.items || []), ...(token.tokens || [])].flatMap(codeIn); }).join("\n"));
+      assert.deepEqual(drawn.join("\n").split("\n").filter(Boolean), code, where);
+      assert.ok(blocks.at(-1).endsWith("\n\nAfter the list, zeta ends."), where);
+    }
+  }
+});
+
+const codeDrawn = (passages) => passages.flatMap(({ code }) => code.split("\n")).filter(Boolean);
+const codeLines = (indent) => Array.from({ length: 56 }, (_, index) => `${indent(index)}zeta_${index} = compute(alpha=${index}, beta=${index})`);
+
+test("nested code in a list keeps its levels when tabs indent it and it is cut", async () => {
+  const code = codeLines((index) => "\t".repeat(index % 3));
+  const note = `- \`\`\`python\n${code.map((line, index) => `\t${line}${index % 6 === 5 ? "\n" : ""}`).join("\n")}\n\t\`\`\`\n\nAfter the list.`;
+  const passages = await drawnPassages(note, ["zeta compute alpha beta"]);
+  assert.ok(passages.length > 1, "the block was not cut");
+  // The first tab reaches two columns past the item's text.
+  const places = codeDrawn(passages).map((line) => [line.trim(), line.replace(/\t/g, "    ").search(/\S/u)]);
+  assert.deepEqual(new Map(places), new Map(code.map((line, index) => [line.trim(), 2 + 4 * (index % 3)])));
+});
+
+test("a line of code longer than a passage stays code in both halves, and so does what follows", async () => {
+  const words = Array.from({ length: 420 }, (_, index) => `zeta${index}`).join(" ");
+  const passages = await drawnPassages(`- \`\`\`bash\n  run\n  ${words}\n  zeta_last\n  \`\`\`\n\nAfter the list.`, ["zeta1 zeta400 run zeta_last"]);
+  assert.ok(passages.length > 1, "the line was not cut");
+  for (const { prose } of passages) assert.doesNotMatch(prose, /zeta/, "a part of the line is drawn as text");
+});
+
+test("a cut code block that its list item ends without a fence ends there in the passage too", async () => {
+  const code = codeLines(() => "");
+  const passages = await drawnPassages(`- \`\`\`python\n${code.map((line, index) => `  ${line}${index % 6 === 5 ? "\n" : ""}`).join("\n")}\n\nAfter the list, zeta ends.`, ["zeta compute alpha beta ends list"]);
+  assert.ok(passages.length > 1, "the block was not cut");
+  assert.deepEqual(codeDrawn(passages).sort(), [...code].sort());
+  assert.ok(passages.some(({ prose }) => prose.includes("After the list, zeta ends.")), "the text after the list is drawn as code");
+});
+
+test("a fence inside a code block that can't close it is text of the block", async () => {
+  const code = (inner) => ["def zeta(alpha):", '    """Call it:', "", ...inner, '    """', "    return alpha", "", "# A comment, no heading", ...Array.from({ length: 30 }, (_, index) => `zeta(${index})  # ${"wide ".repeat(12).trim()}`)];
+  const cases = {
+    "a pair, four spaces deeper": ["```", ["    ```python", "    zeta(1)", "    ```"]],
+    "one alone, four spaces deeper": ["```", ["    ```"]],
+    "tildes, four spaces deeper": ["~~~", ["    ~~~python", "    zeta(1)", "    ~~~"]],
+    "a pair after a tab": ["```", ["\t```python", "\tzeta(1)", "\t```"]],
+    "a shorter pair": ["````", ["```python", "zeta(1)", "```"]],
+    "the other kind": ["~~~", ["```python", "zeta(1)", "```"]],
+    "on the line of a list marker": ["```", ["- ```", "1. ```"]],
+  };
+  for (const [name, [fence, inner]] of Object.entries(cases)) for (const marker of ["", "- "]) {
+    const indent = " ".repeat(marker.length);
+    const lines = code(inner);
+    const note = `# Setup\n\n## Code\n\n${marker}${fence}python\n${lines.map((line) => line && indent + line).join("\n")}\n${indent}${fence}\n\n## Usage\n\n${proseLines.join("\n\n")}`;
+    const passages = await drawnPassages(note, ["zeta alpha call comment", "gamma delta ordinary sentence"]);
+    const where = `${name}${marker && ", in a list"}`;
+    const blocks = passages.filter(({ text }) => text.includes("zeta("));
+    assert.ok(blocks.length > 1, `${where}: the block was not cut`);
+    for (const { prose, section } of blocks) {
+      assert.doesNotMatch(prose, /zeta|comment/, `${where}: code is drawn as text`);
+      assert.equal(section, "Code", where);
+    }
+    const drawn = blocks.sort((left, right) => note.indexOf(left.code.split("\n").at(-1)) - note.indexOf(right.code.split("\n").at(-1))).flatMap((block) => block.code.split("\n"));
+    // The page draws a tab inside a list as four spaces.
+    const spaced = (rows) => rows.filter(Boolean).map((line) => line.replace(/\t/g, "    "));
+    assert.deepEqual(spaced(drawn), spaced(lines), where);
+    proseDrawnAsText(passages, "Usage");
+  }
 });
 
 test("no passage begins or ends with an empty code block", async () => {

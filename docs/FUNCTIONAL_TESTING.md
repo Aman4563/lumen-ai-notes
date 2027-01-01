@@ -5127,9 +5127,11 @@ reload, because a browser keeps a failed download until then, and the question
 is still in the box afterwards, above what was typed since. Ending a search
 never ends a download. With a model the button names what it does ("Make a
 quiz"). A code block longer than a passage is closed at the cut and opened again
-in the next one, so that a long note shows its code as code; the passages of the
-built-in lessons stayed the same.
+in the next one, so that a long note shows its code as code, also in a list; the
+passages of the built-in lessons stayed the same.
 `src/lib/lessonPassages.test.mjs` covers the choice of passages;
+`src/lib/libraryRetrieval.test.mjs` draws them as the page does and compares
+what is code and what is text with the note;
 `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui` covers the
 states, the app's own lessons, a blocked index, a note with a script in it, odd
 questions, axe and the sizes at 320, 390 and 1440 px.
