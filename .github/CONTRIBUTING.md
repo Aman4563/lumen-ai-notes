@@ -140,8 +140,8 @@ linked from its part index and every part from [notes/README.md](../notes/README
 rejects LaTeX: write equations as MathML or readable Unicode with
 `<sub>`/`<sup>`, never `$$`, `\[`, `\(` or TeX commands such as `\frac`.
 It also runs the programs of the lessons listed in `scripts/audit_lesson_code.mjs`
-and fails if a lesson shows other numbers than its programs print, or a calculation that
-is not right.
+and fails if a lesson shows a number that none of its programs holds or prints, or a wrong
+calculation with `+`, `−`, `·`, `/` or `ln`. It can't judge a calculation with e or with lists.
 Adding or removing a notes file also changes the corpus that
 `npm run audit:ai-eval` pins; update `corpus.expectedDocuments` in
 `eval/fixtures/v1/retrieval.json` and bump `suiteVersion` in the same pull

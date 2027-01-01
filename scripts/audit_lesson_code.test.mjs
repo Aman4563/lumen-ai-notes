@@ -114,9 +114,27 @@ test("a calculation with a wrong sign is reported, although the program prints t
 test("rounded numbers and parts of a longer formula are no wrong calculation", () => {
   const program = { text: 'print(0.513, 0.474, 0.1, 0.389, 2, 3, 0.5, 0.693, 1, 1024, 6)', sections: ["Another subject"] };
   const says = (text) => problemsOf(changed("Nobody computed 77 here.", text), { programs: [halve, program] });
-  for (const right of ["(0.513 − 0.474) / 0.1 = 0.389", "a − 2 · 3 = 1", "−ln 0.5 + 1 = 2", "(ln 0.5 + 1) / 2 = 3", "2 · 3 = 0.5 · x", "2 · 1 = 1,024³", "x · 2 + 1 = 6", "2 · 3 = 6."]) {
+  for (const right of ["(0.513 − 0.474) / 0.1 = 0.389", "a − 2 · 3 = 1", "√0.5 + 1 = 2", "(log 0.5 + 1) / 2 = 3", "2 · 3 = 0.5 · x", "2 · 1 = 1,024³", "x · 2 + 1 = 6", "2 · 3 = 6."]) {
     assert.equal(says(`> ${right}`), "", right);
   }
+});
+
+test("a wrong natural logarithm is reported, although the program prints that number too", () => {
+  const program = { text: 'print(0.1, -0.1, 0.9, 2.303, 0.693, 0.325, 0.5, 1)', sections: ["Another subject"] };
+  const says = (text) => problemsOf(changed("Nobody computed 77 here.", text), { programs: [halve, program] });
+  for (const right of ["The loss is −ln 0.1 = 2.303.", "> −0.1 · ln 0.1 − 0.9 · ln 0.9 = 0.325", "> −ln(1 − 0.5) = 0.693", "> −ln p = 2.303", "> −ln(0.1 · p) = 0.5"]) {
+    assert.equal(says(right), "", right);
+  }
+  assert.match(says("The loss is −ln 0.1 = 0.693."), /Another subject.*−ln 0\.1 = 0\.693/u);
+  assert.match(says("> −0.1 · ln 0.1 − 0.9 · ln 0.9 = 0.693"), /Another subject.*= 0\.693/u);
+  assert.match(says("The loss is −ln 0.1 = 0.693. (In Python, ln is `math.log`.)"), /Another subject.*−ln 0\.1 = 0\.693/u);
+});
+
+test("the numbers on the arrows of a diagram count as well", () => {
+  const diagram = (number) => changed("Nobody computed 77 here.", `\`\`\`mermaid\nflowchart LR\n    X1["switch 1"] -->|"${number}"| H2["sum"]\n\`\`\``);
+  const program = { text: "print(1, -0.622)", sections: ["Another subject"] };
+  assert.equal(problemsOf(diagram("−0.622"), { programs: [halve, program] }), "");
+  assert.match(problemsOf(diagram("0.622"), { programs: [halve, program] }), /Another subject.* 0\.622/u);
 });
 
 test("a program beside the check vouches for its own section only", () => {

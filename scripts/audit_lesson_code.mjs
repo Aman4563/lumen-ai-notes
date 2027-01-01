@@ -6,16 +6,17 @@
  * what the program prints, letter by letter. Numbers that no program on the
  * page prints can come from a program in this folder.
  *
- * Each program vouches for the sections listed with it. There, every number
- * must be printed by it or written in its code, and every list ([0.029, 0.486]
- * or (1, 3, 8)) or run of numbers in a table row must be one whole line of
- * them, in the same order. What the code has in quotes doesn't count, because
+ * Each program vouches for the sections listed with it. There, every number,
+ * in diagrams too, must be printed by it or written in its code, and every list
+ * ([0.029, 0.486] or (1, 3, 8)) or run of numbers in a table row must be one
+ * whole line of them, in the same order. What the code has in quotes doesn't count, because
  * print formats such as "8.3f" stand there. Numbers in the code's comments count
  * too, although nothing calculates them. A section listed with two programs
  * takes the numbers of both.
  *
- * A calculation of numbers such as "0.5 · 1 + 0 = 0.5" must also be right, up
- * to rounding.
+ * A calculation with +, −, ·, / and ln, such as "−ln 0.5 + 1 = 1.693", must also
+ * be right, up to rounding. One with e, another function or a list is not
+ * calculated again.
  *
  * It can't notice a number replaced by another one that counts as well, unless
  * a calculation becomes wrong by it.
@@ -111,9 +112,9 @@ const runsOf = (row) => row.split("|").reduce((runs, cell) => {
   return runs;
 }, [[]]).filter((run) => run.length > 1).map((run) => run.join(", "));
 
-/** The text under a `##` heading, whatever its number, or null. */
+/** The text under a `##` heading, whatever its number, or null. Of the blocks, only diagrams stay. */
 const sectionOf = (source, title) => {
-  const parts = source.replace(FENCE, "").split(/^## /mu).slice(1);
+  const parts = source.replace(FENCE, (block, language, text) => (language.trim() === "mermaid" ? text : "")).split(/^## /mu).slice(1);
   const found = parts.find((part) => part.split("\n")[0].replace(/^\d+\.\s+/u, "").trim() === title);
   return found === undefined ? null : found.slice(found.indexOf("\n") + 1);
 };
@@ -125,14 +126,16 @@ const proseOf = (section) => section
   .replace(/\[[^\]]*\]\([^)]*\)/gu, "")
   .replace(/\b(?:sections?|steps?|parts?|chapters?|python)\s+[\d.]*\d(?:\s+(?:to|and)\s+\d+)?/giu, "");
 
-/** The value of "0.5 · 1 + 0", or null for words, lists and parts of a longer formula. */
-const valueOf = (text, before, after) => {
+/** The value of "0.5 · 1 + ln 2", or null for words, lists and parts of a longer formula. */
+const valueOf = (written, before, after) => {
+  const text = written.replace(/\s\($/u, " "); // a bracket such as "= 0.974. (In Python"
   const sum = text.trim().replace(/[.,]+$/u, "").replace(/(?<=\d),(?=\d{3}(?!\d))/gu, "");
-  const isPart = /^(?:[+·/]|− )|[+−·/]$/u.test(sum) || /(?:ln|log|exp|sin|cos|√)\s*$/u.test(before)
+  const isPart = /^(?:[+·/]|− )|[+−·/]$/u.test(sum) || /(?:log|exp|sin|cos|√)\s*$/u.test(before)
     || (/^\S/u.test(text) && /\S$/u.test(before)) || (/\S$/u.test(text) && /^\S/u.test(after));
-  if (isPart || !/^[\d.()+−·/ ]*\d[\d.()+−·/ ]*$/u.test(sum)) return null;
+  if (isPart || !/^[\d.()+−·/ ]*\d[\d.()+−·/ ]*$/u.test(sum.replaceAll("ln", ""))) return null;
+  const code = sum.replaceAll("−", "-").replaceAll("·", "*").replace(/ln\s*([\d.]+)/gu, "ln($1)").replaceAll("ln", "Math.log");
   try {
-    return Function(`return ${sum.replaceAll("−", "-").replaceAll("·", "*")}`)();
+    return Function(`return ${code}`)();
   } catch {
     return null; // such as a bracket that opens further left
   }
@@ -141,8 +144,8 @@ const valueOf = (text, before, after) => {
 /** Calculations whose two sides differ by more than rounded numbers explain. */
 const wrongCalculations = (prose) => prose.split("\n").flatMap((line) => line.split("=").flatMap((left, index, sides) => {
   if (index + 1 === sides.length) return [];
-  const [leftSum] = left.match(/[\d.,()+−·/ ]*$/u);
-  const [rightSum] = sides[index + 1].match(/^[\d.,()+−·/ ]*/u);
+  const [leftSum] = left.match(/(?:[\d.,()+−·/ ]|(?<!\p{L})ln(?!\p{L}))*$/u);
+  const [rightSum] = sides[index + 1].match(/^(?:[\d.,()+−·/ ]|ln(?!\p{L}))*/u);
   const a = valueOf(leftSum, left.slice(0, left.length - leftSum.length), "");
   const b = valueOf(rightSum, "", sides[index + 1].slice(rightSum.length));
   if (a === null || b === null || Math.abs(a - b) <= 0.002 * Math.max(1, Math.abs(a), Math.abs(b))) return [];
