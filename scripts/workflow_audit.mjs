@@ -335,6 +335,20 @@ try {
   await page.keyboard.press("Escape");
   await page.waitForSelector(".reader-find", { hidden: true });
 
+  await page.$eval(".reader-scroll", (node) => { node.scrollTop = (node.scrollHeight - node.clientHeight) * 0.62; node.dispatchEvent(new Event("scroll")); });
+  // Measure once the reader has reacted to the scroll: the estimate shows
+  // and the chrome has stopped moving (#138), not after a guessed 700 ms.
+  await page.waitForFunction(() => /min/u.test(document.querySelector(".reading-time-left")?.textContent || ""), { timeout: 5_000 }).catch(() => {});
+  await settled(page, "the reader after scrolling to 62%");
+  // READER-6: the minutes-left estimate is visible, not under the toolbar.
+  const timeLeft = await page.$eval(".reading-time-left", (node) => {
+    const box = node.getBoundingClientRect();
+    return { text: node.textContent, visible: node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) };
+  }).catch(() => null);
+  assert.ok(timeLeft?.visible && /min/u.test(timeLeft.text), `the minutes-left estimate is not visible: ${JSON.stringify(timeLeft)}`);
+  await page.$eval(".reader-scroll", (node) => { node.scrollTop = 0; node.dispatchEvent(new Event("scroll")); });
+  await settled(page, "the reader back at its top");
+
   await clickByText(page, ".document-tools button", "Actions");
   await clickByText(page, ".reader-action-grid button", "Mark complete");
   await page.waitForFunction(() => document.querySelector(".complete-label")?.textContent.includes("Completed"));
@@ -374,16 +388,8 @@ try {
   await page.$eval('button[aria-label="Stop narration"]', (button) => button.click());
 
   await page.$eval(".reader-scroll", (node) => { node.scrollTop = (node.scrollHeight - node.clientHeight) * 0.62; node.dispatchEvent(new Event("scroll")); });
-  // Measure once the reader has reacted to the scroll: the estimate shows
-  // and the chrome has stopped moving (#138), not after a guessed 700 ms.
-  await page.waitForFunction(() => /min/u.test(document.querySelector(".reading-time-left")?.textContent || ""), { timeout: 5_000 }).catch(() => {});
-  await settled(page, "the reader after scrolling to 62%");
-  // READER-6: the minutes-left estimate is visible, not under the toolbar.
-  const timeLeft = await page.$eval(".reading-time-left", (node) => {
-    const box = node.getBoundingClientRect();
-    return { text: node.textContent, visible: node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) };
-  }).catch(() => null);
-  assert.ok(timeLeft?.visible && /min/u.test(timeLeft.text), `the minutes-left estimate is not visible: ${JSON.stringify(timeLeft)}`);
+  await settled(page, "the finished lecture after scrolling to 62%");
+  assert.equal(await page.$(".reading-time-left"), null, "a finished lecture names minutes that are left");
   // A text-size change keeps the passage being read in place instead of
   // jumping to the same scroll fraction of a longer article.
   const readingAnchor = await page.evaluate(() => {
