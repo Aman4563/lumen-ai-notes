@@ -100,7 +100,11 @@ const BOTTOM_VIEW_ITEMS = VIEW_ITEMS.filter(({ id }) => ["home", "library", "rea
 const MAX_LECTURE_EDIT_BYTES = 5 * 1024 * 1024;
 
 const initialDocumentId = "notes/00-roadmap.md";
-const Reader = lazy(() => recoverableImport(() => import("./components/Reader"), "Reader"));
+const loadReader = () => recoverableImport(() => import("./components/Reader"), "Reader");
+const Reader = lazy(loadReader);
+// Shows nothing. It asks for the reader's file while the lesson's text still
+// loads, and a file that is missing is told as that, not as a missing lesson.
+const ReaderFile = lazy(() => loadReader().then(() => ({ default: () => null })));
 const Whiteboard = lazy(() => recoverableImport(() => import("./components/Whiteboard"), "Whiteboard"));
 const AiLearningStudio = lazy(() => recoverableImport(() => import("./components/AiLearningStudio"), "AiLearningStudio"));
 const DeviceEvidence = lazy(() => recoverableImport(() => import("./components/DeviceEvidence"), "DeviceEvidence"));
@@ -144,7 +148,13 @@ const [NotebookView, preloadNotebook] = preloadedLazy(() => import("./components
 const parseRoute = () => {
   const hash = window.location.hash || "#/home";
   const documentMatch = hash.match(/^#\/(read|board)\/(.+)$/);
-  if (documentMatch) return { view: documentMatch[1] === "read" ? "reader" : "board", documentId: decodeURIComponent(documentMatch[2]) };
+  if (documentMatch) {
+    let documentId = documentMatch[2];
+    // An address cut off inside an encoded character stays as it is, and so
+    // names no lesson: it is answered like one that doesn't exist.
+    try { documentId = decodeURIComponent(documentId); } catch { /* as it is */ }
+    return { view: documentMatch[1] === "read" ? "reader" : "board", documentId };
+  }
   const viewMatch = hash.match(/^#\/(home|library|notebook|review|ai|device-evidence)$/);
   return { view: viewMatch?.[1] || "home", documentId: null };
 };
@@ -785,8 +795,11 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
     for (const id of removeIds) seen.delete(id);
     if (upsert.length || removeIds.length) client.updateCustom(upsert, removeIds);
   }, [customDocuments, searchIndex]);
+  // A search finds archived documents too, so "My uploads" shows those as well
+  // while there is one.
+  const searching = Boolean(normalized);
   const candidates = useMemo(() => selectedPart === "uploads"
-    ? customDocuments.filter((doc) => !doc.archived)
+    ? customDocuments.filter((doc) => searching || !doc.archived)
     : selectedPart === "guides"
       ? guides
       : selectedPart === "bookmarks"
@@ -797,7 +810,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
             ? profile.recent.map((id) => allDocuments.find((doc) => doc.id === id)).filter(Boolean)
           : selectedPart
             ? allDocuments.filter((doc) => doc.partNumber === Number(selectedPart))
-            : allDocuments, [allDocuments, customDocuments, profile.bookmarks, profile.progress, profile.recent, selectedPart]);
+            : allDocuments, [allDocuments, customDocuments, profile.bookmarks, profile.progress, profile.recent, searching, selectedPart]);
   useEffect(() => {
     if (!normalized || !searchIndex || !searchClientRef.current) {
       setWorkerResults(null);
@@ -857,7 +870,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
   }, [candidates, normalized, profile.progress, profile.recent, selectedPart, sortBy, workerResults]);
 
   const capped = Boolean(normalized) && visible.length >= SEARCH_RESULT_LIMIT;
-  const countLabel = libraryCount({ documents: visible, filter: selectedPart, parts, searching: Boolean(normalized) });
+  const countLabel = libraryCount({ documents: visible, filter: selectedPart, parts, searching });
   // "Showing matches for …" appears only when every result needed a typo correction.
   const corrections = normalized && visible.length && visible.every((doc) => doc.corrections?.length) ? visible[0].corrections : null;
   const resultSummary = `${countLabel}${normalized ? ` for ${normalized}` : ""}`;
@@ -895,13 +908,23 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
   };
   const chip = (value, label) => {
     const active = value === null ? !selectedPart : selectedPart === value;
-    return <button className={active ? "active" : ""} aria-pressed={active} onClick={() => setSelectedPart(value)} type="button">{label}</button>;
+    return <button className={active ? "active" : ""} data-filter={value} aria-pressed={active} onClick={() => setSelectedPart(value)} type="button">{label}</button>;
   };
   const chosenPart = parts.some((part) => String(part.number) === selectedPart) ? selectedPart : "";
   const searchAllParts = () => {
     setSelectedPart(null);
     // The button that was pressed goes away; "All" is what it has chosen.
     filterRowRef.current?.querySelector("button")?.focus();
+  };
+  const narrowTo = (filter, chipPressed) => {
+    setSelectedPart(filter);
+    // The chip goes away with its line. What shows the filter now takes its
+    // focus over, if it had one: Safari gives none to a button it presses. It
+    // has a ring only if the chip had: Chrome rings any select on a touch screen.
+    if (document.activeElement !== chipPressed) return;
+    const row = filterRowRef.current;
+    const shown = row.querySelector(`[data-filter="${filter}"]`) || row.querySelector("select");
+    shown.focus({ focusVisible: chipPressed.matches(":focus-visible") });
   };
   const showAll = ["Show all lectures", () => setSelectedPart(null)];
   const empty = normalized
@@ -944,7 +967,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
         // mouse or finger none moves: the press would end beside it.
         const showFocused = ({ target }) => { if (target.matches(":focus-visible")) target.scrollIntoView({ block: "nearest", inline: "nearest" }); };
         // A number alone says nothing to a screen reader: "Part 20 · Reinforcement Learning".
-        return <div className="library-facets" role="group" aria-label="Results by Part" onFocus={showFocused}>{facets.map(({ filter, label, count }) => <button key={filter} onClick={() => setSelectedPart(filter)} type="button">{/^\d/.test(label) && <span className="visually-hidden">Part </span>}{label} <strong>{count}</strong><span className="visually-hidden"> {count === 1 ? "result" : "results"}</span></button>)}</div>;
+        return <div className="library-facets" role="group" aria-label="Results by Part" onFocus={showFocused}>{facets.map(({ filter, label, count }) => <button key={filter} onClick={({ currentTarget }) => narrowTo(filter, currentTarget)} type="button">{/^\d/.test(label) && <span className="visually-hidden">Part </span>}{label} <strong>{count}</strong><span className="visually-hidden"> {count === 1 ? "result" : "results"}</span></button>)}</div>;
       })()}
       <div className={layout === "list" ? "document-grid list-layout" : "document-grid"}>
         {visible.map((doc) => <DocumentCard key={doc.id} doc={doc} profile={profile} onOpen={openResult} compact={layout === "list"} />)}
@@ -1561,7 +1584,8 @@ export default function App() {
   const reviewDueCount = actionableReviewCount(profile);
   // Until a lesson has been opened, "Read" means the one that Home offers. A
   // lesson that came by its address is open already, as is one behind a board.
-  const nothingOpened = hydrated && !profile.lastDocumentId && currentDocumentId === initialDocumentId && view !== "reader";
+  // A last lesson that the course no longer has counts as none.
+  const nothingOpened = hydrated && !allDocumentMap.has(profile.lastDocumentId) && currentDocument.id === initialDocumentId && view !== "reader";
   const lessonToStart = useMemo(
     () => (nothingOpened ? resumeTarget({ profile, documents: allDocuments })?.document || null : null),
     [allDocuments, nothingOpened, profile],
@@ -1584,8 +1608,9 @@ export default function App() {
   }, [builtInSources, currentDocument.id, currentDocument.source]);
 
   useEffect(() => {
-    // Its text is loaded ahead, so "Read" opens it without a connection too.
-    // A failed load is repeated, and reported, when the lesson is opened.
+    // Its text is loaded ahead once the worker serves the page, and so stored:
+    // "Read" opens it without a connection too. Anywhere else, and after a
+    // failed load, it loads when the lesson is opened.
     if (lessonToStart?.source !== "builtin") return undefined;
     let wanted = true;
     servedByWorker().then(() => (wanted ? loadDocumentSource(lessonToStart.id) : null)).catch(() => {});
@@ -1649,10 +1674,10 @@ export default function App() {
     setSidebarOpen(false);
     if (focus) setRouteFocusRequest({ id: createId(), target: focus });
     if (next === view) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-    const route = routeFor(next, currentDocumentId);
+    const route = routeFor(next, currentDocument.id);
     if (window.location.hash !== route) window.location.hash = route;
     return true;
-  }, [currentDocumentId, editorDirty, speech.stop, view]);
+  }, [currentDocument.id, editorDirty, speech.stop, view]);
 
   useLayoutEffect(() => {
     // Sections share the document scroll position. Open each at its heading;
@@ -1706,6 +1731,8 @@ export default function App() {
           setCurrentDocumentId(route.documentId);
           setView(route.view);
         } else if (hydrated) {
+          // No door may lead back to it: "Read" and "Board" go by this lesson.
+          setCurrentDocumentId((current) => [current, profileRef.current.lastDocumentId, initialDocumentId].find((id) => allDocumentMap.has(id)));
           setView("home");
           history.replaceState(null, "", `${location.pathname}${location.search}#/home`);
           notify("The linked document could not be found.", "error");
@@ -3379,6 +3406,7 @@ export default function App() {
           <ErrorBoundary inline resetKey={`${view}:${currentDocument.id}`} onHome={view === "home" ? undefined : () => changeView("home")}>
           {view === "home" && <Dashboard profile={profile} allDocuments={allDocuments} onOpen={openDocument} onLibrary={() => openWholeLibrary()} onNotebook={() => changeView("notebook")} onReview={() => changeView("review")} onStartAssessment={startAssessment} onGoalsChange={(goals) => setProfile((current) => ({ ...current, goals: { ...current.goals, ...goals } }))} />}
           {view === "library" && <LibraryView profile={profile} query={query} setQuery={setQuery} selectedPart={selectedPart} setSelectedPart={setSelectedPart} sortBy={librarySort} setSortBy={setLibrarySort} layout={libraryLayout} setLayout={setLibraryLayout} returnTo={libraryReturn} setReturnTo={setLibraryReturn} allDocuments={allDocuments} customDocuments={customDocuments} onOpen={openFromLibrary} onSettingsChange={updateSettings} />}
+          {view === "reader" && <Suspense fallback={null}><ReaderFile /></Suspense>}
           {view === "reader" && (sourceLoadError ? <div className="empty-state"><AlertTriangle size={30} /><h2>Lecture could not be opened</h2><p>{sourceLoadError}</p><button className="button secondary" onClick={() => { setSourceLoadError(""); loadDocumentSource(currentDocument.id).then((source) => setBuiltInSources((current) => ({ ...current, [currentDocument.id]: source }))).catch(setSourceLoadError); }} type="button">Retry</button></div> : currentDocument.source === "builtin" && !currentOriginalSource ? <div className="view-loading" role="status">Loading lecture on demand…</div> : <Suspense fallback={<div className="view-loading" role="status">Opening lecture…</div>}><Reader document={currentDocument} source={currentSource} originalSource={currentOriginalSource} progress={documentProgress(profile, currentDocument.id)} position={profile.readingPositions[currentDocument.id] || 0} bookmarked={profile.bookmarks.includes(currentDocument.id)} personalNote={profile.personalNotes[currentDocument.id] || ""} annotations={profile.annotations.filter((annotation) => annotation.documentId === currentDocument.id)} isDark={isDark} settings={profile.settings} speech={speech} saveStatus={saveStatus} startEditing={editRequestId === currentDocument.id} navigationTarget={readerNavigationTarget} onNavigationHandled={() => setReaderNavigationTarget(null)} onEditingStarted={() => setEditRequestId("")} onDirtyChange={setEditorDirty} onOpenDocument={openDocument} onProgress={updateProgress} onSetProgress={setDocumentProgress} onToggleBookmark={toggleBookmark} onAddClipping={addClipping} onSaveAnnotation={saveAnnotation} onAnnotationsReconciled={reconcileAnnotationOffsets} onDeleteAnnotation={deleteAnnotation} onCreateReviewFromAnnotation={openReviewDraft} onPersonalNote={setPersonalNote} onSaveEdit={saveEdit} revisions={profile.revisions.filter((revision) => revision.documentId === currentDocument.id)} onResetEdit={resetEdit} onSettingsChange={updateSettings} previousDocument={allDocuments[currentIndex - 1]} nextDocument={allDocuments[currentIndex + 1]} autoNarrate={autoNarrateDocId === currentDocument.id} onAutoNarrateHandled={() => setAutoNarrateDocId("")} onOpenBoard={() => changeView("board")} onAskAi={profile.settings.aiFeaturesEnabled !== false ? askAiAboutSelection : undefined} onNotify={notify} /></Suspense>)}
           {view === "device-evidence" && <Suspense fallback={<div className="view-loading" role="status">Preparing device checks…</div>}><DeviceEvidence onNotify={notify} /></Suspense>}
           {view === "notebook" && <Suspense fallback={<div className="view-loading" role="status">Opening your notebook…</div>}><NotebookView profile={profile} allDocuments={allDocuments} customDocuments={customDocuments} onOpen={openDocument} onUpload={uploadNotes} onCreate={() => setCreateOpen(true)} onDeleteCustom={deleteCustom} onDuplicateCustom={duplicateCustom} onDeleteClipping={deleteClipping} onRestoreClipping={restoreClipping} onUpdateClipping={updateClipping} onCopyClipping={copyClipping} onCreateReview={openReviewDraft} onCopyAnnotation={copyAnnotation} onExportAnnotations={exportAnnotations} onDeleteAnnotation={deleteAnnotation} onRestoreTrash={restoreTrashEntry} onDeleteTrash={deleteTrashEntry} onManageCustom={setManageDocumentId} onOpenReview={() => changeView("review")} onBatchOrganize={batchOrganizeDocuments} onBatchDelete={batchDeleteDocuments} onRunLinkAudit={runLinkAudit} collections={profile.collections} /><LazyRouteHeading /></Suspense>}

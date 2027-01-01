@@ -432,14 +432,18 @@ const libraryChecks = async (width) => {
     }
   });
 
-  const documents = ["one", "two"].map((name) => ({ id: `custom/${name}.md`, title: `My note ${name}`, raw: `# My note ${name}\n\nReinforcement learning in my own words.` }));
+  // Archived ones are found by a search, so its count and its chip hold them;
+  // without one, "My uploads" hides them.
+  const documents = ["one", "two", "three"].map((name) => ({ id: `custom/${name}.md`, title: `My note ${name}`, raw: `# My note ${name}\n\nReinforcement learning in my own words.`, archived: name === "three" }));
   await visit(`${at}, own documents`, width, { customDocuments: documents }, async (page) => {
     await openLibraryAt(page);
-    await countSays(page, `${contentIndex.length + 2} documents: ${chapters.length} chapters, ${partPages.length} part overviews, 4 guides and 2 of your own`, `${at}: the count with own documents`);
+    await countSays(page, `${contentIndex.length + 3} documents: ${chapters.length} chapters, ${partPages.length} part overviews, 4 guides and 3 of your own`, `${at}: the count with own documents`);
     await search(page, QUERY);
-    await countSays(page, results(found(QUERY).length + 2), `${at}: the count of a search that finds own documents`);
-    await pressNamed(page, ".library-facets button", "My uploads 2 results");
-    await countSays(page, "2 results in your uploads", `${at}: the count of own documents`);
+    await countSays(page, results(found(QUERY).length + 3), `${at}: the count of a search that finds own documents`);
+    await pressNamed(page, ".library-facets button", "My uploads 3 results");
+    await countSays(page, "3 results in your uploads", `${at}: the count of own documents`);
+    await press(page, ".search-clear");
+    await countSays(page, "2 documents in your uploads", `${at}: the count of own documents without a search`);
   });
 };
 
@@ -535,6 +539,36 @@ const broadSearchChecks = async ([width, height]) => {
   });
 };
 
+// A pressed chip goes away with its line, so the focus goes to what shows the
+// filter now. A ring shows it to the keyboard only.
+const chipFocusChecks = async (width) => {
+  const at = `The focus after a chip at ${width}px`;
+  const own = { id: "custom/one.md", title: "My note", raw: "# My note\n\nA gradient in my own words." };
+  await visit(at, width, { customDocuments: [own] }, async (page) => {
+    await openLibraryAt(page);
+    await search(page, "gradient");
+    await countSays(page, results(found("gradient").length + 1), `${at}: the count`);
+    for (const [name, holder] of [["Part 5 ·", "Choose a part"], ["My uploads", "My uploads"], ["Guides", "Guides"]]) {
+      for (const [how, pressIt, ring] of [
+        [width < 700 ? "finger" : "mouse", (chip) => (width < 700 ? chip.tap() : chip.click()), ""],
+        ["keyboard", (chip) => chip.press("Enter"), " with a ring"],
+      ]) {
+        const where = `${at}, “${name}” by ${how}`;
+        const chip = await page.evaluateHandle((start) => [...document.querySelectorAll(".library-facets button")].find((button) => button.textContent.startsWith(start)), name);
+        await pressIt(chip);
+        await page.waitForSelector(".library-facets", { hidden: true });
+        same(await page.evaluate(() => {
+          const holds = document.activeElement;
+          return `${holds.getAttribute("aria-label") || holds.textContent.trim().slice(0, 40)}${holds.matches(":focus-visible") ? " with a ring" : ""}`;
+        }), `${holder}${ring}`, `${where}: the focus`);
+        assert(await page.evaluate(() => document.activeElement.matches(".filter-row .active")), `${where}: the focus is not on the chosen filter`);
+        await pressNamed(page, ".filter-row button", "All");
+        await page.waitForSelector(".library-facets");
+      }
+    }
+  });
+};
+
 const lessonTitle = (page) => page.waitForSelector(".reader-view .markdown-body h1", { timeout: 15_000 }).then((node) => node.evaluate((heading) => heading.textContent.trim()), () => "no lesson");
 const boardTitle = async (page) => {
   if (page.viewport().width <= 980) await sidebar(page, ".sidebar-primary button:last-child");
@@ -543,6 +577,99 @@ const boardTitle = async (page) => {
   return page.evaluate(() => decodeURIComponent(location.hash).replace("#/board/", ""));
 };
 const dueCards = (count) => Array.from({ length: count }, (_, index) => createReviewItem({ front: `What does a holdout estimate? (${index})`, back: "Generalization.", documentId: chapters[0].id }));
+
+const whereNow = (page) => page.evaluate(() => location.hash);
+const complaint = (page) => page.evaluate(() => [...document.querySelectorAll(".toast.error")].map((toast) => toast.innerText.replace(/\s+/g, " ").trim()).join(" | "));
+// A link opened from outside: the app starts at it.
+const startAt = async (page, hash) => {
+  await page.goto("about:blank");
+  await page.goto(`${baseUrl}${hash}`, { waitUntil: "networkidle2", timeout: 30_000 });
+};
+const storedLastLesson = (page) => page.evaluate(() => new Promise((resolve, reject) => {
+  const request = indexedDB.open("lumen-ai-notes", 1);
+  request.onerror = () => reject(request.error);
+  request.onsuccess = () => {
+    const reading = request.result.transaction("study-data").objectStore("study-data").get("profile");
+    reading.onsuccess = () => { request.result.close(); resolve(reading.result?.lastDocumentId); };
+    reading.onerror = () => reject(reading.error);
+  };
+}));
+
+// Addresses and records of a lesson that the course doesn't have. They are
+// said once, on Home, and no door leads back to them.
+const missingLessonChecks = async (width) => {
+  const at = `A missing lesson at ${width}px`;
+  const ROADMAP = "notes/00-roadmap.md";
+  const GONE = "notes/gone.md";
+  const MESSAGE = "The linked document could not be found.";
+  const halfRead = { progress: { [chapters[4].id]: 0.4 }, recent: [chapters[4].id], lastDocumentId: chapters[4].id };
+  const saidOnHome = async (page, where) => {
+    assert(await page.waitForSelector(".dashboard-page", { timeout: 10_000 }).then(() => true, () => false), `${where}: Home does not open, but “${(await textOf(page, "#root")).slice(0, 90)}”`);
+    assert(await page.waitForFunction((words) => document.querySelector(".toast.error")?.textContent.includes(words), { timeout: 5_000 }, MESSAGE).then(() => true, () => false), `${where}: nothing says that the lesson was not found`);
+    same(await whereNow(page), "#/home", `${where}: the address`);
+    await press(page, ".toast button").catch(() => {});
+    await page.waitForSelector(".toast", { hidden: true });
+  };
+  const readOpens = async (page, id, where) => {
+    await openNavigationTo(page, "Read");
+    assert(await arrived(page, routeOf(id)), `${where}: “Read” opened ${await whereNow(page)}`);
+    same(await lessonTitle(page), contentIndex.find((doc) => doc.id === id).title, `${where}: the lesson behind “Read”`);
+    same(await complaint(page), "", `${where}: a message after “Read”`);
+  };
+  const boardOpens = async (page, id, where) => {
+    same(await boardTitle(page).catch(() => "no board"), id, `${where}: the lesson of the board`);
+    same(await complaint(page), "", `${where}: a message after “Board”`);
+  };
+
+  for (const [who, study, reads, draws] of [["a first visit", null, chapters[0].id, ROADMAP], ["a chapter half read", halfRead, chapters[4].id, chapters[4].id]]) {
+    await visit(`${at}, ${who}`, width, study, async (page) => {
+      // "notes%2" is an address cut off inside its encoded "/". The boards come
+      // first: they leave no lesson opened.
+      for (const [address, door, id] of [[`#/board/${encodeURIComponent(GONE)}`, boardOpens, draws], ["#/board/notes%2", boardOpens, draws], [`#/read/${encodeURIComponent(GONE)}`, readOpens, reads], ["#/read/notes%2", readOpens, reads]]) {
+        const where = `${at}, ${who} at ${address}`;
+        await startAt(page, address);
+        await saidOnHome(page, where);
+        await door(page, id, where);
+      }
+      // The same address while the app is open at a lesson.
+      for (const address of [`#/read/${encodeURIComponent(GONE)}`, "#/read/notes%2"]) {
+        const where = `${at}, ${who}, then ${address}`;
+        await page.evaluate((hash) => { location.hash = hash; }, address);
+        await saidOnHome(page, where);
+        await readOpens(page, reads, where);
+      }
+    });
+  }
+
+  // The last lesson on record left the course. Looking around leaves the record
+  // as it is, for a version of the course that has the lesson again.
+  const lost = { recent: [GONE], lastDocumentId: GONE };
+  for (const [who, study, reads] of [
+    ["nothing else opened", lost, chapters[0].id],
+    ["another chapter half read", { ...lost, progress: halfRead.progress, recent: [GONE, chapters[4].id] }, chapters[4].id],
+    ["everything read", { ...lost, progress: finished(chapters) }, ROADMAP],
+  ]) {
+    const where = `${at}, the last lesson gone and ${who}`;
+    await visit(where, width, study, async (page) => {
+      await openNavigation(page, "Library");
+      await openNavigation(page, "Home");
+      await boardOpens(page, ROADMAP, where);
+      await goHome(page);
+      same(await storedLastLesson(page), GONE, `${where}: the record after looking around`);
+      same(await complaint(page), "", `${where}: a message on Home`);
+      await readOpens(page, reads, where);
+    });
+  }
+
+  // A learner's own document is known only once the records are read.
+  const own = { id: "custom/one.md", title: "My note", raw: "# My note\n\nIn my own words." };
+  await visit(`${at}, an own document by its address`, width, { customDocuments: [own] }, async (page) => {
+    await startAt(page, routeOf(own.id));
+    same(await lessonTitle(page), own.title, `${at}: the own document behind its address`);
+    same(await whereNow(page), routeOf(own.id), `${at}: the address of an own document`);
+    same(await complaint(page), "", `${at}: a message at an own document`);
+  });
+};
 
 // The doors beside the library: Read, Board, the menu, and what the top bar shows.
 const doorChecks = async (width) => {
@@ -571,6 +698,21 @@ const doorChecks = async (width) => {
       same(await lessonTitle(page), chapters[0].title, `${where}: the lesson behind “Read”`);
     });
   }
+
+  if (!phone) await visit(`${at}, a page reloaded past the worker`, width, null, async (page) => {
+    // Loaded here the lesson would not be stored, not even when it is read later.
+    await page.waitForFunction(() => navigator.serviceWorker.controller, { timeout: 30_000 });
+    await page.setBypassServiceWorker(true);
+    await page.reload({ waitUntil: "networkidle0", timeout: 30_000 });
+    await page.waitForSelector(".dashboard-page");
+    const file = chapters[0].id.split("/").at(-1).replace(/\.md$/, "");
+    const loaded = () => page.evaluate((name) => performance.getEntriesByType("resource").some((entry) => entry.name.includes(`/assets/${name}-`)), file);
+    same(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), false, `${at}: a worker serves the page reloaded past it`);
+    same(await loaded(), false, `${at}: the first lesson loaded ahead past the worker`);
+    await openNavigationTo(page, "Read");
+    same(await lessonTitle(page), chapters[0].title, `${at}: the lesson behind “Read” past the worker`);
+    same(await loaded(), true, `${at}: the first lesson loaded by “Read”`);
+  });
 
   for (const [who, study, opens] of [
     ["a chapter half read", { progress: { [chapters[4].id]: 0.4 }, recent: [chapters[4].id], lastDocumentId: chapters[4].id }, chapters[4]],
@@ -653,6 +795,10 @@ try {
     await libraryChecks(width);
     await doorChecks(width);
   }
+  for (const width of [390, 1440]) {
+    await chipFocusChecks(width);
+    await missingLessonChecks(width);
+  }
   for (const screen of [[1440, 900], [768, 1024]]) await firstScreenChecks(screen);
   for (const screen of [[320, 844], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) await broadSearchChecks(screen);
 } finally {
@@ -665,4 +811,4 @@ if (failures.length) {
   console.error(`Navigation audit failed:\n${failures.map((failure) => `- ${failure}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline, and the menu button tells what waits behind it.`);
+console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline and after a lesson that is missing, and the menu button tells what waits behind it.`);

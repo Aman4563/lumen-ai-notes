@@ -43,7 +43,7 @@ test("a search of everything says only how much it found, and where it stops", (
 });
 
 test("the numbers beside a search add up to its count", () => {
-  const library = [...builtins, own("one"), own("two")];
+  const library = [...builtins, own("one"), own("two"), own("old", { archived: true })];
   for (const query of ["reinforcement learning", "gradient descent", "attention", "overfitting", "calibration", "roadmap", "audit", "kubernetes", "own words", "data leakage"]) {
     const found = searchDocuments(library, query);
     assert.ok(found.length > 0, query);
@@ -51,12 +51,12 @@ test("the numbers beside a search add up to its count", () => {
   }
 });
 
-test("each number names its Part; own documents follow the Parts, and the guides stand last", () => {
+test("each number names its Part; own documents, archived ones too, follow the Parts, and the guides stand last", () => {
   const facets = libraryFacets([builtins.find((doc) => doc.partNumber === 0), own("one"), own("old", { archived: true }), ...builtins.filter((doc) => doc.partNumber === 20), ...builtins.filter((doc) => doc.partNumber === 5).slice(0, 2)], parts);
   assert.deepEqual(facets, [
     { filter: "5", label: "5 · Classical Supervised Learning", count: 2 },
     { filter: "20", label: "20 · Reinforcement Learning", count: 7 },
-    { filter: "uploads", label: "My uploads", count: 1 },
+    { filter: "uploads", label: "My uploads", count: 2 },
     { filter: "guides", label: "Guides", count: 1 },
   ]);
 });

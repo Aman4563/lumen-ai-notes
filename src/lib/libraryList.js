@@ -44,13 +44,11 @@ export const libraryCount = ({ documents, filter, parts, searching }) => {
 
 /**
  * How many results each filter would leave: the Parts in order, the learner's
- * own documents, and the guides last. Archived documents count for none, as
- * the "My uploads" filter doesn't show them.
+ * own documents, archived ones included, and the guides last.
  */
 export const libraryFacets = (documents, parts) => {
   const counts = new Map();
   for (const doc of documents) {
-    if (isOwn(doc) && doc.archived) continue;
     const filter = isOwn(doc) ? "uploads" : doc.partNumber > 0 ? String(doc.partNumber) : "guides";
     counts.set(filter, (counts.get(filter) || 0) + 1);
   }
