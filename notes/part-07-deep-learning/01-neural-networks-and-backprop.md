@@ -206,8 +206,8 @@ For y = 1, the loss is −ln p with p = 1 / (1 + e⁻ᶻ), which is ln(1 + e⁻�
 
 > slope of z = −e⁻ᶻ / (1 + e⁻ᶻ) = −1.64872 / 2.64872 = −0.62246
 
-Because 1 − p is e⁻ᶻ / (1 + e⁻ᶻ), this slope is −(1 − p) = p − 1, and here y is 1. The slope of
-p itself is p · (1 − p): times −1 / p, the slope of −ln p, it gives p − 1.
+Because 1 − p is e⁻ᶻ / (1 + e⁻ᶻ), this slope is −(1 − p) = p − 1, and here y is 1. This
+p − 1 is −1 / p, the slope of −ln p, times the slope of p. So the slope of p is p · (1 − p).
 
 For y = 0, the loss is −ln(1 − p). Because ln(e⁻ᶻ) is −z, the logarithm of the fraction 1 − p is
 −z − ln(1 + e⁻ᶻ), and the loss is z + ln(1 + e⁻ᶻ). The first part has the slope 1, and the second
@@ -239,7 +239,7 @@ grows, the loss grows.
 
 One step further back is ReLU. Where a sum is above 0, its result grows by the same amount, so
 the factor is 1. Where a sum is below 0, its result stays 0, so the factor is 0. (At exactly 0,
-programs usually take 0 too.) Here both sums are above 0:
+at the bend, programs usually take 0 too.) Here both sums are above 0:
 
 > slope of s₁ = slope of h₁ · 1 = −0.311 · 1 = −0.311  
 > slope of s₂ = slope of h₂ · 1 = 0.622 · 1 = 0.622
@@ -660,7 +660,7 @@ flowchart LR
 
 Nobody can choose the start numbers of a large network by hand, so its weights begin with random
 numbers. We tried this with the lamp, from 40 starts
-([the program](https://github.com/Aman4563/lumen-ai-notes/blob/main/scripts/backprop_lesson_starts.py)):
+([`backprop_lesson_starts.py`](https://github.com/Aman4563/lumen-ai-notes/blob/main/scripts/backprop_lesson_starts.py)):
 each weight between −1 and 1, the biases 0, and 2,000 rounds with the learning rate 0.5. A start
 counts if all four probabilities end closer than 0.1 to the right answer:
 
@@ -725,7 +725,7 @@ In 21 of the 28 networks, at least one hidden neuron gives 0 in every case. Then
 
 Always do two tests. Check the slopes by nudging the numbers, because a mistake in the backward
 pass looks like a bad start. And let the network learn a few cases by heart, with plenty of hidden
-neurons and from several starts: with only two neurons, 28 of 40 starts failed. If all fail, look
+neurons and from several starts: with only two, 28 of 40 starts failed. If all fail, look
 for a mistake in the code or the data. Report all starts that you tried, not only the one that
 worked.
 
@@ -772,7 +772,7 @@ smaller learning rate, and **gradient clipping**, which shortens a gradient that
 
 ## 13. A whole batch with matrices
 
-Real programs calculate a whole layer for a whole batch at once, with products of matrices
+Real programs calculate a layer for a whole batch at once, with products of matrices
 ([Part 2](../part-02-mathematics/02-linear-algebra.md), section 4). B is the number of cases,
 d<sub>in</sub> the number of inputs of the layer, and d<sub>out</sub> the number of its neurons:
 
@@ -791,9 +791,9 @@ Forward and backward, a layer is then (Wᵀ is W with rows and columns swapped):
 > slopes of b = the rows of G, added up  
 > slopes of X = GW, for the layer before
 
-Slopes always have the same shape as the numbers they belong to, which is a quick test for your
-code. Take our hidden layer with the cases [1, 0] and [1, 1]. G holds the slopes of s₁ and s₂
-from section 5, with five digits:
+Slopes have the shape of the numbers they belong to, which is a quick test for your code. Take
+our hidden layer with the cases [1, 0] and [1, 1]. G holds the slopes of s₁ and s₂ from section 5,
+with five digits:
 
 > X = [[1, 0], [1, 1]], W = [[1, 1], [2, 1]], b = [1, −0.5]  
 > S = [[2, 1.5], [3, 2.5]]  
@@ -922,14 +922,14 @@ the chain rule is dL/dθ = (dL/dz)(dz/dθ).
 
 ### Activation functions
 
-For hidden layers, most people take what a known architecture uses, or try.
+Most people take what a known architecture uses, or try.
 
 | Function | Where it is used | What to know |
 |---|---|---|
 | sigmoid, σ(z) = 1 / (1 + e⁻ᶻ) | outputs, gates of recurrent networks | Slope σ(z)(1 − σ(z)), at most 0.25. Nearly flat far from 0 (it **saturates**), not centered at 0: bad for the hidden layers of deep networks. |
 | tanh | states of recurrent networks | From −1 to 1, centered at 0, saturates too. |
 | ReLU, max(0, z) | hidden layers | Cheap, doesn't saturate above 0, gives many zeros (sparse results). Its neurons can die (section 11). |
-| leaky ReLU, PReLU | hidden layers | A small slope below 0, fixed or learned. Fewer neurons die, but the result also depends on how negative a sum is. |
+| leaky ReLU, PReLU | hidden layers | A small slope below 0, fixed (leaky) or learned (PReLU). Fewer neurons die, but the result also depends on how negative a sum is. |
 | GELU, z · Φ(z); SiLU, z · σ(z) | transformers, other modern networks | ReLU with a smooth bend, costs a little more. Φ is the distribution function of the normal distribution. |
 | softmax | outputs | It subtracts the largest logit first, so that the powers of e can't overflow. |
 
@@ -961,9 +961,9 @@ For hidden layers, most people take what a known architecture uses, or try.
   slopes vanish, and above 1 they explode.
 - For a residual connection, the Jacobian is ∂r/∂x = ∂F/∂x + I, with the identity matrix I, the 1
   among the matrices.
-- A recurrent network uses one layer for every word, so slopes also vanish or explode over a long
-  text. If they vanish, it hardly connects late words with early ones. **Gates**, small layers that
-  decide what is kept, help ([Chapter 4](04-sequences-attention-embeddings.md)).
+- A recurrent network uses the same layer for every word, so slopes also vanish or explode over a
+  long text. If they vanish, it hardly connects late words with early ones. **Gates**, small layers
+  that decide what is kept, help ([Chapter 4](04-sequences-attention-embeddings.md)).
 
 ### Parameters, state and modes
 
@@ -991,7 +991,7 @@ number of dimensions. Typical mistakes:
 - Slopes are not reset, or padding without a mask gets slopes.
 - The ledger is used again after the backward pass freed it, or kept for no reason, which fills
   the memory.
-- The result is not one number, and the backward pass gets no first slopes.
+- The result is not one number, and the backward pass gets no slopes to begin with.
 - A parameter is not registered in its module (a part of the network), or the optimizer (which
   makes the step) holds another object than the one with the slopes.
 
@@ -1004,9 +1004,9 @@ backward pass:
 > relative gap = |analytic − numeric| / max(1, |analytic|, |numeric|)
 
 Use a tiny network, 64-bit numbers and no randomness: no dropout, no updates of batch
-normalization. If δ is too large, the slope changes on the way, and if it is too small, rounding
+normalization. With δ too large, the slope changes on the way, and with δ too small, rounding
 hides the difference. Stay away from the bend of ReLU, where the slope jumps. In a large network,
-check some parameters at random, or one random direction.
+check some random parameters or one random direction.
 
 ## 16. Sources
 

@@ -137,6 +137,7 @@ test("a calculation that goes on in the next line is read as one", () => {
     assert.equal(says(right), "", right);
   }
   assert.match(says("> 0.5 · 0.3 +  \n> (−2) · 0.1 = 0.05"), /Another subject.*0\.5 · 0\.3 \+ \(−2\) · 0\.1 = 0\.05/u);
+  assert.match(says("> 0.5 · 0.3 − 2 · 0.1 =  \n> 0.05"), /Another subject.*0\.5 · 0\.3 − 2 · 0\.1 = 0\.05/u);
 });
 
 test("a calculation with × is read like one with ·", () => {
