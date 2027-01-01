@@ -1246,6 +1246,27 @@ const ownDocumentChecks = async (width) => {
     same(await wordsOf(page, ".part-pill"), "My document", `${at}: what the reader calls one`);
     same(await wordsOf(page, ".reader-crumb > span"), "My documents", `${at}: the reader's bar`);
   });
+
+  // A filter that only archived ones would fill says where they are, not that
+  // nothing was ever bookmarked, started or opened.
+  const away = `${at}, the only one archived`;
+  await visit(away, width, { customDocuments: [mine[2]], bookmarks: [three], progress: { [three]: 0.4 }, recent: [three] }, async (page) => {
+    await openLibraryAt(page);
+    for (const filter of ["Bookmarks", "In progress", "Recent", "My documents"]) {
+      await pressNamed(page, ".filter-row button", filter);
+      await settled(page, away);
+      same(await textOf(page, ".empty-state").catch(() => ""), "Nothing to show here Archived documents stay in the Notebook. Show all lectures", `${away}: what ${filter} says`);
+    }
+  });
+  const none = `${at}, without one`;
+  await visit(none, width, null, async (page) => {
+    await openLibraryAt(page);
+    for (const [filter, says] of [["Bookmarks", "No bookmarks yet"], ["In progress", "Nothing in progress"], ["Recent", "No lectures opened yet"]]) {
+      await pressNamed(page, ".filter-row button", filter);
+      await settled(page, none);
+      same(await textOf(page, ".empty-state h2").catch(() => ""), says, `${none}: what ${filter} says`);
+    }
+  });
 };
 
 // Markdown's two lowest headings, in a learner's own card and document, at the

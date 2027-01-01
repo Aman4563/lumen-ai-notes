@@ -808,20 +808,20 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
   // then they are in its lists and its counts too.
   const inUse = useMemo(() => allDocuments.filter((doc) => !doc.archived), [allDocuments]);
   const searching = Boolean(normalized);
-  const listed = searching ? allDocuments : inUse;
-  const candidates = useMemo(() => selectedPart === "uploads"
-    ? listed.filter((doc) => doc.source === "custom")
+  const inFilter = useMemo(() => selectedPart === "uploads"
+    ? allDocuments.filter((doc) => doc.source === "custom")
     : selectedPart === "guides"
       ? guides
       : selectedPart === "bookmarks"
-        ? listed.filter((doc) => profile.bookmarks.includes(doc.id))
+        ? allDocuments.filter((doc) => profile.bookmarks.includes(doc.id))
         : selectedPart === "progress"
-          ? listed.filter((doc) => (profile.progress[doc.id] || 0) > 0 && (profile.progress[doc.id] || 0) < 0.96)
+          ? allDocuments.filter((doc) => (profile.progress[doc.id] || 0) > 0 && (profile.progress[doc.id] || 0) < 0.96)
           : selectedPart === "recent"
-            ? profile.recent.map((id) => listed.find((doc) => doc.id === id)).filter(Boolean)
+            ? profile.recent.map((id) => allDocuments.find((doc) => doc.id === id)).filter(Boolean)
           : selectedPart
-            ? listed.filter((doc) => doc.partNumber === Number(selectedPart))
-            : listed, [listed, profile.bookmarks, profile.progress, profile.recent, selectedPart]);
+            ? allDocuments.filter((doc) => doc.partNumber === Number(selectedPart))
+            : allDocuments, [allDocuments, profile.bookmarks, profile.progress, profile.recent, selectedPart]);
+  const candidates = useMemo(() => searching ? inFilter : inFilter.filter((doc) => !doc.archived), [inFilter, searching]);
   useEffect(() => {
     if (!normalized || !searchIndex || !searchClientRef.current) {
       setWorkerResults(null);
@@ -938,16 +938,18 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
     shown.focus({ focusVisible: chipPressed.matches(":focus-visible") });
   };
   const showAll = ["Show all lectures", () => setSelectedPart(null)];
+  const onlyArchived = { title: "Nothing to show here", body: "Archived documents stay in the Notebook.", actions: [showAll] };
   const empty = normalized
     ? {
       title: `No matches for “${normalized}”`,
       body: /(^|\s)tag:/i.test(normalized) ? "Tags belong to your own documents; the built-in lectures have none." : selectedPart ? "Nothing in this filter matches. Search all parts, or check the spelling." : "Check the spelling, drop an excluded word or filter, or try a broader concept.",
       actions: [["Clear search", () => setQuery("")], ...(selectedPart ? [["Search all parts", searchAllParts]] : [])],
     }
+    : inFilter.length ? onlyArchived
     : selectedPart === "bookmarks" ? { title: "No bookmarks yet", body: "Tap the bookmark button while reading to keep a lecture here.", actions: [showAll] }
       : selectedPart === "progress" ? { title: "Nothing in progress", body: "Lectures you have started but not finished appear here.", actions: [showAll] }
         : selectedPart === "recent" ? { title: "No lectures opened yet", body: "Lectures you open appear here, most recent first.", actions: [showAll] }
-          : { title: "Nothing to show here", body: "Archived documents stay in the Notebook.", actions: [showAll] };
+          : onlyArchived;
 
   return (
     <div className="page library-page">
