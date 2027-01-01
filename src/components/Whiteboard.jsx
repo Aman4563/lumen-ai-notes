@@ -38,7 +38,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { getData, normalizeBoardDocument, updateDataGuarded } from "../lib/db";
+import ReadFailure from "./ReadFailure.jsx";
+import { useSaveRetry } from "../hooks/useSaveRetry.js";
+import { getData, normalizeBoardDocument } from "../lib/db";
+import { boardSaver, createBoardDraft, draftBusy, draftChanged } from "../lib/boardSaver.js";
 import { createId } from "../lib/id.js";
 import { boardPageToSvg } from "../lib/boardSvg.js";
 import { exportBoardDocument, mergeImportedPages, parseBoardInterchange } from "../lib/boardInterchange.js";
@@ -445,19 +448,14 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   const drawingRef = useRef(null);
   const movingRef = useRef(null);
   const saveTimerRef = useRef(null);
-  const saveQueueRef = useRef(Promise.resolve());
-  const saveSequenceRef = useRef(0);
   const signalBoardSyncRef = useRef(() => {});
   const boardWriterIdRef = useRef(createId());
-  const replacementBlockedRef = useRef(false);
-  const profileGenerationRef = useRef("");
   const knownConflictIdsRef = useRef(new Set());
-  const boardRef = useRef(null);
-  if (!boardRef.current) boardRef.current = createBoard();
-  const boardBaseRef = useRef(boardRef.current);
-  const loadedDocumentRef = useRef("");
+  // The board on the screen as the saves see it; without a document until it was read.
+  const draftRef = useRef(null);
+  if (!draftRef.current) draftRef.current = createBoardDraft("", createBoard());
   const historyRef = useRef({ past: [], future: [] });
-  const [board, setBoard] = useState(boardRef.current);
+  const [board, setBoard] = useState(draftRef.current.board);
   const [historyCounts, setHistoryCounts] = useState({ past: 0, future: 0 });
   const [tool, setTool] = useState("pen");
   const [color, setColor] = useState(inks[0].value);
@@ -509,9 +507,13 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   const [pendingText, setPendingText] = useState(null);
   const [renamingPage, setRenamingPage] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(1);
+  const [readFailure, setReadFailure] = useState(null);
+  const unreadable = !loaded && readFailure?.documentId === documentId;
   const [saveStatus, setSaveStatus] = useState("saved");
+  const [saveRetry, saveAttempt] = useSaveRetry();
 
-  boardRef.current = board;
+  useLayoutEffect(() => { draftRef.current.board = board; }, [board]);
   const activePage = useMemo(() => board.pages.find((page) => page.id === board.activePageId) || board.pages[0], [board]);
   const objects = activePage?.objects || [];
   const activePageSize = activePage?.size;
@@ -560,94 +562,44 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
     if (unseen.length) notify?.("Concurrent whiteboard work was merged; conflicting edits were preserved on the board.", "warning", 6500);
   }, [notify]);
 
-  const persistBoard = useCallback((targetDocumentId, localSnapshot, baseSnapshot, sequence = 0) => {
-    if (replacementBlockedRef.current) return Promise.resolve(null);
-    let mergeConflicts = [];
-    saveQueueRef.current = saveQueueRef.current
-      .catch(() => {})
-      .then(() => {
-        if (replacementBlockedRef.current) return null;
-        return updateDataGuarded(
-          `board:${targetDocumentId}`,
-          "profile",
-          (storedProfile) => (
-            (storedProfile?.syncMeta?.generation || "") === profileGenerationRef.current
-            && !(storedProfile?.deletedCustomDocumentIds || []).includes(targetDocumentId)
-            && (!targetDocumentId.startsWith("custom/") || (storedProfile?.customDocuments || []).some((document) => document.id === targetDocumentId))
-          ),
-          (stored) => {
-          // The check inside the transaction fences a save that was queued
-          // before a reset/restore but began after the replacement event.
-          if (replacementBlockedRef.current) {
-            const error = new Error("Whiteboard save cancelled by data replacement");
-            error.name = "BoardReplacementAbort";
-            throw error;
-          }
-          const result = mergeBoardVersions(baseSnapshot, localSnapshot, stored, {
-            writerId: boardWriterIdRef.current,
-          });
-          mergeConflicts = result.conflicts;
-          return result.board;
-          },
-        ).then((result) => {
-          if (!result.applied) {
-            replacementBlockedRef.current = true;
-            clearTimeout(saveTimerRef.current);
-            saveSequenceRef.current += 1;
-            return null;
-          }
-          return result.value;
-        });
-      })
-      .then((committedValue) => {
-        if (!committedValue || replacementBlockedRef.current) return committedValue;
-        const committed = normalizeBoardDocument(committedValue);
-        signalBoardSyncRef.current(targetDocumentId, committed);
-        if (loadedDocumentRef.current !== targetDocumentId) return committed;
-
-        const current = boardRef.current;
-        boardBaseRef.current = committed;
-        reportBoardConflicts(mergeConflicts);
-        if (boardPayloadEqual(current, localSnapshot)) {
-          boardRef.current = committed;
-          setBoard(committed);
-          if (!sequence || sequence === saveSequenceRef.current) setSaveStatus("saved");
-          return committed;
-        }
-
-        const rebased = mergeBoardVersions(localSnapshot, current, committed, {
-          advanceRevision: false,
-          writerId: boardWriterIdRef.current,
-        });
-        boardRef.current = rebased.board;
-        setBoard(rebased.board);
-        reportBoardConflicts(rebased.conflicts);
-        return committed;
-      })
-      .catch((error) => {
-        if (replacementBlockedRef.current) return;
-        if (loadedDocumentRef.current === targetDocumentId && (!sequence || sequence === saveSequenceRef.current)) {
-          setSaveStatus("error");
-          notify?.(error instanceof StorageBudgetError
-            ? `${learnerErrorText(error)} This board change remains visible only in the current tab until ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "storage access recovers" : "you reduce local data"}.`
-            : "Whiteboard changes could not be saved. Keep this tab open and retry after checking browser storage.", "error", 9000);
-        }
-      });
-    return saveQueueRef.current;
-  }, [notify, reportBoardConflicts]);
+  const persistBoard = useCallback((draft) => {
+    // Null: a save of this board waits already and will take the latest drawing.
+    boardSaver.save(draft, boardWriterIdRef.current)?.then(({ committed, conflicts }) => {
+      if (draft.left) return;
+      if (committed) signalBoardSyncRef.current(draft.documentId, committed);
+      if (draft.stopped) {
+        clearTimeout(saveTimerRef.current);
+        return;
+      }
+      saveRetry.saved();
+      reportBoardConflicts(conflicts);
+      if (committed) setBoard(draft.board);
+      if (!draftChanged(draft) && !draftBusy(draft)) setSaveStatus("saved");
+    }).catch((error) => {
+      if (draft.stopped || draft.queued || draft.left) return;
+      if (!draftChanged(draft)) {
+        // What could not be saved has been undone meanwhile.
+        saveRetry.saved();
+        setSaveStatus("saved");
+        return;
+      }
+      setSaveStatus("error");
+      // One message for one failure, not one for every new try.
+      if (!saveRetry.failing) notify?.(error instanceof StorageBudgetError
+        ? `${learnerErrorText(error)} This board change remains visible only in the current tab until ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "storage access recovers" : "you reduce local data"}.`
+        : "Your drawing could not be saved in this browser. It stays in this tab, so keep it open. Lumen tries again by itself.", "error", 9000);
+      saveRetry.failed();
+    });
+  }, [notify, reportBoardConflicts, saveRetry]);
 
   useEffect(() => {
     const onProfileReplacement = (event) => {
-      if (event.detail?.phase === "cancel") {
-        replacementBlockedRef.current = false;
-        // Re-trigger the normal debounce if a failed replacement left local
-        // whiteboard work dirty.
-        setBoard((current) => ({ ...current }));
-        return;
-      }
-      replacementBlockedRef.current = true;
-      clearTimeout(saveTimerRef.current);
-      saveSequenceRef.current += 1;
+      const draft = draftRef.current;
+      draft.stopped = event.detail?.phase !== "cancel";
+      // Re-trigger the normal debounce if a failed replacement left local
+      // whiteboard work dirty.
+      if (!draft.stopped) setBoard((current) => ({ ...current }));
+      else clearTimeout(saveTimerRef.current);
     };
     window.addEventListener(PROFILE_REPLACEMENT_EVENT, onProfileReplacement);
     return () => window.removeEventListener(PROFILE_REPLACEMENT_EVENT, onProfileReplacement);
@@ -655,47 +607,60 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
 
   useEffect(() => {
     let active = true;
-    loadedDocumentRef.current = "";
+    const boardWriterId = boardWriterIdRef.current;
+    draftRef.current = createBoardDraft("", draftRef.current.board);
+    saveRetry.saved();
     setLoaded(false);
     setSelectedId("");
-    Promise.all([getData(`board:${documentId}`), getData("profile")])
+    // Until the board is really read, what is kept for it is only claimed: the
+    // empty board on the screen must never take its place.
+    boardSaver.returnTo(documentId)
+      .then(() => Promise.all([getData(`board:${documentId}`), getData("profile")]))
       .then(([saved, storedProfile]) => {
         if (!active) return;
-        profileGenerationRef.current = storedProfile?.syncMeta?.generation || "";
-        const normalized = normalizeBoardDocument(saved);
-        setBoard(normalized);
-        boardRef.current = normalized;
-        boardBaseRef.current = normalized;
-        knownConflictIdsRef.current = new Set(normalized.syncMeta.conflicts.map((conflict) => conflict.id));
+        const draft = boardSaver.open(documentId, saved, storedProfile);
+        draftRef.current = draft;
+        setBoard(draft.board);
+        setSaveStatus(draft.failed ? "error" : draftChanged(draft) ? "saving" : "saved");
+        knownConflictIdsRef.current = new Set(draft.base.syncMeta.conflicts.map((conflict) => conflict.id));
+        reportBoardConflicts(draft.board.syncMeta.conflicts);
         historyRef.current = { past: [], future: [] };
         syncHistoryCounts();
+        setLoaded(true);
       })
       .catch(() => {
         if (!active) return;
+        // Not loaded, so nothing is saved for this board: an empty one must
+        // not stand in for a drawing that could not be read.
         const empty = createBoard();
         setBoard(empty);
-        boardRef.current = empty;
-        boardBaseRef.current = empty;
-        notify?.("The saved whiteboard could not be restored.", "error");
-      })
-      .finally(() => {
-        if (active) {
-          loadedDocumentRef.current = documentId;
-          setLoaded(true);
-        }
+        draftRef.current = createBoardDraft("", empty);
+        boardSaver.leave(documentId, boardWriterId);
+        setReadFailure((current) => ({ documentId, attempt: readAttempt, failures: current?.documentId === documentId ? current.failures + 1 : 1 }));
       });
-    return () => { active = false; };
-  }, [documentId, notify]);
+    return () => {
+      active = false;
+      boardSaver.leave(documentId, boardWriterId);
+    };
+  }, [documentId, readAttempt, reportBoardConflicts, saveRetry]);
+
+  // The button that was pressed is gone; the keyboard goes on in the drawing.
+  useEffect(() => {
+    if (!loaded || !readFailure) return;
+    setReadFailure(null);
+    if (readFailure.documentId === documentId) canvasRef.current?.focus({ preventScroll: true });
+  }, [documentId, loaded, readFailure]);
 
   useEffect(() => {
-    if (!loaded || loadedDocumentRef.current !== documentId || replacementBlockedRef.current) return undefined;
+    const draft = draftRef.current;
+    if (!loaded || draft.documentId !== documentId || draft.stopped) return undefined;
     let active = true;
     let reading = false;
     let pending = false;
     let channel;
 
     const readLatestBoard = async () => {
-      if (replacementBlockedRef.current) return;
+      if (draft.stopped) return;
       if (reading) {
         pending = true;
         return;
@@ -705,23 +670,21 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
         do {
           pending = false;
           const storedValue = await getData(`board:${documentId}`);
-          if (!active || replacementBlockedRef.current || !storedValue || loadedDocumentRef.current !== documentId) continue;
+          if (!active || draft.stopped || !storedValue) continue;
           const remote = normalizeBoardDocument(storedValue);
-          const base = boardBaseRef.current;
+          const { base, board: current } = draft;
           if (boardPayloadEqual(base, remote) && remote.syncMeta.revision <= (base.syncMeta?.revision || 0)) continue;
-          const current = boardRef.current;
-          const localDirty = !boardPayloadEqual(current, base);
-          boardBaseRef.current = remote;
+          const localDirty = draftChanged(draft);
+          draft.base = remote;
           if (!localDirty) {
-            boardRef.current = remote;
+            draft.board = remote;
             setBoard(remote);
-            setSaveStatus("saved");
           } else {
             const rebased = mergeBoardVersions(base, current, remote, {
               advanceRevision: false,
               writerId: boardWriterIdRef.current,
             });
-            boardRef.current = rebased.board;
+            draft.board = rebased.board;
             setBoard(rebased.board);
             reportBoardConflicts(rebased.conflicts);
           }
@@ -774,32 +737,41 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   }, [documentId, loaded, reportBoardConflicts]);
 
   useEffect(() => {
-    if (!loaded || loadedDocumentRef.current !== documentId || replacementBlockedRef.current) return undefined;
+    const draft = draftRef.current;
+    if (!loaded || draft.documentId !== documentId || draft.stopped) return undefined;
     clearTimeout(saveTimerRef.current);
-    if (boardPayloadEqual(board, boardBaseRef.current)) {
+    if (boardPayloadEqual(board, draft.base)) {
+      if (draftBusy(draft)) {
+        // The store may still get what was undone here. When that save ends,
+        // the status follows, or the board is saved once more.
+        setSaveStatus("saving");
+        return undefined;
+      }
       setSaveStatus("saved");
+      saveRetry.saved();
+      boardSaver.undone(draft);
       return undefined;
     }
-    const sequence = ++saveSequenceRef.current;
-    setSaveStatus("saving");
-    saveTimerRef.current = setTimeout(() => {
-      persistBoard(documentId, board, boardBaseRef.current, sequence);
-    }, 350);
+    if (!saveRetry.failing) setSaveStatus("saving");
+    saveTimerRef.current = setTimeout(() => persistBoard(draft), 350);
     return () => clearTimeout(saveTimerRef.current);
-  }, [board, documentId, loaded, persistBoard]);
+  }, [board, documentId, loaded, persistBoard, saveAttempt, saveRetry]);
 
   useEffect(() => {
     const flush = () => {
-      if (replacementBlockedRef.current || !loaded || loadedDocumentRef.current !== documentId) return;
+      const draft = draftRef.current;
+      if (!loaded || draft.documentId !== documentId || draft.stopped) return;
       clearTimeout(saveTimerRef.current);
-      const current = boardRef.current;
-      const base = boardBaseRef.current;
-      if (!boardPayloadEqual(current, base)) persistBoard(documentId, current, base);
+      if (draftChanged(draft)) persistBoard(draft);
     };
     const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
     window.addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", onVisibility);
-    return () => { window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", onVisibility); flush(); };
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
+    };
   }, [documentId, loaded, persistBoard]);
 
   // Legacy and imported pages without a size adopt the canvas they are first
@@ -808,7 +780,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   // portrait drawing's aspect. Empty pages adopt on their first edit instead,
   // so merely opening a lecture's board never creates a stored record.
   useEffect(() => {
-    if (!loaded || loadedDocumentRef.current !== documentId || replacementBlockedRef.current) return;
+    if (!loaded || draftRef.current.documentId !== documentId || draftRef.current.stopped) return;
     if (!board.pages.some((page) => !page.size && page.objects.length)) return;
     if (isShortViewport()) return;
     const size = measuredCanvasSize();
@@ -1018,7 +990,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
           center,
           startPointerAngle: Math.atan2((point.y - center.y) * size.height, (point.x - center.x) * size.width),
           startRotation: target.rotation || 0,
-          before: boardRef.current,
+          before: draftRef.current.board,
           rotated: false,
         };
         return;
@@ -1037,7 +1009,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
             rotation: target.rotation || 0,
             center,
             originalPoints: target.points.map((item) => ({ ...item })),
-            before: boardRef.current,
+            before: draftRef.current.board,
             resized: false,
           };
           return;
@@ -1062,7 +1034,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
           // The whole group's extent limits the move (BOARD-5).
           limits: translationLimits(movable, size),
           originals: new Map(movable.map((object) => [object.id, object.points])),
-          before: boardRef.current,
+          before: draftRef.current.board,
           moved: false,
         };
       }
@@ -1545,7 +1517,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
     // An open in-page select picker (issue #92) focuses its <option>, so the
     // select is matched as an ancestor, not only as the target.
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.closest?.("select") || target?.isContentEditable) return;
-    if (pendingText || renamingPage || target?.closest?.('[role="dialog"], [aria-modal="true"], [role="menu"]') || document.querySelector('[aria-modal="true"]')) return;
+    if (unreadable || pendingText || renamingPage || target?.closest?.('[role="dialog"], [aria-modal="true"], [role="menu"]') || document.querySelector('[aria-modal="true"]')) return;
     const canvas = canvasRef.current;
     const onCanvas = target === canvas;
     if (!onCanvas && target !== document.body && target !== document.documentElement && !rootRef.current?.contains(target)) return;
@@ -1795,7 +1767,7 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   const boardFileRef = useRef(null);
   const exportToggleRef = useRef(null);
   const exportBoardJson = () => {
-    const envelope = exportBoardDocument(boardRef.current, { title: documentTitle });
+    const envelope = exportBoardDocument(draftRef.current.board, { title: documentTitle });
     const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -1943,22 +1915,22 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
   ].map(([key, label, title, Icon, action]) => <button key={key} onClick={fromPanel(action)} aria-label={label} title={title} type="button"><Icon size={17} />{withLabel && <span>{label}</span>}</button>);
 
   return <section ref={rootRef} className={`board-view advanced-board${compact ? " board-compact" : ""}`} aria-label={`Whiteboard for ${documentTitle}`}>
-    <header className="board-header"><div><span className="eyebrow">Linked whiteboard · {activePage.name}</span><h1 ref={titleRef} title={documentTitle}>{documentTitle}</h1></div><div className="board-header-actions"><input ref={boardFileRef} type="file" accept="application/json,.json" hidden onChange={importBoardJson} /><button className="button ghost board-import" onClick={() => boardFileRef.current?.click()} aria-label="Import a board JSON file" title="Import a board JSON file" type="button"><Import size={16} /><span>Import</span></button><div className="board-menu"><button ref={exportToggleRef} className="button secondary board-export-toggle" data-board-toggle="export" onClick={() => togglePanel("export")} aria-haspopup="menu" aria-expanded={openPanel === "export"} aria-controls="board-export-menu" title="Export this page or the whole board" type="button"><Download size={17} /><span>Export</span><ChevronDown size={15} /></button><div id="board-export-menu" className="board-menu-list" data-board-panel="export" role="menu" aria-label="Export" hidden={openPanel !== "export"} onKeyDown={onMenuKeyDown}><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoard)} type="button"><ImageIcon size={18} /><span><strong>PNG image</strong><small>This page, high resolution</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportSvg)} type="button"><Shapes size={18} /><span><strong>SVG image</strong><small>This page, scalable vector</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoardJson)} type="button"><FileJson size={18} /><span><strong>Board JSON</strong><small>Every page, re-importable</small></span></button></div></div></div></header>
+    <header className="board-header"><div><span className="eyebrow">Linked whiteboard · {activePage.name}</span><h1 ref={titleRef} title={documentTitle}>{documentTitle}</h1></div><div className="board-header-actions" inert={unreadable}><input ref={boardFileRef} type="file" accept="application/json,.json" hidden onChange={importBoardJson} /><button className="button ghost board-import" onClick={() => boardFileRef.current?.click()} aria-label="Import a board JSON file" title="Import a board JSON file" type="button"><Import size={16} /><span>Import</span></button><div className="board-menu"><button ref={exportToggleRef} className="button secondary board-export-toggle" data-board-toggle="export" onClick={() => togglePanel("export")} aria-haspopup="menu" aria-expanded={openPanel === "export"} aria-controls="board-export-menu" title="Export this page or the whole board" type="button"><Download size={17} /><span>Export</span><ChevronDown size={15} /></button><div id="board-export-menu" className="board-menu-list" data-board-panel="export" role="menu" aria-label="Export" hidden={openPanel !== "export"} onKeyDown={onMenuKeyDown}><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoard)} type="button"><ImageIcon size={18} /><span><strong>PNG image</strong><small>This page, high resolution</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportSvg)} type="button"><Shapes size={18} /><span><strong>SVG image</strong><small>This page, scalable vector</small></span></button><button role="menuitem" tabIndex={-1} onClick={() => runMenuAction(exportBoardJson)} type="button"><FileJson size={18} /><span><strong>Board JSON</strong><small>Every page, re-importable</small></span></button></div></div></div></header>
 
-    <div className="board-pagebar">
+    <div className="board-pagebar" inert={unreadable}>
       <div className="board-page-controls"><Files size={17} aria-hidden="true" /><select className="ui-select ui-select--sm" value={activePage.id} onChange={(event) => switchPage(event.target.value)} aria-label="Current whiteboard page">{board.pages.map((page, index) => <option value={page.id} key={page.id}>{index + 1}. {page.name}</option>)}</select><span>{activePageIndex + 1}/{board.pages.length}</span>{compact ? panelToggle("page", "Page and view options", <Ellipsis size={19} />, { title: "Rename, add, duplicate, delete, or clear pages; snap, zoom, and background" }) : <>{pageActionButtons(false)}{clearButton(false)}</>}</div>
       {compact ? !shortViewport && <div className="tool-segment board-history">{historyButtons}</div> : <div className="board-pagebar-end">{zoomGroup}{backgroundsGroup(false)}</div>}
       {compact && <div id="board-page-panel" className="board-popover board-page-panel" data-board-panel="page" role="group" aria-label="Page and view options" hidden={openPanel !== "page"}><div className="board-popover-tools board-popover-list">{pageActionButtons(true)}{clearButton(true)}</div><div className="board-popover-tools">{snapButton(true)}</div>{zoomGroup}{backgroundsGroup(true)}</div>}
     </div>
 
     {compact
-      ? <div ref={toolbarRef} className="board-toolbar" role="toolbar" aria-label="Whiteboard tools"><div className="board-toolbar-scroll">
+      ? <div ref={toolbarRef} className="board-toolbar" inert={unreadable} role="toolbar" aria-label="Whiteboard tools"><div className="board-toolbar-scroll">
         <div className="tool-segment board-primary-tools">{["select", "pen", "marker", "eraser"].map((id) => toolButton(id))}{panelToggle("shapes", shapeActive ? `Shapes, ${TOOL_DEFS[tool].name} selected` : "Shapes", <><ShapeToggleIcon size={19} /><ChevronDown className="board-toggle-caret" size={11} /></>, { active: shapeActive, title: "Line, rectangle, ellipse, arrow" })}{toolButton("text")}{toolButton("sticky")}{panelToggle("style", "Ink color and size", <span className={`board-ink-preview${activeInk ? "" : " mixed"}`} style={{ "--swatch": activeInk || color }} />)}</div>{shortViewport && <div className="tool-segment board-history">{historyButtons}</div>}
       </div>
         <div id="board-shapes-panel" className="board-popover" data-board-panel="shapes" role="group" aria-label="Shapes" hidden={openPanel !== "shapes"}><div className="board-popover-tools">{["line", "rectangle", "ellipse", "arrow"].map((id) => toolButton(id, true))}</div></div>
         <div id="board-style-panel" className="board-popover" data-board-panel="style" role="group" aria-label="Ink color and size" hidden={openPanel !== "style"}>{inkControls}</div>
       </div>
-      : <div ref={toolbarRef} className="board-toolbar" role="toolbar" aria-label="Whiteboard tools"><div className="board-toolbar-scroll">
+      : <div ref={toolbarRef} className="board-toolbar" inert={unreadable} role="toolbar" aria-label="Whiteboard tools"><div className="board-toolbar-scroll">
         <div className="tool-segment">{["select", "pen", "marker", "eraser"].map((id) => toolButton(id))}</div>
         <div className="tool-segment shape-tools">{["line", "rectangle", "ellipse", "arrow", "text", "sticky"].map((id) => toolButton(id))}</div>
         {inkControls}
@@ -1967,13 +1939,14 @@ export default function Whiteboard({ documentId, documentTitle, notify }) {
       </div></div>}
 
     <div className={`board-canvas-wrap background-${board.background}`} ref={containerRef}>
-      {!loaded && <div className="board-loading"><RotateCcw className="spin" size={22} /> Restoring every page…</div>}
+      {unreadable && <div className="board-unreadable"><ReadFailure failures={readFailure.failures} trying={readAttempt > readFailure.attempt} onRetry={() => setReadAttempt((attempt) => attempt + 1)} heading="h2" /></div>}
+      {!loaded && !unreadable && <div className="board-loading"><RotateCcw className="spin" size={22} /> Restoring every page…</div>}
       <canvas ref={backdropRef} className="board-canvas-backdrop" aria-hidden="true" />
-      <canvas ref={canvasRef} className={`board-canvas tool-${tool}${spacePanning ? " panning" : ""}`} tabIndex="0" aria-label={`${activePage.name} drawing surface. Active tool: ${TOOL_DEFS[tool].name}`} aria-describedby={helpId} onPointerDown={startDrawing} onPointerMove={continueDrawing} onPointerUp={finishDrawing} onPointerCancel={finishDrawing} onClick={handleCanvasClick} />
+      <canvas ref={canvasRef} className={`board-canvas tool-${tool}${spacePanning ? " panning" : ""}`} inert={unreadable} tabIndex="0" aria-label={`${activePage.name} drawing surface. Active tool: ${TOOL_DEFS[tool].name}`} aria-describedby={helpId} onPointerDown={startDrawing} onPointerMove={continueDrawing} onPointerUp={finishDrawing} onPointerCancel={finishDrawing} onClick={handleCanvasClick} />
       {selectedObjects.length > 0 && <div className={`board-selection-actions placement-${selectionPlacement}`} role="toolbar" aria-label="Selection actions">{editableSelection && <button onClick={() => openEditor(selectedObject)} aria-label={selectedObject.tool === "sticky" ? "Edit sticky note" : "Edit text"} title="Edit (Enter or double-click)" type="button"><PencilLine size={18} /></button>}<button onClick={bringForward} disabled={allLocked} aria-label="Bring selection forward" title="Bring forward" type="button"><ArrowUpToLine size={18} /></button><button onClick={sendBackward} disabled={allLocked} aria-label="Send selection backward" title="Send backward" type="button"><ArrowDownToLine size={18} /></button><button className={allLocked ? "active" : ""} onClick={toggleLockSelected} aria-label={allLocked ? "Unlock selection" : "Lock selection"} title={allLocked ? "Unlock (allow edits again)" : "Lock (prevent accidental edits)"} type="button">{allLocked ? <Lock size={18} /> : <LockOpen size={18} />}</button><button onClick={duplicateSelected} aria-label="Duplicate selected object" title="Duplicate selection" type="button"><Copy size={18} /></button><button onClick={deleteSelected} aria-label="Delete selected object" title="Delete selection (Delete)" type="button"><Trash2 size={18} /></button></div>}
       <p id={helpId} className="visually-hidden">Tab and Shift+Tab select objects; arrow keys move the selection, Enter edits text, Delete removes it, and Escape deselects.</p>
     </div>
-    <p className="board-hint"><strong>{hintText}</strong><span>{visibleObjectCount} object{visibleObjectCount === 1 ? "" : "s"} · {board.pages.length} page{board.pages.length === 1 ? "" : "s"} · <span role="status">{saveStatus === "saving" ? "Saving…" : saveStatus === "error" ? "Save failed" : "Saved"}</span></span></p>
+    {!unreadable && <p className="board-hint"><strong>{hintText}</strong><span>{loaded && draftRef.current.documentId === documentId ? <>{visibleObjectCount} object{visibleObjectCount === 1 ? "" : "s"} · {board.pages.length} page{board.pages.length === 1 ? "" : "s"} · <span role="status">{saveStatus === "saving" ? "Saving…" : saveStatus === "error" ? "Not saved yet. Lumen tries again by itself." : "Saved"}</span></> : "Opening…"}</span></p>}
     <p className="visually-hidden" role="status">{announcement}</p>
     <section className="visually-hidden" aria-label="Whiteboard keyboard shortcuts"><dl>{BOARD_SHORTCUTS.map(([keys, action]) => <div key={keys}><dt>{keys}</dt><dd>{action}</dd></div>)}</dl></section>
     <TextEntryDialog key={pendingText ? `${pendingText.mode}-${pendingText.id || "new"}` : "closed"} pending={pendingText} onClose={() => setPendingText(null)} onSubmit={submitText} />

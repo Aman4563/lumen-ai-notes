@@ -1222,7 +1222,7 @@ export default function Reader({
             {drawer === "notes" ? (
               <div className="personal-note-panel">
                 <textarea ref={personalNoteRef} id="reader-personal-note" value={personalNote} onChange={(event) => onPersonalNote(event.target.value)} placeholder="Capture questions, explanations, interview insights, or links…" aria-label="Personal notes for this lecture" />
-                <span role={saveStatus === "error" ? "alert" : "status"}>{saveStatus === "saving" ? "Saving on this device…" : saveStatus === "error" ? "Could not save—export a backup and check storage." : "Saved on this device."}</span>
+                <span role={saveStatus === "error" ? "alert" : "status"}>{saveStatus === "saving" ? "Saving on this device…" : saveStatus === "error" ? "Not saved yet. Keep this tab open: Lumen tries again by itself. You can also export a backup." : "Saved on this device."}</span>
               </div>
             ) : drawer === "annotations" ? (
               <div className="reader-annotation-list">
