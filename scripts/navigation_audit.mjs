@@ -964,6 +964,34 @@ const lowActionsChecks = async ([width, height, text]) => {
   });
 };
 
+// Names that share one row stand apart and inside it, beside whole icons: the
+// bottom bar, the tools of a selection and the tabs of the lecture's panel, at
+// 320px and with 200% text too.
+const rowChecks = async ([width, height, text]) => {
+  const at = `A lecture at ${width} x ${height}px${text ? ` with ${text} text` : ""}`;
+  await visit(at, width, null, async (page) => {
+    await page.setViewport({ width, height, deviceScaleFactor: 1, isMobile: width < 900, hasTouch: width < 900 });
+    await lectureAt(page, chapters[0]);
+    if (text) await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, text);
+    await selectParagraph(page);
+    await settled(page, at);
+    for (const row of [width > 980 ? ".side-panel-tabs" : ".bottom-nav", ".selection-toolbar"]) {
+      const crowded = await page.$eval(row, (node) => {
+        const frame = node.getBoundingClientRect();
+        const names = [...node.querySelectorAll("button")].map((button) => {
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const box = range.getBoundingClientRect();
+          return { name: button.textContent.trim(), left: box.left, right: box.right, icon: [...button.querySelectorAll("svg")].find((svg) => svg.checkVisibility())?.getBoundingClientRect().width ?? 99 };
+        });
+        return names.filter((name, index) => name.left < frame.left + 3 || name.right > frame.right - 3 || name.icon < 12 || name.left - (names[index - 1]?.right ?? -99) < 6)
+          .map(({ name, left, right, icon }) => `${name} ${Math.round(left)}–${Math.round(right)}, icon ${Math.round(icon)}px`);
+      });
+      same(crowded.join("; "), "", `${at}: names in ${row} that touch or leave it`);
+    }
+  });
+};
+
 // The review center before the first card, with one that is put away, and
 // with a deck: what it shows, and that its words hold.
 const REVIEW_TILES = [".review-hero", ".review-stat-grid", ".review-analytics"];
@@ -1159,6 +1187,7 @@ try {
   }
   for (const screen of [[1440, 900], [768, 1024]]) await firstScreenChecks(screen);
   for (const screen of [[1440, 420], [844, 390], [390, 844, "200%"], [320, 568, "200%"]]) await lowActionsChecks(screen);
+  for (const screen of [[320, 844], [390, 844], [390, 844, "200%"], [320, 568, "200%"], [1440, 900]]) await rowChecks(screen);
   for (const screen of [[320, 844], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) await broadSearchChecks(screen);
 } finally {
   await browser.close();

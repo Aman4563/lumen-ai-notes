@@ -1228,8 +1228,8 @@ try {
           "preset label": [panelNode.querySelector(".speech-preset-row button"), 12],
           "sleep chip": [panelNode.querySelector(".speech-sleep-row[role='radiogroup'] button"), 12],
           "playlist label": [panelNode.querySelector(".speech-autoadvance-row .setting-toggle span"), 12],
-          "preset multiplier": [panelNode.querySelector(".speech-preset-row button span"), 11],
-          "Ready badge": [panelNode.querySelector(".speech-scope-grid button span"), 11],
+          "preset multiplier": [panelNode.querySelector(".speech-preset-row button span"), 12],
+          "Ready badge": [panelNode.querySelector(".speech-scope-grid button span"), 12],
         };
         return {
           short: Object.entries(controls).filter(([, node]) => !node || height(node) < 44).map(([name, node]) => `${name} ${node ? height(node) : "missing"}px`),

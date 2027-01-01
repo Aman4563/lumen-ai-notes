@@ -35,7 +35,7 @@
   color: var(--ink-soft, #566078);
   background: var(--paper-3, #f0eee7);
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
   text-transform: capitalize;
 }
@@ -174,7 +174,7 @@
 
 .ai-tutor__explain-mistake small {
   color: var(--ink-soft, #566078);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
 }
 
 /* The score once every question is checked. */
@@ -244,7 +244,7 @@
 .ai-tutor__feedback h5 {
   margin: 0 0 4px;
   color: var(--ink-soft, #566078);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 780;
   letter-spacing: 0.02em;
 }
