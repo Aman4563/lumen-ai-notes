@@ -1,4 +1,5 @@
 /** What Home says about the curriculum and about the learner's own work. */
+import { numberedName } from "./lectureLabel.js";
 
 const COMPLETED = 0.96;
 const isChapter = (document) => document.source === "builtin" && document.partNumber > 0 && !document.isIndex;
@@ -32,3 +33,14 @@ export const studyPulse = (profile, documents) => {
 
 /** Any card or mistake ever, so the tiles stay once reviewing has begun. */
 export const hasReviewWork = (profile) => listOf(profile?.reviewItems).length + listOf(profile?.mistakes).length > 0;
+
+/**
+ * What Home's three reading buttons say. One rule for all: only a learner who
+ * has read nothing starts, and the button on the chapter's card names it.
+ */
+export const startLabels = ({ resume, completed }) => {
+  const library = "Browse the library";
+  if (!resume) return { hero: library, card: "Start lecture", tile: library };
+  if (resume.action === "continue") return { hero: "Continue learning", card: "Resume lecture", tile: "Continue" };
+  return { hero: completed > 0 ? "Continue learning" : "Start learning", card: `Open ${numberedName(resume.document.title) || "chapter"}`, tile: library };
+};

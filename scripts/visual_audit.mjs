@@ -465,8 +465,17 @@ const longBoardTitle = async (page, at) => {
     return { x: Math.round(left + width / 2), y: Math.round(top + height / 2) };
   });
   const client = await page.createCDPSession();
-  await client.send("Input.synthesizeScrollGesture", { ...box, yDistance: -4_000, speed: 8_000, gestureSourceType: "touch" });
-  assert(await reached(), `a finger does not reach the end of a very long whiteboard title ${at}`);
+  // Swipes as a finger makes them, from the middle of the title. With Chrome's
+  // own command for one long swipe the title stopped short on GitHub's Linux.
+  const touch = (type, ...touchPoints) => client.send("Input.dispatchTouchEvent", { type, touchPoints });
+  for (let swipe = 0; swipe < 12 && !(await endInView()); swipe += 1) {
+    await touch("touchStart", box);
+    for (let moved = 12; moved <= 96; moved += 12) await touch("touchMove", { x: box.x, y: box.y - moved });
+    await touch("touchEnd");
+  }
+  const atTheEnd = await reached();
+  const where = await page.$eval(".board-header h1", (node) => `${Math.round(node.scrollTop)} of ${node.scrollHeight - node.clientHeight}px`);
+  assert(atTheEnd, `a finger does not reach the end of a very long whiteboard title ${at}: ${where}`);
   await page.$eval(".board-header h1", (node) => { node.scrollTop = 0; });
   // Chrome lets the Tab key into anything that scrolls; Safari needs a tabindex.
   assert(await page.$eval(".board-header h1", (node) => node.getAttribute("tabindex")) === "0", `the Tab key does not stop at a whiteboard title that scrolls ${at}`);

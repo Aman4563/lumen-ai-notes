@@ -2,9 +2,15 @@ import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { startApplicationServer, silentLogger } from "../server/server.mjs";
 
-const audits = ["workflow", "audio", "review", "annotations", "sync", "visual", "controls", "ai-ui", "phone-ai-ui", "mermaid", "chunks", "storage-blocked", "responsive", "a11y"];
-const requested = process.argv.slice(2);
+const audits = ["workflow", "audio", "review", "annotations", "sync", "visual", "controls", "ai-ui", "phone-ai-ui", "mermaid", "chunks", "storage-blocked", "responsive", "a11y", "navigation"];
+const isPart = (argument) => argument.startsWith("--part=");
+const requested = process.argv.slice(2).filter((argument) => !isPart(argument));
 if (requested.some((name) => !audits.includes(name))) throw new Error(`Choose audits from: ${audits.join(", ")}`);
+// "--part=2/3" runs every third audit from the second on. CI runs the parts
+// side by side, and together they always hold the whole list.
+const [, part, parts] = (process.argv.slice(2).find(isPart) ?? "--part=1/1").match(/^--part=(\d+)\/(\d+)$/) ?? [];
+if (!(Number(part) >= 1 && Number(part) <= Number(parts))) throw new Error("Write a part as --part=1/3, --part=2/3 or --part=3/3.");
+const chosen = (requested.length ? requested : audits).filter((_, index) => index % Number(parts) === Number(part) - 1);
 const chromePath = process.env.CHROME_PATH || [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
@@ -26,7 +32,7 @@ try {
   // reported, so a real regression still fails twice while runner stalls do
   // not block unrelated work. LUMEN_BROWSER_RETRIES=0 disables the retry.
   const retries = Math.max(0, Number(process.env.LUMEN_BROWSER_RETRIES ?? 1));
-  for (const name of requested.length ? requested : audits) {
+  for (const name of chosen) {
     const started = Date.now();
     let code = await runAudit(name);
     const attempts = [code === 0];
