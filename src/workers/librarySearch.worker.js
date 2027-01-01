@@ -36,7 +36,7 @@ const upsertBuiltin = (document, body) => {
 
 const upsertCustom = (document) => {
   const normalizedBody = normalize(document.searchText);
-  const metadata = normalize([document.title, document.partTitle, document.description].filter(Boolean).join(" "));
+  const metadata = normalize([document.title, document.description].filter(Boolean).join(" "));
   customs.set(document.id, {
     ...document,
     ...(typeof document.hasCode === "boolean" ? {} : contentCapabilities(document.raw ?? document.searchText)),

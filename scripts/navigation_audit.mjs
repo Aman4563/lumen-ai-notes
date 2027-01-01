@@ -436,17 +436,17 @@ const libraryChecks = async (width) => {
   });
 
   // Archived ones are found by a search, so its count and its chip hold them;
-  // without one, "My uploads" hides them.
+  // without one, "My documents" hides them.
   const documents = ["one", "two", "three"].map((name) => ({ id: `custom/${name}.md`, title: `My note ${name}`, raw: `# My note ${name}\n\nReinforcement learning in my own words.`, archived: name === "three" }));
   await visit(`${at}, own documents`, width, { customDocuments: documents }, async (page) => {
     await openLibraryAt(page);
     await countSays(page, `${contentIndex.length + 3} documents: ${chapters.length} chapters, ${partPages.length} part overviews, 4 guides and 3 of your own`, `${at}: the count with own documents`);
     await search(page, QUERY);
     await countSays(page, results(found(QUERY).length + 3), `${at}: the count of a search that finds own documents`);
-    await pressNamed(page, ".library-facets button", "My uploads 3 results");
-    await countSays(page, "3 results in your uploads", `${at}: the count of own documents`);
+    await pressNamed(page, ".library-facets button", "My documents 3 results");
+    await countSays(page, "3 results in My documents", `${at}: the count of own documents`);
     await press(page, ".search-clear");
-    await countSays(page, "2 documents in your uploads", `${at}: the count of own documents without a search`);
+    await countSays(page, "2 documents in My documents", `${at}: the count of own documents without a search`);
   });
 };
 
@@ -551,7 +551,7 @@ const chipFocusChecks = async (width) => {
     await openLibraryAt(page);
     await search(page, "gradient");
     await countSays(page, results(found("gradient").length + 1), `${at}: the count`);
-    for (const [name, holder] of [["Part 5 ·", "Choose a part"], ["My uploads", "My uploads"], ["Guides", "Guides"]]) {
+    for (const [name, holder] of [["Part 5 ·", "Choose a part"], ["My documents", "My documents"], ["Guides", "Guides"]]) {
       for (const [how, pressIt, ring] of [
         [width < 700 ? "finger" : "mouse", (chip) => (width < 700 ? chip.tap() : chip.click()), ""],
         ["keyboard", (chip) => chip.press("Enter"), " with a ring"],
@@ -1080,6 +1080,68 @@ const mistakeListChecks = async (width) => {
   });
 };
 
+// A group of options is one stop for the Tab key; arrows, Home and End choose
+// in it and take the focus along, as in the theme picker of the settings.
+const optionKeys = async (page, group, where) => {
+  const options = `${group} [role="radio"]`;
+  const state = () => page.$$eval(options, (nodes) => ({ chosen: nodes.findIndex((node) => node.getAttribute("aria-checked") === "true"), focus: nodes.indexOf(document.activeElement), stops: nodes.filter((node) => node.tabIndex === 0).length, count: nodes.length }));
+  await page.$eval(`${options}[aria-checked="true"]`, (node) => node.focus());
+  const { chosen, stops, count } = await state();
+  same(stops, 1, `${where}: how many options the Tab key stops at`);
+  let at = chosen;
+  for (const [key, to] of [["ArrowRight", (chosen + 1) % count], ["ArrowDown", (chosen + 2) % count], ["ArrowUp", (chosen + 1) % count], ["ArrowLeft", chosen], ["End", count - 1], ["ArrowRight", 0], ["ArrowLeft", count - 1], ["Home", 0]]) {
+    await page.keyboard.press(key);
+    await settled(page, where);
+    const now = await state();
+    if (now.chosen !== to || now.focus !== to || now.stops !== 1) {
+      assert(false, `${where}: ${key} from option ${at + 1} of ${count} chose ${now.chosen + 1} with the focus on ${now.focus + 1}, not ${to + 1}`);
+      return;
+    }
+    at = to;
+  }
+};
+
+// A learner's own documents have one name everywhere, and the counts hold
+// what their lists hold.
+const ownDocumentChecks = async (width) => {
+  const at = `The learner's own documents at ${width}px`;
+  const mine = [["one", { collectionId: "k1" }], ["two", {}], ["three", { archived: true }]].map(([name, more]) => ({ id: `custom/${name}.md`, title: `Notes ${name}`, raw: `# Notes ${name}\n\nA gradient in my own words.`, ...more }));
+  await visit(at, width, { customDocuments: mine, collections: [{ id: "k1", name: "Transformers" }] }, async (page) => {
+    await page.evaluate(() => { location.hash = "#/notebook"; });
+    await page.waitForSelector(".notebook-document-row");
+    const tiles = await page.$$eval(".notebook-summary > div", (nodes) => nodes.map((node) => `${node.querySelector("span").textContent} ${node.querySelector("strong").textContent}`));
+    assert(tiles.includes("My documents 2"), `${at}: the notebook counts ${tiles.join(", ")}, its list holds 2`);
+    assert((await page.$$eval(".notebook-section h2", (nodes) => nodes.map((node) => node.textContent))).includes("My documents"), `${at}: their list in the notebook has another name`);
+    const field = await page.$eval(".notebook-search input", (input) => ({ shows: input.placeholder, name: input.getAttribute("aria-label"), whole: input.scrollWidth <= input.clientWidth }));
+    same(`${field.shows} | ${field.name} | ${field.whole}`, "Search the notebook… | Search notebook | true", `${at}: the notebook's search field`);
+    const meta = await page.$$eval(".notebook-document-row .document-card-copy > span", (nodes) => nodes.map((node) => node.textContent.split(" · ")[0]));
+    same(meta.join(" | "), "My document | My document", `${at}: what a card calls one`);
+    same(await wordsOf(page, ".collection-chips button"), "All (2) | Transformers (1) | Archived (1)", `${at}: the chips`);
+    await optionKeys(page, ".collection-chips", `${at}, the chips`);
+    await pressNamed(page, ".collection-chips button", "Archived (1)");
+    await page.waitForFunction(() => document.querySelectorAll(".notebook-document-row").length === 1);
+    await noSidewaysScroll(page, at);
+
+    await openLibraryAt(page);
+    await pressNamed(page, ".filter-row button", "My documents");
+    await countSays(page, "2 documents in My documents", `${at}: the library's count`);
+    await page.evaluate((hash) => { location.hash = hash; }, routeOf("custom/two.md"));
+    await page.waitForFunction(() => document.querySelector(".markdown-body h1")?.textContent.includes("Notes two"));
+    same(await wordsOf(page, ".part-pill"), "My document", `${at}: what the reader calls one`);
+    same(await wordsOf(page, ".reader-crumb > span"), "My documents", `${at}: the reader's bar`);
+  });
+};
+
+const listenKeyChecks = async (width) => {
+  const at = `Listen at ${width}px`;
+  await visit(at, width, null, async (page) => {
+    await lectureAt(page, chapters[0]);
+    await press(page, '.reader-actions [aria-label^="Listen"]');
+    await page.waitForSelector(".speech-popover");
+    for (const group of ["Narration target", "Sleep timer"]) await optionKeys(page, `.speech-popover [aria-label="${group}"]`, `${at}, ${group}`);
+  });
+};
+
 try {
   for (const width of WIDTHS) {
     await homeChecks(width);
@@ -1088,6 +1150,8 @@ try {
     await lectureChecks(width);
     await reviewChecks(width);
     await mistakeListChecks(width);
+    await ownDocumentChecks(width);
+    await listenKeyChecks(width);
   }
   for (const width of [390, 1440]) {
     await chipFocusChecks(width);
@@ -1106,4 +1170,4 @@ if (failures.length) {
   console.error(`Navigation audit failed:\n${failures.map((failure) => `- ${failure}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline and after a lesson that is missing, the menu button tells what waits behind it, and a lecture has three tools above its title, the others in Actions, its editor or the selection, and a bar that says how much is read; and the review center starts with a lecture or a card of one's own, shows figures once there is a card, and reads out every mistake.`);
+console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline and after a lesson that is missing, the menu button tells what waits behind it, and a lecture has three tools above its title, the others in Actions, its editor or the selection, and a bar that says how much is read; and the review center starts with a lecture or a card of one's own, shows figures once there is a card, and holds every mistake; a learner's own documents have one name and one count, and the arrow keys choose in groups of options.`);

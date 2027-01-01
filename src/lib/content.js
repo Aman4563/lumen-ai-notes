@@ -90,7 +90,7 @@ export const makeCustomDocument = ({ id, title, raw, createdAt = new Date().toIS
     searchText: `${title || ""} ${tags.join(" ")} ${stripMarkdown(raw)}`.toLocaleLowerCase(),
     source: "custom",
     partNumber: -1,
-    partTitle: "My uploads",
+    partTitle: "My documents",
     chapterNumber: 0,
     isIndex: false,
     createdAt,

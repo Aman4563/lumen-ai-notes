@@ -33,7 +33,7 @@ test("a filter is named beside the number it leaves", () => {
   assert.equal(count([], { filter: "bookmarks", searching: true }), "0 results in your bookmarks");
   assert.equal(count(inPart.slice(0, 1), { filter: "progress" }), "1 document in your lectures in progress");
   assert.equal(count(inPart, { filter: "recent" }), "9 documents in your recent lectures");
-  assert.equal(count([own("one")], { filter: "uploads" }), "1 document in your uploads");
+  assert.equal(count([own("one")], { filter: "uploads" }), "1 document in My documents");
 });
 
 test("a search of everything says only how much it found, and where it stops", () => {
@@ -56,7 +56,7 @@ test("each number names its Part; own documents, archived ones too, follow the P
   assert.deepEqual(facets, [
     { filter: "5", label: "5 · Classical Supervised Learning", count: 2 },
     { filter: "20", label: "20 · Reinforcement Learning", count: 7 },
-    { filter: "uploads", label: "My uploads", count: 2 },
+    { filter: "uploads", label: "My documents", count: 2 },
     { filter: "guides", label: "Guides", count: 1 },
   ]);
 });
@@ -84,4 +84,12 @@ test("only Part pages named by every whole word move up; every other result keep
     const before = ids(plain, query);
     assert.deepEqual(ids(builtins, query), [...before.filter(named), ...before.filter((id) => !named(id))], query);
   }
+});
+
+test("the name of the learner's list is no word of the documents in it", () => {
+  const groceries = own("groceries", { partTitle: "My documents", searchText: "milk and bread" });
+  const ranking = own("ranking", { partTitle: "My documents", searchText: "how often a word is in the documents" });
+  assert.deepEqual(searchDocuments([groceries, ranking], "documents").map((doc) => doc.id), [ranking.id]);
+  assert.deepEqual(searchDocuments([groceries, ranking], "milk -documents").map((doc) => doc.id), [groceries.id]);
+  assert.equal(searchDocuments([groceries, ranking], "part:documents").length, 2);
 });

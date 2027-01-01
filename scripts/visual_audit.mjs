@@ -374,7 +374,7 @@ const openOwnNote = async (page, markdown) => {
   await page.waitForSelector(".notebook-document-row", { timeout: 10_000 });
   await page.evaluate(() => { location.hash = "#/library"; });
   await page.waitForSelector(".filter-row button");
-  await page.$$eval(".filter-row button", (buttons) => buttons.find((button) => button.textContent.trim() === "My uploads").click());
+  await page.$$eval(".filter-row button", (buttons) => buttons.find((button) => button.textContent.trim() === "My documents").click());
   await page.waitForFunction(() => document.querySelectorAll(".library-page .document-card").length === 1, { timeout: 5_000 });
 };
 

@@ -45,7 +45,7 @@ test("a Part's own page, a guide and a learner's note claim no chapter", () => {
     assert.equal(lectureLabel(doc), `Part ${doc.partNumber}`, doc.id);
   }
   assert.equal(lectureLabel({ partNumber: 0, partTitle: "Curriculum guides", title: "Chapter 3 — a guide" }), "Curriculum guides");
-  assert.equal(lectureLabel({ partNumber: -1, partTitle: "My uploads", title: "Chapter 3 — my own" }), "My uploads");
+  assert.equal(lectureLabel({ partNumber: -1, partTitle: "My documents", title: "Chapter 3 — my own" }), "My documents");
 });
 
 test("a title that only sounds like one has no number to show", () => {

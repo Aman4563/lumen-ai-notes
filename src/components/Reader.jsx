@@ -1019,7 +1019,7 @@ export default function Reader({
     const fileHtml = documentToStandaloneHtml({
       title: document.title,
       renderedHtml: renderReaderMarkdown(source),
-      sourceLabel: document.source === "custom" ? "personal upload" : document.partTitle || "",
+      sourceLabel: document.source === "custom" ? "personal document" : document.partTitle || "",
     });
     const blob = new Blob([fileHtml], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -1152,7 +1152,7 @@ export default function Reader({
         <div className={`reader-layout width-${settings.contentWidth}${!narrow && !drawer ? " panel-collapsed" : ""}`} style={{ "--font-scale": settings.fontScale, "--line-height": settings.lineHeight }}>
           <div className="reader-main">
             <div className="document-meta">
-              <div className="part-pill">{document.partNumber > 0 ? `Part ${document.partNumber}` : "Guide"}</div>
+              <div className="part-pill">{document.partNumber > 0 ? `Part ${document.partNumber}` : document.source === "custom" ? "My document" : "Guide"}</div>
               <span>{document.minutes} min read</span>
               {complete && <span className="complete-label"><Check size={15} /> Completed</span>}
               {hasEdit && <span className="edited-label"><Edit3 size={14} /> Edited copy</span>}

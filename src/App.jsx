@@ -795,7 +795,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
     for (const id of removeIds) seen.delete(id);
     if (upsert.length || removeIds.length) client.updateCustom(upsert, removeIds);
   }, [customDocuments, searchIndex]);
-  // A search finds archived documents too, so "My uploads" shows those as well
+  // A search finds archived documents too, so "My documents" shows those as well
   // while there is one.
   const searching = Boolean(normalized);
   const candidates = useMemo(() => selectedPart === "uploads"
@@ -930,13 +930,13 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
   const empty = normalized
     ? {
       title: `No matches for “${normalized}”`,
-      body: /(^|\s)tag:/i.test(normalized) ? "Tags belong to your own notes; the built-in lectures have none." : selectedPart ? "Nothing in this filter matches. Search all parts, or check the spelling." : "Check the spelling, drop an excluded word or filter, or try a broader concept.",
+      body: /(^|\s)tag:/i.test(normalized) ? "Tags belong to your own documents; the built-in lectures have none." : selectedPart ? "Nothing in this filter matches. Search all parts, or check the spelling." : "Check the spelling, drop an excluded word or filter, or try a broader concept.",
       actions: [["Clear search", () => setQuery("")], ...(selectedPart ? [["Search all parts", searchAllParts]] : [])],
     }
     : selectedPart === "bookmarks" ? { title: "No bookmarks yet", body: "Tap the bookmark button while reading to keep a lecture here.", actions: [showAll] }
       : selectedPart === "progress" ? { title: "Nothing in progress", body: "Lectures you have started but not finished appear here.", actions: [showAll] }
         : selectedPart === "recent" ? { title: "No lectures opened yet", body: "Lectures you open appear here, most recent first.", actions: [showAll] }
-          : { title: "Nothing to show here", body: "Archived notes stay in the Notebook.", actions: [showAll] };
+          : { title: "Nothing to show here", body: "Archived documents stay in the Notebook.", actions: [showAll] };
 
   return (
     <div className="page library-page">
@@ -945,7 +945,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
         <div className="library-count"><strong>{allDocuments.length}</strong><span>documents</span></div>
       </header>
       <div className="library-search"><Search size={20} aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && normalized && visible.length) commitSearch(normalized); }} onBlur={(event) => { if (normalized && visible.length && !event.relatedTarget?.closest?.(".search-clear")) commitSearch(normalized); }} placeholder="Search lectures, formulas, code…" aria-label="Search library" aria-describedby="library-search-tips" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} />{normalized && !searchIndex && !searchIndexError && <span className="search-index-loading" role="status"><span className="search-index-spinner" aria-hidden="true" /><span className="visually-hidden">Loading full lecture text…</span></span>}{normalized && <button className={savedSearches.includes(normalized) ? "search-save is-active" : "search-save"} onClick={() => onSettingsChange?.({ savedSearches: savedSearches.includes(normalized) ? savedSearches.filter((entry) => entry !== normalized) : [normalized, ...savedSearches].slice(0, 20) })} aria-label={savedSearches.includes(normalized) ? "Remove this saved search" : "Save this search"} aria-pressed={savedSearches.includes(normalized)} type="button"><Star size={16} /></button>}{query && <button className="search-clear" onMouseDown={(event) => event.preventDefault()} onClick={() => setQuery("")} aria-label="Clear search" type="button"><X size={17} /></button>}</div>
-      <p className={normalized ? "library-search-tips is-searching" : "library-search-tips"} id="library-search-tips">Try <code>"exact phrase"</code> <code>-word</code> to exclude, <code>title:</code> <code>part:5</code> <code>has:code</code> <code>has:formula</code>, or <code>tag:</code> for your own notes.</p>
+      <p className={normalized ? "library-search-tips is-searching" : "library-search-tips"} id="library-search-tips">Try <code>"exact phrase"</code> <code>-word</code> to exclude, <code>title:</code> <code>part:5</code> <code>has:code</code> <code>has:formula</code>, or <code>tag:</code> for your own documents.</p>
       {!normalized && (savedSearches.length > 0 || recentSearches.length > 0) && <div className="library-search-shortcuts" aria-label="Saved and recent searches">{savedSearches.map((entry) => <span className="search-chip is-saved" key={`saved-${entry}`}><button onClick={() => setQuery(entry)} aria-label={`Run saved search ${entry}`} type="button"><Star size={12} aria-hidden="true" /> <span className="search-chip-label">{entry}</span></button><button onClick={() => onSettingsChange?.({ savedSearches: savedSearches.filter((item) => item !== entry) })} aria-label={`Remove saved search ${entry}`} type="button"><X size={12} /></button></span>)}{recentSearches.filter((entry) => !savedSearches.includes(entry)).map((entry) => <span className="search-chip" key={`recent-${entry}`}><button onClick={() => setQuery(entry)} aria-label={`Repeat recent search ${entry}`} type="button"><History size={12} aria-hidden="true" /> <span className="search-chip-label">{entry}</span></button><button onClick={() => saveRecentSearches((current) => current.filter((item) => item !== entry))} aria-label={`Remove recent search ${entry}`} type="button"><X size={12} /></button></span>)}</div>}
       {searchIndexError && <p className="inline-warning">{searchIndexError}</p>}
       <div className="filter-row" ref={filterRowRef} role="group" aria-label="Filter lectures">
@@ -954,7 +954,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
         {chip("bookmarks", "Bookmarks")}
         {chip("progress", "In progress")}
         {chip("recent", "Recent")}
-        {hasUploads && chip("uploads", "My uploads")}
+        {hasUploads && chip("uploads", "My documents")}
         <select className={chosenPart ? "ui-select active" : "ui-select"} value={chosenPart} onChange={(event) => setSelectedPart(event.target.value || null)} aria-label="Choose a part"><option value="">Choose a part</option>{parts.map((part) => <option key={part.number} value={part.number}>{partLabel(part.number, part.title)}</option>)}</select>
       </div>
       <div className="library-results-toolbar"><div className="library-results-meta"><span>{countLabel}</span>{normalized && <span>for “{query}”</span>}{capped && <span className="library-results-cap">· add a word or a Part filter to narrow</span>}{normalized && selectedPart && visible.length > 0 && <button className="text-button" onClick={searchAllParts} type="button">Search all parts</button>}</div><div className="library-view-controls"><label><span>Sort</span><select className="ui-select ui-select--sm" value={normalized || sortBy !== "curriculum" ? sortBy : "smart"} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort library results"><option value="smart">{normalized ? "Relevance" : "Curriculum order"}</option>{normalized && <option value="curriculum">Curriculum order</option>}<option value="recent">Recently opened</option><option value="progress">Most progress</option><option value="shortest">Shortest first</option><option value="title">Title A–Z</option></select></label><div role="group" aria-label="Library layout"><button className={layout === "grid" ? "active" : ""} aria-pressed={layout === "grid"} onClick={() => setLayout("grid")} aria-label="Grid layout" type="button"><LayoutGrid size={17} /></button><button className={layout === "list" ? "active" : ""} aria-pressed={layout === "list"} onClick={() => setLayout("list")} aria-label="List layout" type="button"><List size={18} /></button></div></div></div>

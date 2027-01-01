@@ -10,7 +10,7 @@ const SCOPES = {
   bookmarks: "your bookmarks",
   progress: "your lectures in progress",
   recent: "your recent lectures",
-  uploads: "your uploads",
+  uploads: "My documents",
 };
 
 const scopeOf = (filter, parts) => {
@@ -54,7 +54,7 @@ export const libraryFacets = (documents, parts) => {
   }
   return [
     ...parts.map(({ number, title }) => ({ filter: String(number), label: partLabel(number, title) })),
-    { filter: "uploads", label: "My uploads" },
+    { filter: "uploads", label: "My documents" },
     { filter: "guides", label: "Guides" },
   ].filter(({ filter }) => counts.has(filter)).map((facet) => ({ ...facet, count: counts.get(facet.filter) }));
 };

@@ -37,7 +37,7 @@ export function DocumentCard({ doc, profile, onOpen, compact = false }) {
     <button className={compact ? "document-card compact" : "document-card"} onClick={() => onOpen(doc.id)} type="button">
       <div className="document-card-icon" aria-hidden="true">{done ? <Check size={19} /> : doc.isIndex ? <LibraryBig size={19} /> : <BookOpen size={19} />}</div>
       <div className="document-card-copy">
-        <span>{doc.source === "custom" ? "My note" : doc.partNumber > 0 ? `Part ${doc.partNumber}` : "Guide"} · {doc.minutes} min{read && <b className={done ? "document-card-state is-done" : "document-card-state"}> · {read}</b>}</span>
+        <span>{doc.source === "custom" ? "My document" : doc.partNumber > 0 ? `Part ${doc.partNumber}` : "Guide"} · {doc.minutes} min{read && <b className={done ? "document-card-state is-done" : "document-card-state"}> · {read}</b>}</span>
         <strong>{highlight ? <HighlightedText text={doc.title} terms={highlight} /> : doc.title}</strong>
         {!compact && doc.description && <p>{highlight ? <HighlightedText text={doc.description} terms={highlight} /> : doc.description}</p>}
         {progress > 0 && <div className="mini-progress" aria-hidden="true"><span style={{ width: `${percent}%` }} /></div>}
