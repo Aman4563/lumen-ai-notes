@@ -14,14 +14,19 @@
  * too, although nothing calculates them. A section listed with two programs
  * takes the numbers of both.
  *
- * It can't notice a number replaced by another one that counts as well.
+ * A calculation of numbers such as "0.5 · 1 + 0 = 0.5" must also be right, up
+ * to rounding.
+ *
+ * It can't notice a number replaced by another one that counts as well, unless
+ * a calculation becomes wrong by it.
  *
  *   node scripts/audit_lesson_code.mjs            the lessons below
- *   node scripts/audit_lesson_code.mjs <file>     the same checks on a copy
+ *   node scripts/audit_lesson_code.mjs <file>     the same checks on a copy of
+ *                                                 one lesson, under its own name
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const LESSONS = [
@@ -85,6 +90,30 @@ const proseOf = (section) => section
   .replace(/\[[^\]]*\]\([^)]*\)/gu, "")
   .replace(/\b(?:sections?|steps?|parts?|chapters?|python)\s+[\d.]*\d(?:\s+(?:to|and)\s+\d+)?/giu, "");
 
+/** The value of "0.5 · 1 + 0", or null for words, lists and parts of a longer formula. */
+const valueOf = (text, before, after) => {
+  const sum = text.trim().replace(/[.,]+$/u, "").replace(/(?<=\d),(?=\d{3}(?!\d))/gu, "");
+  const isPart = /^(?:[+·/]|− )|[+−·/]$/u.test(sum) || /(?:ln|log|exp|sin|cos|√)\s*$/u.test(before)
+    || (/^\S/u.test(text) && /\S$/u.test(before)) || (/\S$/u.test(text) && /^\S/u.test(after));
+  if (isPart || !/^[\d.()+−·/ ]*\d[\d.()+−·/ ]*$/u.test(sum)) return null;
+  try {
+    return Function(`return ${sum.replaceAll("−", "-").replaceAll("·", "*")}`)();
+  } catch {
+    return null; // such as a bracket that opens further left
+  }
+};
+
+/** Calculations whose two sides differ by more than rounded numbers explain. */
+const wrongCalculations = (prose) => prose.split("\n").flatMap((line) => line.split("=").flatMap((left, index, sides) => {
+  if (index + 1 === sides.length) return [];
+  const [leftSum] = left.match(/[\d.,()+−·/ ]*$/u);
+  const [rightSum] = sides[index + 1].match(/^[\d.,()+−·/ ]*/u);
+  const a = valueOf(leftSum, left.slice(0, left.length - leftSum.length), "");
+  const b = valueOf(rightSum, "", sides[index + 1].slice(rightSum.length));
+  if (a === null || b === null || Math.abs(a - b) <= 0.002 * Math.max(1, Math.abs(a), Math.abs(b))) return [];
+  return [`${leftSum.trim()} = ${rightSum.trim()}`];
+}));
+
 const run = (program, python, timeout) => {
   const result = spawnSync(python, ["-I", "-"], { input: program, encoding: "utf8", timeout, killSignal: "SIGKILL" });
   if (result.error?.code === "ENOENT") return { problem: `${python} was not found. Install Python 3 and try again: the lesson's program runs on it.` };
@@ -139,6 +168,7 @@ export const lessonProblems = (source, { programs, python = "python3", timeout =
     for (const number of new Set(prose.match(NUMBER) || [])) {
       if (!vouching.some(({ known }) => known.has(keyOf(numbersOf(number))))) problems.push(`“${title}” says ${number}, which its program neither holds nor prints.`);
     }
+    for (const calculation of wrongCalculations(prose)) problems.push(`“${title}” calculates ${calculation}, which is not right.`);
     const tableRows = prose.split("\n").filter((line) => line.startsWith("|"));
     for (const list of [...listsOf(prose), ...shapesOf(prose), ...tableRows.flatMap(runsOf)]) {
       if (!vouching.some(({ rows }) => rows.has(keyOf(numbersOf(list))))) problems.push(`“${title}” shows ${list}, which is no line of its program or the output.`);
@@ -149,8 +179,14 @@ export const lessonProblems = (source, { programs, python = "python3", timeout =
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = resolve(import.meta.dirname, "..");
-  const problems = LESSONS.flatMap(({ file, programs }) => {
-    const path = process.argv[2] ? resolve(process.argv[2]) : resolve(root, file);
+  const copy = process.argv[2];
+  const lessons = LESSONS.filter(({ file }) => !copy || basename(file) === basename(copy));
+  if (!lessons.length) {
+    console.error(`Lesson code audit failed: ${basename(copy)} has the name of no lesson in the list.`);
+    process.exit(1);
+  }
+  const problems = lessons.flatMap(({ file, programs }) => {
+    const path = copy ? resolve(copy) : resolve(root, file);
     const withText = programs.map(({ beside, ...program }) => (
       beside ? { ...program, text: readFileSync(resolve(import.meta.dirname, beside), "utf8") } : program));
     return lessonProblems(readFileSync(path, "utf8"), { programs: withText }).map((problem) => `${file}: ${problem}`);
@@ -159,6 +195,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error(`Lesson code audit failed:\n${problems.map((problem) => `- ${problem}`).join("\n")}`);
     process.exit(1);
   }
-  const ran = LESSONS.reduce((sum, { programs }) => sum + programs.length, 0);
+  const ran = lessons.reduce((sum, { programs }) => sum + programs.length, 0);
   console.log(`Lesson code audit passed. Programs run and compared with their lessons: ${ran}`);
 }

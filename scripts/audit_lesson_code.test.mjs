@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { lessonProblems } from "./audit_lesson_code.mjs";
 
@@ -100,6 +102,23 @@ test("a number with commas is one number, and its groups can't change places", (
   assert.match(problemsOf(source.replace("16,777,216", "16,216,777"), { programs: [halve, beside] }), /Another subject.*16,216,777/u);
 });
 
+test("a calculation with a wrong sign is reported, although the program prints that number too", () => {
+  const program = { text: 'print(0.378, -0.378, 0.5, 1, -1, 0)', sections: ["Another subject"] };
+  const says = (text) => problemsOf(changed("Nobody computed 77 here.", text), { programs: [halve, program] });
+  assert.equal(says("> slope of h = slope of z · v = −0.378 · (−1) = 0.378"), "");
+  assert.match(says("> slope of h = slope of z · v = −0.378 · (−1) = −0.378"), /Another subject.*−0\.378 · \(−1\) = −0\.378/u);
+  assert.match(says("The slope is 0.5 − 0.5 = 0.5 here."), /Another subject.*0\.5 − 0\.5 = 0\.5/u);
+  assert.match(says("> a = 0.5 + 0.5 = 1 = 0.5 · 0"), /Another subject.*1 = 0\.5 · 0/u);
+});
+
+test("rounded numbers and parts of a longer formula are no wrong calculation", () => {
+  const program = { text: 'print(0.513, 0.474, 0.1, 0.389, 2, 3, 0.5, 0.693, 1, 1024, 6)', sections: ["Another subject"] };
+  const says = (text) => problemsOf(changed("Nobody computed 77 here.", text), { programs: [halve, program] });
+  for (const right of ["(0.513 − 0.474) / 0.1 = 0.389", "a − 2 · 3 = 1", "−ln 0.5 + 1 = 2", "(ln 0.5 + 1) / 2 = 3", "2 · 3 = 0.5 · x", "2 · 1 = 1,024³", "x · 2 + 1 = 6", "2 · 3 = 6."]) {
+    assert.equal(says(`> ${right}`), "", right);
+  }
+});
+
 test("a program beside the check vouches for its own section only", () => {
   const beside = { text: 'print("twice", 77 * 2)', sections: ["Another subject"] };
   const source = changed("Nobody computed 77 here.", "Twice 77 is 154.");
@@ -134,4 +153,19 @@ test("a program that does not end is stopped", () => {
 
 test("a missing Python is named in a sentence", () => {
   assert.match(problemsOf(LESSON, { python: "python3-that-is-not-there" }), /python3-that-is-not-there was not found\. .*Install Python 3/u);
+});
+
+const auditOf = (path) => spawnSync(process.execPath, ["audit_lesson_code.mjs", fileURLToPath(new URL(path, import.meta.url))], { cwd: import.meta.dirname, encoding: "utf8" });
+
+test("a copy of one lesson is checked with the programs of that lesson only", () => {
+  const { status, stdout, stderr } = auditOf("../notes/part-08-nlp-transformers-llms/02-transformers.md");
+  assert.equal(stderr, "");
+  assert.equal(status, 0);
+  assert.match(stdout, /compared with their lessons: 3$/mu);
+});
+
+test("a file with the name of no lesson is reported", () => {
+  const { status, stderr } = auditOf("../notes/part-08-nlp-transformers-llms/README.md");
+  assert.equal(status, 1);
+  assert.match(stderr, /README\.md has the name of no lesson in the list/u);
 });
