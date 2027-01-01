@@ -821,7 +821,7 @@ With several classes, the output layer has one sum for each class, the **logit**
 divides by the sum of all. The loss is −ln of the probability of the right class. Take the
 logits [2, 1, 0], and let the second class be right, so y = [0, 1, 0]:
 
-> p = [0.665, 0.245, 0.090], loss = −ln 0.245 = 1.408  
+> p = [0.665, 0.245, 0.090], loss = −ln 0.2447 = 1.408  
 > slopes of the logits = p − y = [0.665, −0.755, 0.090]
 
 It is the rule of section 5 again, for any number of classes. Nobody needs the slope of every
