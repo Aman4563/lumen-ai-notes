@@ -37,7 +37,9 @@ const browser = await puppeteer.launch({
   executablePath: chromePath,
   headless: true,
   userDataDir: profileDirectory,
-  args: ["--disable-background-networking", "--no-first-run", "--no-default-browser-check"],
+  // Headless Chrome on Linux reports no mouse, and the app then names no keys.
+  // Desktop pages get a fine, hovering pointer; phone pages still emulate touch.
+  args: ["--disable-background-networking", "--no-first-run", "--no-default-browser-check", "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2"],
 });
 
 // A fresh browser profile on Home; `study` stores a learner's records first.
