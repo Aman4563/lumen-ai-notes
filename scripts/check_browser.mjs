@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { startApplicationServer, silentLogger } from "../server/server.mjs";
 
-const audits = ["workflow", "audio", "review", "annotations", "sync", "visual", "controls", "ai-ui", "phone-ai-ui", "mermaid", "chunks", "storage-blocked", "responsive", "a11y"];
+const audits = ["workflow", "audio", "review", "annotations", "sync", "visual", "controls", "ai-ui", "phone-ai-ui", "mermaid", "chunks", "storage-blocked", "responsive", "a11y", "navigation"];
 const isPart = (argument) => argument.startsWith("--part=");
 const requested = process.argv.slice(2).filter((argument) => !isPart(argument));
 if (requested.some((name) => !audits.includes(name))) throw new Error(`Choose audits from: ${audits.join(", ")}`);

@@ -2667,11 +2667,6 @@ input[type="range"] {
     border-radius: 15px;
   }
 
-  .filter-row {
-    overflow-x: auto;
-    padding-bottom: 2px;
-  }
-
   .documents-grid,
   .parts-grid {
     grid-template-columns: 1fr;
@@ -3138,7 +3133,12 @@ input[type="range"] {
 .review-rating { display: grid; min-height: 66px; place-content: center; gap: 2px; border: 1px solid var(--line); border-radius: 13px; color: var(--ink); background: var(--paper); box-shadow: var(--shadow-sm); cursor: pointer; }
 .review-rating:hover { border-color: var(--coral); transform: translateY(-1px); }
 .review-rating strong { font-size: 0.78rem; }
-.review-rating span { color: var(--ink-faint); font-size: 0.62rem; }
+.review-rating span { color: var(--ink-faint); font-size: 0.75rem; }
+.review-rating kbd { font: inherit; }
+/* No key is named where there is no keyboard: only a mouse or trackpad says so. */
+@media not all and (pointer: fine) and (hover: hover) {
+  .top-search kbd, .review-reveal kbd, .review-rating kbd { display: none; }
+}
 .review-rating { --rating-again: #b13d3d; --rating-hard: #9a5418; --rating-easy: #5f5396; }
 [data-theme="dark"] .review-rating { --rating-again: #f08f8f; --rating-hard: #e7a86b; --rating-easy: var(--violet); }
 @media (prefers-color-scheme: dark) {
@@ -3429,23 +3429,23 @@ input[type="range"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 10px 8px;
+  padding: 0 2px 4px 10px;
   color: var(--sidebar-ink-muted);
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .sidebar-section-title button {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
+  min-height: 44px;
+  padding: 0 8px;
   border-radius: 8px;
-  color: var(--sidebar-ink-muted);
+  color: var(--sidebar-ink);
   background: transparent;
   cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
 }
 
 .sidebar-parts {
@@ -3537,8 +3537,29 @@ input[type="range"] {
 }
 
 .menu-button,
-.mobile-brand {
+.mobile-brand,
+.topbar-actions .topbar-search {
   display: none;
+}
+
+.menu-button {
+  position: relative;
+}
+
+/* How many cards wait behind the menu. */
+.menu-button small {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 99px;
+  color: #172646;
+  background: var(--sidebar-accent);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
 }
 
 .top-search {
@@ -3571,7 +3592,7 @@ input[type="range"] {
   border-radius: 6px;
   color: var(--ink-faint);
   background: var(--paper-3);
-  font-size: 0.62rem;
+  font-size: 0.75rem;
 }
 
 .topbar-actions {
@@ -3809,17 +3830,12 @@ input[type="range"] {
   transform: translate(-50%, -50%) rotate(5deg);
 }
 
+/* Decoration: plain words beside the rings, nothing that looks pressable. */
 .orbit-label {
   position: absolute;
-  padding: 7px 11px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 99px;
   color: rgba(255, 255, 255, 0.8);
-  background: rgba(255, 255, 255, 0.08);
-  font-size: 0.7rem;
-  font-weight: 800;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 .orbit-label.one { top: 8%; left: 7%; }
@@ -4255,38 +4271,15 @@ input[type="range"] {
   white-space: nowrap;
 }
 
+/* Every filter is in view: the row wraps instead of scrolling. */
 .filter-row {
-  position: relative;
-  overflow-x: auto;
+  flex-wrap: wrap;
   padding: 3px 0 9px;
-  scroll-padding-inline: 8px;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-}
-
-.filter-row::-webkit-scrollbar {
-  display: none;
-}
-
-/* Edge fades show that the chip row scrolls, only on the side with more chips. */
-.filter-row[data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
-}
-
-.filter-row[data-fade-start="true"] {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px);
-  mask-image: linear-gradient(90deg, transparent, #000 44px);
-}
-
-.filter-row[data-fade-start="true"][data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent);
 }
 
 .filter-row button {
-  min-width: 38px;
-  min-height: 37px;
+  min-width: 44px;
+  min-height: 44px;
   flex: 0 0 auto;
   padding: 7px 12px;
   border: 1px solid var(--line);
@@ -4296,43 +4289,52 @@ input[type="range"] {
   cursor: pointer;
   font-size: 0.75rem;
   font-weight: 800;
-  scroll-snap-align: start;
   white-space: nowrap;
 }
 
-.filter-row button.active {
-  color: white;
-  border-color: var(--navy);
-  background: var(--navy);
+/* Where less than half the row is left, the Parts take a line of their own, so
+   that the name of the chosen one fits. */
+.filter-row .ui-select {
+  flex: 1 1 max(12rem, 50%);
 }
 
-[data-theme="dark"] .filter-row button.active {
-  color: #172035;
-  border-color: var(--gold);
-  background: var(--gold);
+/* A chosen Part fills its select as a pressed filter fills its button. */
+.filter-row .active {
+  --filter-ink: white;
+  --filter-fill: var(--navy);
+  --select-icon: var(--filter-ink);
+  --ui-fill: var(--filter-fill);
+  color: var(--filter-ink);
+  border-color: var(--filter-fill);
+  background-color: var(--filter-fill);
+}
+
+[data-theme="dark"] .filter-row .active {
+  --filter-ink: #172035;
+  --filter-fill: var(--gold);
 }
 
 @media (prefers-color-scheme: dark) {
-  [data-theme="system"] .filter-row button.active {
-    color: #172035;
-    border-color: var(--gold);
-    background: var(--gold);
+  [data-theme="system"] .filter-row .active {
+    --filter-ink: #172035;
+    --filter-fill: var(--gold);
   }
-}
-
-/* Wide screens have room for every chip: wrap instead of hiding Parts. */
-@media (min-width: 741px) {
-  .filter-row { flex-wrap: wrap; overflow: visible; }
-  .filter-row[data-fade-start][data-fade-end] { -webkit-mask-image: none; mask-image: none; }
 }
 
 .library-results-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px 7px;
   margin: 9px 1px 14px;
   color: var(--ink-faint);
-  font-size: 0.74rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.library-results-meta .text-button {
+  min-height: 44px;
+  font-size: 0.78rem;
 }
 
 .library-correction {
@@ -6420,6 +6422,8 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   .mobile-brand strong { display: none; }
   .top-search { display: none; }
   .topbar-actions .icon-button { display: none; }
+  .topbar-actions .topbar-search { display: inline-grid; }
+  .topbar-actions :is(.topbar-search, .profile-button) { width: 44px; height: 44px; }
 
   .view-container { min-height: calc(100vh - 58px - env(safe-area-inset-top)); }
 
@@ -8344,9 +8348,23 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 .diff-discard code { text-decoration: line-through; }
 
 /* Wave 8: search facets, notebook mistake results */
-.library-facets { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 13px; }
-.library-facets button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--paper); color: var(--ink-soft); font-size: 0.68rem; font-weight: 750; }
-.library-facets button strong { color: var(--ink); font-size: 0.7rem; }
+/* One line that scrolls sideways instead of a screen of chips; the one cut off
+   at the edge shows that there are more. The 7px around them are the room of
+   the focus ring. */
+.library-facets { display: flex; gap: 7px; margin: -7px -7px 6px; padding: 7px; overflow-x: auto; scroll-padding-inline: 7px; }
+/* A wheel alone doesn't scroll sideways, so a mouse gets a bar that stays;
+   the system's own thin one can hide until something scrolls. */
+.library-facets::-webkit-scrollbar { height: 8px; }
+.library-facets::-webkit-scrollbar-track { margin-inline: 7px; }
+.library-facets::-webkit-scrollbar-thumb { border-radius: 99px; background: var(--control-border); }
+@supports not selector(::-webkit-scrollbar) { .library-facets { scrollbar-width: thin; } }
+.library-facets button { position: relative; display: inline-flex; flex: 0 0 auto; min-height: 32px; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--paper); color: var(--ink-soft); font-size: 0.75rem; font-weight: 750; text-align: left; }
+.library-facets button strong { color: var(--ink); }
+@media (pointer: coarse) {
+  .library-facets { scrollbar-width: none; }
+  .library-facets::-webkit-scrollbar { display: none; }
+  .library-facets button { min-height: 44px; }
+}
 
 /* Issue 52: iPhone-sized (44px) Library targets and a quieter card corner. */
 @media (max-width: 740px) {
@@ -8354,14 +8372,12 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   .library-search button { width: 44px; height: 44px; }
   .library-search .search-save { min-width: 44px; min-height: 44px; }
   .library-search-tips.is-searching { display: none; }
-  .filter-row button { min-width: 44px; }
-  .filter-row button,
   .library-facets button,
   .search-chip button { min-height: 44px; }
-  /* Part facets stay on one scrolling line instead of four rows of chips. */
-  .library-facets { flex-wrap: nowrap; margin-right: -16px; padding: 2px 16px 4px 0; overflow-x: auto; scrollbar-width: none; }
-  .library-facets::-webkit-scrollbar { display: none; }
-  .library-facets button { flex: 0 0 auto; }
+  /* The line of chips runs to the edge of the screen, and a long name takes a
+     second line in its own chip. */
+  .library-facets { margin: -5px -16px 10px -7px; padding-right: 16px; }
+  .library-facets button { max-width: min(17rem, 78vw); }
   .search-chip button + button { min-width: 44px; justify-content: center; }
   .empty-state-actions .button { min-height: 44px; }
   .library-view-controls > div button { width: 44px; height: 44px; }
@@ -8387,7 +8403,9 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 .concept-node.state-practicing, .concept-legend-swatch.state-practicing { border-color: #4c82b4; color: #172035; background: #bcd9f2; }
 .concept-node.state-mastered, .concept-legend-swatch.state-mastered { border-color: #1f6a59; color: #ffffff; background: #2e8b76; }
 .concept-node-badge { position: absolute; top: -5px; right: -5px; box-sizing: content-box; padding: 2px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--ink); background: var(--paper); }
-.concept-map-help { margin: 12px 0 8px; color: var(--ink-soft); font-size: 0.75rem; text-align: center; }
+/* Its height is kept while it is empty, so the page below never moves. */
+.concept-map-part { min-height: 1.5em; margin: 14px 0 0; color: var(--ink); font-size: 0.86rem; font-weight: 700; line-height: 1.5; text-align: center; }
+.concept-map-help { margin: 4px 0 8px; color: var(--ink-soft); font-size: 0.75rem; text-align: center; }
 .concept-map-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin: 0; padding: 0; color: var(--ink-soft); font-size: 0.75rem; font-weight: 700; list-style: none; }
 .concept-map-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .concept-legend-swatch { display: grid; width: 18px; height: 18px; place-items: center; border: 2px solid var(--line-strong); border-radius: 50%; color: var(--ink); background: var(--paper-3); }
@@ -8478,7 +8496,7 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 .today-widget--wide:only-child { grid-column: 1 / -1; }
 .today-widget svg { color: var(--violet); }
 .today-widget strong { max-width: 100%; color: var(--ink); font-family: "Manrope", sans-serif; font-size: 1.05rem; letter-spacing: -0.03em; }
-.today-widget span { max-width: 100%; color: var(--ink-faint); font-size: 0.66rem; line-height: 1.4; overflow-wrap: anywhere; }
+.today-widget span { max-width: 100%; color: var(--ink-faint); font-size: 0.75rem; line-height: 1.4; overflow-wrap: anywhere; }
 @media (max-width: 740px) {
   .today-widgets { grid-template-columns: 1fr 1fr; }
   .today-widget--wide { grid-column: 1 / -1; }
@@ -8849,6 +8867,8 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 .settings-card-heading h2,
 .storage-health-heading h2 { display: block; margin: 0; font: inherit; font-weight: 700; letter-spacing: normal; }
 .settings-help-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.settings-help-actions .button { min-height: 44px; }
+.settings-help-actions a { text-decoration: none; }
 .settings-card-heading + .settings-local-data { margin-top: 0; }
 .settings-page > .privacy-card { margin-bottom: 15px; }
 .sidebar-nav { display: flex; min-height: 0; flex: 1; flex-direction: column; }
@@ -8918,5 +8938,6 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   .library-search:has(input:focus-visible) { outline: 3px solid Highlight; }
   /* The system draws the select and its arrow in forced colours. */
   .ui-select { appearance: auto; background-image: none; border-color: ButtonText; }
+  .library-facets::-webkit-scrollbar-thumb { background: ButtonText; }
   .skip-link, .offline-status:not(:empty) { border: 2px solid CanvasText; }
 }

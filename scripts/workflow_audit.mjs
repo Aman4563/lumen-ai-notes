@@ -1447,14 +1447,14 @@ try {
   const facet = await page.evaluate(() => {
     const chip = document.querySelector(".library-facets button");
     if (!chip) return null;
-    const record = { label: chip.textContent, part: chip.getAttribute("aria-label").split(":")[0] };
+    const record = { label: chip.textContent, part: chip.textContent.match(/^Part (\d+ · .+?) \d+ results?$/)?.[1] };
     chip.click();
     return record;
   });
   assert.ok(facet, "no facet chip was on the page to click");
-  assert.match(facet.label, /Part \d+\s*\d+/, `facet chips must show a part and its count, saw “${facet.label}”`);
+  assert.match(facet.label, /^Part \d+ · \S.* \d+ results?$/, `facet chips must show a part, its name and its count, saw “${facet.label}”`);
   const active = await pollValue(
-    () => page.$eval(".filter-row", (row) => row.querySelector("button.active")?.textContent ?? "no active chip"),
+    () => page.$eval(".filter-row select", (select) => (select.value ? select.selectedOptions[0].textContent : "no Part")),
     (text) => text === facet.part,
     { timeout: 5_000 },
   );

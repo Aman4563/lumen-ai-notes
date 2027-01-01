@@ -252,7 +252,7 @@ try {
       await inspect("bottom-navigation", ".bottom-nav", { dialog: true });
       for (let index = 1; index <= await page.$$eval(".bottom-nav button", (nodes) => nodes.length); index += 1) await reach(`.bottom-nav button:nth-child(${index})`);
     }
-    if (width <= 980) await reach('[aria-label="Open menu"]', true);
+    if (width <= 980) await reach('[aria-label="Open menu, 1 card due"]', true);
     await inspect("navigation", ".app-sidebar", { dialog: true });
     await reach(".sidebar-parts button:last-child");
     await reach(".sidebar-settings");
