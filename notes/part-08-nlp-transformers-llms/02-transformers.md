@@ -9,9 +9,9 @@ You need two ideas from [Part 2](../part-02-mathematics/02-linear-algebra.md): a
 is a list of numbers, and a **matrix** is a table of numbers that turns one vector into
 another.
 
-**Your way through:** the core is sections 1 to 5, about 12 minutes of reading plus your
-time to calculate and to run the programs. Sections 6 to 10 go deeper, and you can read them
-later, in any order.
+**Your way through:** the core is sections 1 to 5, about 13 minutes of reading plus your
+time to calculate and to run the programs. Sections 6 to 10 go deeper. Read section 6 first,
+because the others use its symbols.
 
 ## 1. Why a word needs its neighbors
 
@@ -22,9 +22,9 @@ A language model reads text as **tokens**, which are words or parts of words. He
 word is one token. The model looks up a vector for each token in the **embedding table**,
 which has one row per token. At this point "bank" has the same vector in both sentences.
 
-**Attention** is the step that changes this. For each word, it decides how much the other
-words matter, and it adds some of their numbers to the word's own. When the words of one
-text do this with each other, it is called **self-attention**.
+**Attention** is the step that changes this. For each word, it decides how much every word
+matters, itself included, and it adds some of their numbers to the word's own. When the
+words of one text do this with each other, it is called **self-attention**.
 
 ```mermaid
 flowchart LR
@@ -94,8 +94,8 @@ same way.
 ### Step 1: compare the query with every key
 
 The comparison is a **dot product**: multiply the numbers at the same place, then add the
-results. It is large when both vectors point the same way. The query of "bank" is [2, 0],
-and the keys are in the table above:
+results. It is large when both vectors point the same way, and larger still when they are
+long. The query of "bank" is [2, 0], and the keys are in the table above:
 
 > the: 2 · 0 + 0 · 1 = 0  
 > river: 2 · 2 + 0 · 0 = 4  
@@ -110,18 +110,25 @@ Divide by the square root of how many numbers a query has. Here it has 2, so we 
 
 > [0, 4, 4] / √2 = [0, 2.828, 2.828]
 
-When scores lie far apart, step 4 gives nearly everything to the largest. Then small changes
-of the parameters hardly change the result, and the model learns slowly (section 5 shows how
-it learns). With more numbers in a query, dot products tend to lie further apart, and the
-division counteracts this. Why the root? If the numbers vary at random around 0, positive
-and negative products partly cancel. So four times as many numbers typically make a dot
-product only twice as large, just like the root.
+The division keeps the scores closer together, because step 4 would give nearly everything
+to one that is far ahead.
+
+<details>
+<summary>Why the square root?</summary>
+
+More numbers in a query tend to push dot products further apart. If the numbers vary at
+random around 0, positive and negative products partly cancel. So four times as many numbers
+typically make a dot product only twice as large, just like the root. And when one word gets
+nearly everything, small changes of the parameters hardly change the result, and the model
+learns slowly (section 5).
+
+</details>
 
 ### Step 3: hide the words that come later
 
-This model reads from left to right and learns to predict the next word. So each word may
-use only itself and the words before it. This rule is the **causal mask**: the score of
-every later word is replaced by −∞.
+We want a model that writes. Such a model reads from left to right and predicts the next
+word, so each word may use only itself and the words before it. This rule is the **causal
+mask**: the score of every later word is replaced by −∞.
 
 For "bank", the last word, this changes nothing. For "river", it hides "bank":
 
@@ -193,7 +200,8 @@ matrix X:
 > new X = X + mixture
 
 Kᵀ is K with its rows and columns swapped, so QKᵀ holds the dot product of every query with
-every key. d<sub>head</sub> says how many numbers a query has. The mask is a table with 0
+every key. One set of W<sub>Q</sub>, W<sub>K</sub> and W<sub>V</sub> is called a **head**,
+and d<sub>head</sub> says how many numbers its queries have. The mask is a table with 0
 where a word may look and −∞ where it may not, and softmax works on each row. No row waits
 for another, so a graphics processor can calculate them at the same time.
 
@@ -212,7 +220,7 @@ W_Q = [[1, 0], [1, 0], [1, 0]]  # every word looks for a thing
 W_K = [[1, 0], [1, 0], [0, 1]]  # and is found as a thing or as a grammar word
 W_V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]  # changes nothing: the value is the word
 
-def multiply(row, matrix):
+def multiply(row, matrix):  # adds up the rows, one column at a time
     return [sum(a * b for a, b in zip(row, column)) for column in zip(*matrix)]
 
 def show(label, cells, style="8.3f"):
@@ -227,7 +235,7 @@ def attend(sentence, here):  # here: the position of the word, counted from 0
     masked = [score if i <= here else -inf for i, score in enumerate(scores)]
     powers = [exp(score) for score in masked]  # exp(1) is e, about 2.718
     weights = [power / sum(powers) for power in powers]
-    mixture = multiply(weights, [multiply(word, W_V) for word in words])  # of the values
+    mixture = multiply(weights, [multiply(word, W_V) for word in words])  # step 5
     show(f"query of {names[here]}", query)
     show(f"{names[here]} looks at", names, ">8")
     show("dot products", dots)
@@ -294,7 +302,8 @@ word + mixture     1.486   2.457   0.029
 ```
 
 The top block holds the numbers of section 3. The next two blocks show the mask: "river"
-can't see "bank", and "the" sees only itself. The last block is the other sentence.
+can't see "bank", and "the" sees only itself. It gets the weight 1, although its dot product
+with itself is 0, because the shares must add up to 1. The last block is the other sentence.
 
 Now change the program, and say what you expect before you run it.
 
@@ -310,22 +319,26 @@ Now change the program, and say what you expect before you run it.
 ## 5. How attention writes the next word
 
 Now "bank" has a new vector, but how does a word come out of it? The next program uses the
-same attention step, but its numbers are not invented. They start at random, and the program
-learns them from two sentences: "the river bank was wet" and "the money bank was closed".
+same attention step, but its numbers are not chosen by hand. They start at random, and the
+program learns them from two sentences: "the river bank was wet" and "the money bank was
+closed".
 
 ### From a vector to the next word
 
-The program gives the last word its new vector, as in step 6. We call this vector z. Another
-matrix, the **output matrix**, holds 3 numbers for each word that the program knows. These 7
-words are its **vocabulary**. The dot product of z with the numbers of a word is the score
-of that word. Such scores for the next word are called **logits**, and softmax turns them
-into probabilities.
+To write, the program needs a new vector only for the last word. After "the river bank was",
+that is "was", and it has to fetch from "river" which bank is meant.
+
+We call this new vector z. Another matrix, the **output matrix**, turns it into one number
+for each word that the program knows. These 7 words are its **vocabulary**. The matrix holds
+3 numbers for each of them, as many as z has, and their dot product with z is the **logit**
+of the word. (In the embedding table a word is a row, here it is a column.) Softmax turns
+the logits into probabilities.
 
 The program picks the word with the highest probability and puts it at the end of the text.
-Then it starts again with the longer text. That is how it writes.
+Then it starts again with the longer text.
 
-Why does the vector of "bank" not simply lead to "bank" again? Because the numbers in the
-output matrix are learned for the question "What comes next?" and not for "What is this?".
+Why does the vector of "bank" not simply lead to "bank" again? Because all numbers of the
+program, also those that make z, are learned for the question "What comes next?".
 
 ### How it learns
 
@@ -339,26 +352,27 @@ A text holds its own answers, because each word is the right answer to the words
 | the river bank was | wet |
 
 With the other sentence this makes 8 tasks. The **loss** says how wrong the program is on
-them, as one number. It would be 0 if every right word had the probability 1, and it grows
-when the right words get lower probabilities.
+them. Each task costs the negative natural logarithm of the probability that the right word
+got: with 1 it costs 0, and with 0.5 it costs 0.69. The loss is the average of the 8 costs.
 
 The program has 63 numbers to learn: 7 · 3 in the embedding table, 3 · 2 in W<sub>Q</sub>,
 3 · 2 in W<sub>K</sub>, 3 · 3 in W<sub>V</sub> and 3 · 7 in the output matrix. It learns
-them in 100 rounds. In each round it does this:
+them in 100 rounds. In each round:
 
 1. It adds 0.00001 to one number and looks at how the loss changes. This change, divided by
-   0.00001, is the **slope** of the number. Then it takes the 0.00001 away again and goes on
-   to the next number.
-2. It subtracts from every number its slope. If the loss rises with a number, the slope is
-   positive and the number becomes smaller. If the loss falls, the number becomes larger. So
-   every number moves in the direction in which the loss falls.
+   0.00001, is very nearly the **slope** of the number. Then it undoes this and goes on to
+   the next number.
+2. It subtracts from every number its slope times the **learning rate**, which is 1 here. A
+   positive slope makes the number smaller and a negative one makes it larger, so the loss
+   falls. The learning rate is found by trying and is usually much smaller. If it is too
+   large, the loss can rise.
 
 All slopes together are called the **gradient**. Real training doesn't try out one number
 after another. It calculates all slopes in one backward pass through the model
 ([Part 7](../part-07-deep-learning/01-neural-networks-and-backprop.md)).
 
-Save this program as `writer.py` and run it. It learns twice, with attention and then with
-attention switched off, and needs a few seconds.
+Save this program as `writer.py` and run it. It learns twice, first with attention and then
+without.
 
 ```python
 # writer.py: one attention head learns two sentences and then writes them.
@@ -370,45 +384,45 @@ TASKS = [(text[:i], text[i]) for text in TEXTS for i in range(1, 5)]  # words se
 VOCABULARY = ["the", "river", "money", "bank", "was", "wet", "closed"]
 SIZES = [(7, 3), (3, 2), (3, 2), (3, 3), (3, 7)]  # rows and columns of the five matrices
 
-def multiply(row, matrix):
+def multiply(row, matrix):  # as in attention.py
     return [sum(a * b for a, b in zip(row, column)) for column in zip(*matrix)]
 
 def softmax(scores):
     powers = [exp(score) for score in scores]
     return [power / sum(powers) for power in powers]
 
-def next_word(seen, numbers):  # returns a probability for each word of the vocabulary
+def next_word(seen, numbers):  # a probability for each word, and the attention weights
     rest = iter(numbers)
-    matrices = [[[next(rest) for _ in range(b)] for _ in range(a)] for a, b in SIZES]
-    E, W_Q, W_K, W_V, OUTPUT = matrices
+    E, W_Q, W_K, W_V, OUTPUT = [[[next(rest) for _ in range(b)] for _ in range(a)] for a, b in SIZES]
     words = [E[VOCABULARY.index(name)] for name in seen]
-    z = words[-1]  # the last word, which gets its new vector below
-    if attention:
+    z, weights = words[-1], []  # only the last word gets a new vector
+    if attention:  # True or False, set further down
         query, keys = multiply(z, W_Q), [multiply(word, W_K) for word in words]
-        scores = [sum(q * k for q, k in zip(query, key)) / sqrt(2) for key in keys]
-        mixture = multiply(softmax(scores), [multiply(word, W_V) for word in words])
+        weights = softmax([sum(q * k for q, k in zip(query, key)) / sqrt(2) for key in keys])
+        mixture = multiply(weights, [multiply(word, W_V) for word in words])
         z = [old + new for old, new in zip(z, mixture)]
-    return dict(zip(VOCABULARY, softmax(multiply(z, OUTPUT))))
+    return dict(zip(VOCABULARY, softmax(multiply(z, OUTPUT)))), weights
 
-def loss(numbers):  # 0 would mean that every right word has the probability 1
-    return -sum(log(next_word(seen, numbers)[right]) for seen, right in TASKS) / 8
+def loss(numbers):  # a right word with the probability 1 costs 0, with 0.5 it costs 0.69
+    return -sum(log(next_word(seen, numbers)[0][right]) for seen, right in TASKS) / 8
 
 for attention in True, False:  # the switch
-    random.seed(1)
+    random.seed(3)  # also try 1, and 24, which gets stuck
     numbers = [random.uniform(-1, 1) for _ in range(63)]
     print(f"attention = {attention}: loss {loss(numbers):.2f} before learning", end="")
     for step in range(100):
         now = loss(numbers)
         nudged = [numbers[:i] + [numbers[i] + 0.00001] + numbers[i + 1:] for i in range(63)]
         slopes = [(loss(changed) - now) / 0.00001 for changed in nudged]
-        numbers = [number - slope for number, slope in zip(numbers, slopes)]
+        numbers = [number - 1 * slope for number, slope in zip(numbers, slopes)]
     print(f", {loss(numbers):.2f} after")
-    for seen in "the", "the river bank was", "the money bank was":
-        chances = next_word(seen.split(), numbers).items()
-        print(f"{seen} ...", *(f"{word} {chance:.2f}" for word, chance in chances if chance > 0.05))
+    for seen in ["the"], TEXTS[0][:4], TEXTS[1][:4]:
+        chances, weights = next_word(seen, numbers)
+        print(*seen, "...", *(f"{word} {p:.2f}" for word, p in chances.items() if p > 0.05),
+              *(f"(looks at {word} {share:.2f})" for word, share in zip(seen, weights) if share > 0.05))
     for seen in ["the", "river"], ["the", "money"]:
         while len(seen) < 5:
-            chances = next_word(seen, numbers)
+            chances, weights = next_word(seen, numbers)
             seen.append(max(chances, key=chances.get))
         print("writes:", *seen)
 ```
@@ -416,13 +430,13 @@ for attention in True, False:  # the switch
 It prints:
 
 ```text
-attention = True: loss 2.04 before learning, 0.18 after
-the ... river 0.60 money 0.40
-the river bank was ... wet 1.00
-the money bank was ... closed 0.99
+attention = True: loss 1.88 before learning, 0.18 after
+the ... river 0.55 money 0.45 (looks at the 1.00)
+the river bank was ... wet 1.00 (looks at river 0.99)
+the money bank was ... closed 1.00 (looks at money 0.99)
 writes: the river bank was wet
 writes: the money bank was closed
-attention = False: loss 2.04 before learning, 0.35 after
+attention = False: loss 1.75 before learning, 0.35 after
 the ... river 0.50 money 0.50
 the river bank was ... wet 0.50 closed 0.50
 the money bank was ... wet 0.50 closed 0.50
@@ -432,44 +446,43 @@ writes: the money bank was closed
 
 ### What you see
 
-**With attention**, the loss falls from 2.04 to 0.18, and the program writes both sentences.
-After "the", it gives 0.60 to "river" and 0.40 to "money". Both are right, and 0.50 for each
-would be ideal. So here it is right not to be sure, and the loss can't fall to 0.
+**With attention**, the loss falls from 1.88 to 0.18, and the program completes both
+sentences from their first two words. "was" gives 0.99 of its weight to "river" or to
+"money". It has learned to look at the word that decides. After "the", "river" gets 0.55 and
+"money" 0.45. Both are right, so here the program should not be sure, and the loss can't
+fall to 0.
 
 **Without attention**, the program sees only the last word. After "was", it can't know
-whether "river" or "money" came before, so "wet" and "closed" get 0.50 each. The random
-start decides which of them wins. Here it is "closed", and the program writes "the river
-bank was closed". This is why a word needs its neighbors.
+whether "river" or "money" came before, so "wet" and "closed" get 0.50 each. Now half of the
+8 tasks cost 0.69, and the loss stays at 0.35. The random start decides which word wins.
+Here it is "closed", so the program writes "the river bank was closed". This is why a word
+needs its neighbors.
 
-Don't expect too much from this program. It has learned two sentences by heart. It has one
-**head**, which means one set of W<sub>Q</sub>, W<sub>K</sub> and W<sub>V</sub>. It needs no
-mask, because it only ever gets the words seen so far. It also has no numbers for positions,
-no feed-forward network and no normalization, which the next two sections add. But large
-models write in the same way, with many more numbers and texts.
+This program has learned two sentences by heart, with one head and one attention step. It
+needs no mask, because it only ever gets the words seen so far. Positions, the feed-forward
+network and normalization are still missing (sections 6 and 7). Large models write in the
+same loop, but with many more numbers and texts, and they often draw the next word at random
+by its probability ([Chapter 3](03-training-and-inference.md), section 13).
 
 Change this program too:
 
 1. **Learn longer.** Let it learn for four times as many rounds. After "the", both
    probabilities come closer to 0.50.
-2. **Start from other random numbers.** Change the number in `random.seed(1)`. Most starts
-   lead to the same two sentences. Some get stuck and write the same ending twice, even with
-   attention.
+2. **Start from other random numbers.** With `random.seed(1)`, both sentences are right
+   again. But now "was" looks mostly at "money" in one and at itself in the other. The
+   program has learned "wet, unless there was money". So be careful with explanations by
+   attention weights (section 10). Most starts lead to both sentences, but with 24 the
+   program gets stuck and writes the same ending twice.
 
 ### Where you are now
 
-This is the end of the core. You can calculate attention by hand, and you can explain how a
-model gets from a text to its next word: vectors, attention, a score for each word of the
+This is the end of the core. You can calculate attention by hand and explain how a model
+gets from a text to its next word: vectors, attention, a logit for each word of the
 vocabulary, softmax, and then again with one word more.
 
-Go on where you want to know more:
-
-- Section 6: how large models build many such steps on top of each other.
-- Section 7: how a model knows the order of the words.
-- Section 8: how large models are trained, and which kinds there are.
-- Section 9: what makes them fast or slow.
-- Section 10: common misconceptions.
-
-Section 11 has questions to test yourself, and section 12 is for looking things up.
+Go on with section 6, which builds many such steps on top of each other. Then choose: the
+order of words (section 7), training and kinds of models (section 8), speed (section 9),
+misconceptions (section 10) or questions to test yourself (section 11).
 
 ## 6. From one head to the transformer block
 
@@ -483,28 +496,36 @@ Our head looks for things, but language has many other relations, for example be
 and its subject. So **multi-head attention** runs several heads side by side. What each one
 looks for comes out of training, and often we can't name it.
 
-| Symbol | Meaning | In the example |
-|---|---|---:|
-| B | texts calculated together, the **batch** | 1 |
-| T | tokens in a text, its length | 3 |
-| d | numbers in the vector of a token, its width (also d<sub>model</sub>) | 3 |
-| h | heads | 1 |
-| d<sub>head</sub> | numbers in a query or a key, usually d / h | 2 |
-
-The data then has these shapes:
-
-| Data | Shape |
+| Symbol | Meaning |
 |---|---|
-| X, the vectors of the tokens | (B, T, d) |
-| Q, K and V | (B, h, T, d<sub>head</sub>) |
-| scores and attention weights | (B, h, T, T) |
-| mixture of each head | (B, h, T, d<sub>head</sub>) |
-| all heads, end to end and multiplied by W<sub>O</sub> | (B, T, d) |
+| B | texts calculated together, the **batch** |
+| T | tokens in a text, its length |
+| d | numbers in the vector of a token, its width (also d<sub>model</sub>) |
+| h | heads |
+| d<sub>head</sub> | numbers in a query or a key, usually d / h |
 
-To get from X to Q, W<sub>Q</sub> turns the d numbers of a token into d new ones, and these
-are cut into h pieces of d<sub>head</sub> numbers, one for each head. K and V are made in
-the same way. At the end, one more learned matrix, W<sub>O</sub>, mixes the heads. Our
-example is built differently: its values keep all 3 numbers, and it has no W<sub>O</sub>.
+Take one text of 3 tokens, with d = 8 and h = 2. Then d<sub>head</sub> is 8 / 2 = 4:
+
+| Data | Shape | Here |
+|---|---|---|
+| X, the vectors of the tokens | (B, T, d) | (1, 3, 8) |
+| Q, K and V | (B, h, T, d<sub>head</sub>) | (1, 2, 3, 4) |
+| scores and attention weights | (B, h, T, T) | your turn |
+| mixture of each head | (B, h, T, d<sub>head</sub>) | (1, 2, 3, 4) |
+| all heads, end to end and multiplied by W<sub>O</sub> | (B, T, d) | (1, 3, 8) |
+
+<details>
+<summary>The missing shape</summary>
+
+It is (1, 2, 3, 3): each of the 2 heads has a table like the one in section 3, 3 rows by 3
+columns.
+
+</details>
+
+To get from X to Q, W<sub>Q</sub> turns the 8 numbers of a token into 8 new ones, and these
+are cut into 2 pieces of 4, one for each head. K and V are made in the same way. At the end,
+one more learned matrix, W<sub>O</sub>, mixes the heads. Our example in section 3 was
+simpler: one head, values with 3 numbers, and no W<sub>O</sub>.
 
 ### The feed-forward network
 
@@ -514,17 +535,33 @@ The second part of a block, the **feed-forward network** (FFN), works on each to
 
 x is the vector of one token. W₁ and W₂ are learned matrices, and b₁ and b₂ are learned
 numbers that are added, called offsets or biases. φ is a simple function that is not a
-straight line, for example one that turns negative numbers into 0. W₁ makes the vector
-wider, often about four times, and W₂ brings it back to the width d. So attention mixes
-tokens, and the feed-forward network mixes the features of one token.
+straight line. Here it turns negative numbers into 0.
+
+Take a very small network, without b₁ and b₂. W₁ takes water minus money, and W₂ puts the
+result in the place of water:
+
+> W₁ = [[1], [−1], [0]], W₂ = [[1, 0, 0]]
+
+It gets "bank" as attention left it in section 3:
+
+> after "river": 2.457 − 1.486 = 0.971, φ keeps it, FFN(x) = [0.971, 0, 0]  
+> after "money": 1.486 − 2.457 = −0.971, φ makes it 0, FFN(x) = [0, 0, 0]
+
+Attention brought the water, and this network turns it into a clear sign that is there in
+one case only. Added to x, as in step 6, it turns "bank" after "river" into
+[3.428, 1.486, 0.029].
+
+In real networks, W₁ makes the vector wider, often about four times, and W₂ brings it back
+to the width d. So attention mixes tokens, and the feed-forward network mixes the features
+of one token.
 
 ### Skip connections and normalization
 
 Two helpers make it possible to train many blocks:
 
-- The **residual connection** from step 6 goes around both parts. In training, the gradient
-  (section 5) is calculated from the output back to the input. The addition gives it a
-  direct way, so it reaches the lower blocks more easily
+- The **residual connection** from step 6 goes around both parts ("skip" in the diagram). In
+  training, the gradient (section 5) is calculated from the output back to the input. The
+  addition gives it a direct way, so it reaches the lower blocks more easily
   ([Part 7](../part-07-deep-learning/01-neural-networks-and-backprop.md)).
 - **Normalization** brings the numbers of each token to a similar size. The usual form,
   layer normalization, gives them the average 0 and always the same spread (variance 1).
@@ -544,15 +581,15 @@ flowchart TD
     S1 -->|"skip"| S2
     S2 --> M["More blocks, built the same way"]
     M --> L["Last normalization"]
-    L --> O["Scores for the next token"]
+    L --> O["Logits for the next token"]
 ```
 
-The two arrows marked "skip" are the residual connections. As formulas, one block is:
+As formulas, one block is:
 
 > X ← X + Attention(Norm(X))  
 > X ← X + FFN(Norm(X))
 
-X holds all tokens, and the FFN treats each row of X alone. Our example left out the
+X holds all tokens, and the FFN treats each row of X alone. Our examples left out the
 normalization. This order is called **pre-norm**. What runs along the skip arrows is never
 normalized, so one last normalization stands before the output. The original design,
 **post-norm**, normalized after each addition. Xiong and colleagues showed that pre-norm has
@@ -568,21 +605,30 @@ Only the causal mask looks at where a word stands, and it only asks which words 
   bites". One layer can't tell in which order the earlier words stand.
 
 Later layers can pick up some of the order from the mask, but transformers usually put the
-position into the numbers as well. Four ways are in use:
+position into the numbers as well. **Rotary positions** (RoPE) do it by turning each query
+and each key. The later a word stands, the more they are turned. Take [2, 0] as query and as
+key, and 30 degrees for each place:
+
+> place 1, 30 degrees: [1.732, 1]  
+> place 2, 60 degrees: [1, 1.732]  
+> dot product: 1.732 · 1 + 1 · 1.732 = 3.464
+
+(Turning [2, 0] by an angle gives [2 · cos, 2 · sin] of this angle.) Places 5 and 6 give
+3.464 as well. Places 1 and 3 give 2, and so do places 5 and 7. So for the same query and
+key, the dot product depends only on the distance between the words. Longer vectors are
+turned in pairs, each by its own angle. For texts longer than in training the angles can be
+rescaled, with side effects that must be measured.
+
+Three other ways:
 
 - **Sinusoidal positions** add a fixed pattern of sine and cosine waves to each token
-  vector, a different one for each position. Nothing is learned. To move any pattern on by a
-  fixed number of places, the same matrix always works. Longer texts than in training have
-  to be tested.
-- **Learned positions** add a vector from a table with one learned row per position. This is
-  flexible, but the table has an end. Longer texts need more training, or new rows
-  calculated from their neighbors (interpolation).
-- **Relative position bias** adds a number to each score that depends on the distance
-  between the two words. Similar distances often share one number.
-- **Rotary positions** (RoPE) rotate the numbers of each query and key in pairs, by angles
-  that depend on the position. For the same query and key, the dot product then depends only
-  on the distance between the two words. For longer texts the angles can be rescaled, with
-  side effects that must be measured.
+  vector. Nothing is learned, and the pattern never ends. But the model knows only the part
+  that training used, so longer texts must be tested. Each step in the text turns a pair of
+  sine and cosine by a fixed angle, as above.
+- **Learned positions** add a row from a learned table. The table ends, so longer texts need
+  more training or rows calculated from their neighbors (interpolation).
+- **Relative position bias** adds to each score a number for the distance between the two
+  words. Similar distances often share one number.
 
 ## 8. From the small program to a large language model
 
@@ -598,13 +644,12 @@ Other models learn a separate output matrix, as our program does.
 
 ### The loss
 
-A transformer doesn't calculate one prediction at a time, as our program does. It gets those
-for all words of a text in one pass. This works because of the causal mask: at "the", it
-can't see the answer "river".
+In training, a transformer doesn't calculate one prediction at a time, as our program does.
+It gets those for all words of a text in one pass. This works because of the causal mask: at
+"the", it can't see the answer "river".
 
-The loss is measured by **cross-entropy**: the negative logarithm of the probability that
-the model gave to the right token. Let us invent the probabilities 0.5, 0.25 and 0.125 for
-three right tokens:
+The average cost from section 5 is called **cross-entropy**. For three right tokens with the
+invented probabilities 0.5, 0.25 and 0.125:
 
 > loss = −(ln 0.5 + ln 0.25 + ln 0.125) / 3 = (0.693 + 1.386 + 2.079) / 3 = 1.386
 
@@ -612,12 +657,13 @@ ln is the natural logarithm. In general:
 
 > loss = −Σ<sub>t</sub> ln P(token<sub>t</sub> ∣ token<sub>&lt;t</sub>)
 
-This is a sum over all positions t. P is the probability of the token at t, given all tokens
-before it. Usually the sum is divided by the number of predictions, as above.
+This is a sum over all positions t, and P is the probability of the token at t, given all
+tokens before it. Usually it is divided by the number of predictions, as above.
 
 ### Three shapes of transformers
 
-- **Decoder-only** models, as in this lesson, use the causal mask and write token by token.
+- **Decoder-only** models (GPT) use the causal mask and write token by token, as in this
+  lesson.
 - **Encoder-only** models have no causal mask, so every token sees the whole text in both
   directions. They suit complete texts, as in classification or search (BERT).
 - **Encoder–decoder** models have two stacks of blocks. The encoder reads the source text in
@@ -631,8 +677,8 @@ they do so depends on shape and training.
 ### Other training goals
 
 - **Masked language modeling** hides some tokens, and the model predicts them from both
-  sides. The placeholder `[MASK]` never occurs in real texts, so some of the chosen tokens
-  are replaced by random ones or stay as they are.
+  sides. Real texts never hold the placeholder `[MASK]`. To prepare the model for them, some
+  of the chosen tokens are replaced by random ones or stay as they are.
 - **Span corruption** takes out pieces of text, and the decoder of an encoder–decoder model
   writes them back.
 - **Contrastive training** pulls the vectors of matching pairs together, such as a picture
@@ -643,8 +689,15 @@ they do so depends on shape and training.
 
 ### The cost grows with the length
 
-Every token is compared with every other, so a text of twice the length has four times as
-many scores.
+Every token is compared with every token. So a text of 4,096 tokens has
+4,096 · 4,096 = 16,777,216 scores in each head. How many does a text of 8,192 tokens have?
+
+<details>
+<summary>Answer</summary>
+
+8,192 · 8,192 = 67,108,864. Twice the length makes four times as many scores.
+
+</details>
 
 | Work in one layer | Grows like |
 |---|---|
@@ -652,10 +705,9 @@ many scores.
 | scores and mixing | T² · d |
 | memory for all scores, if they are stored | T² for each head |
 
-For short texts and wide vectors the top row costs most, and for very long texts the middle
-one does. FlashAttention calculates the same result in small tiles, without storing the
-whole table of scores. So it moves less data between slow and fast memory. The number of
-pairs stays the same.
+For short texts and wide vectors the top row costs most, for very long texts the middle one.
+FlashAttention calculates the same result in small tiles, without storing the whole table of
+scores. It moves less data between slow and fast memory. The number of pairs stays the same.
 
 ### Reading the prompt, writing the answer
 
@@ -728,19 +780,9 @@ contexts have other risks too:
 
 ## 11. Check your understanding
 
-Questions 1 to 4 need only the core.
+Questions 1 and 2 need only the core.
 
-1. What are the query, the key and the value of a word?
-
-<details>
-<summary>Answer</summary>
-
-The query says what the word looks for, the key says what it is found by, and the value is
-what it hands over.
-
-</details>
-
-2. Calculate the attention weights of "river" in "the river bank", with the mask.
+1. Calculate the attention weights of "river" in "the river bank", with the mask.
 
 <details>
 <summary>Answer</summary>
@@ -752,18 +794,7 @@ The weights are 1 / (1 + 16.919) = 0.056 for "the", 16.919 / (1 + 16.919) = 0.94
 
 </details>
 
-3. "bank" has the same attention weights in "the river bank" and "the money bank". Why is
-   the result different?
-
-<details>
-<summary>Answer</summary>
-
-"river" and "money" have the same key, so they get the same weight. Their values differ: one
-brings water, the other brings money.
-
-</details>
-
-4. What goes wrong if a model learns to predict the next word without the causal mask?
+2. What goes wrong if a model learns to predict the next word without the causal mask?
 
 <details>
 <summary>Answer</summary>
@@ -773,8 +804,8 @@ it writes a text of its own, there is no next word to copy.
 
 </details>
 
-5. Why can the KV cache keep the keys and values of earlier words, and why would this fail
-   without the causal mask?
+3. Why can the KV cache (section 9) keep the keys and values of earlier words, and why would
+   this fail without the causal mask?
 
 <details>
 <summary>Answer</summary>
@@ -785,14 +816,42 @@ values would be wrong from the second layer on.
 
 </details>
 
+4. Turn the small network of section 6 around: it takes money minus water and adds the
+   result to money. What becomes of "bank" after "money"?
+
+<details>
+<summary>Answer</summary>
+
+2.457 − 1.486 = 0.971, and φ keeps it. Added to money, this gives [1.486, 3.428, 0.029].
+
+</details>
+
+5. The query [2, 0] stands at place 4, and the key [2, 0] at place 1. What is their dot
+   product with the rotary positions of section 7?
+
+<details>
+<summary>Answer</summary>
+
+The query is turned by 120 degrees to [−1, 1.732], and the key by 30 degrees to [1.732, 1].
+The dot product is −1.732 + 1.732 = 0.
+
+</details>
+
+6. How large is the KV cache of section 9 for 8,192 tokens and 8 KV heads?
+
+<details>
+<summary>Answer</summary>
+
+2 · 32 · 8,192 · 8 · 128 · 2 · 1 = 1,073,741,824 bytes = 1 GiB.
+
+</details>
+
 ### Build it yourself
 
-1. Write the shape of the data next to each step of multi-head attention.
-2. Calculate the parameters of a small transformer and the memory for its scores.
-3. Build a causal mask together with a padding mask (section 12), and test that no later
+1. Calculate the parameters of a small transformer and the memory for its scores.
+2. Build a causal mask together with a padding mask (section 12), and test that no later
    word has an influence.
-4. Explain what limits the speed of prefill and of decode, and what the KV cache changes.
-5. Compare encoder-only, decoder-only and encoder–decoder models for five tasks.
+3. Compare encoder-only, decoder-only and encoder–decoder models for five tasks.
 
 ## 12. Reference
 
@@ -822,7 +881,7 @@ A matrix that turns n numbers into m numbers has n · m parameters. Without the 
 |---|---|
 | embedding table | vocabulary size · d |
 | multi-head attention, each layer | about 4d² |
-| feed-forward network, each layer | 2 · d · d<sub>ff</sub>, or about 3 · d · d<sub>ff</sub> with a gate |
+| feed-forward network, each layer | 2 · d · d<sub>ff</sub>, or about 3 · d · d<sub>ff</sub> with a gate (Variants, below) |
 | normalization | few |
 
 d<sub>ff</sub> is the width inside the feed-forward network. At 4d, this network has twice
@@ -831,29 +890,9 @@ update of the parameters. Answering needs only forward passes.
 
 ### Variants
 
-- **Token vectors:** some models multiply them by a constant before they add positions, or
-  add a vector that says to which of two texts a token belongs.
-- **Gated feed-forward networks** (GLU, SwiGLU) multiply x by two matrices, send one result
-  through a function such as φ, and multiply both number by number. In Shazeer's tests some
-  improved the quality.
-- **RMSNorm** normalizes without shifting the average to 0. Its authors report comparable
-  quality in less time.
-- **Residual scaling** multiplies what a part adds by a factor. **Parallel blocks** run
-  attention and the feed-forward network side by side on the same input.
-- **Sparse or local attention** lets each token see only some others, such as a window.
-- **Parameter sharing** uses the same matrices in several layers, or in encoder and decoder.
-- **Mixture of experts** sends each token to a few of many feed-forward networks. This adds
-  parameters at about the same work per token, but needs load balancing and communication
-  between machines.
-- **Retrieval memory** fetches passages from outside the model.
-- **State-space, recurrent and convolutional models** use a running state or local filters
-  instead of attention.
-- **Multimodal models** bring in pictures or sound through small added networks (adapters)
-  or through cross-attention.
-
-Compare variants on your own task, context length, speed, memory and hardware, not by
-benchmark names. Part 17 has more on
-[variants and costs](../part-17-architectures-scaling/01-model-architectures-and-scaling.md).
+[Part 17](../part-17-architectures-scaling/01-model-architectures-and-scaling.md) describes
+variants, such as the common feed-forward network with a gate (GLU, SwiGLU), other
+normalizations, sparse attention, mixture of experts and multimodal models.
 
 ## 13. Sources
 
@@ -864,10 +903,6 @@ this course's own.
   the transformer, built on attention alone.
 - [On Layer Normalization in the Transformer Architecture](https://arxiv.org/abs/2002.04745),
   Xiong and others, 2020: pre-norm, post-norm and the warm-up.
-- [Root Mean Square Layer Normalization](https://arxiv.org/abs/1910.07467), Zhang and
-  Sennrich, 2019: RMSNorm.
-- [GLU Variants Improve Transformer](https://arxiv.org/abs/2002.05202), Shazeer, 2020: gated
-  feed-forward networks.
 - [RoFormer: Enhanced Transformer with Rotary Position Embedding](https://arxiv.org/abs/2104.09864),
   Su and others, 2021: rotary positions.
 - [Fast Transformer Decoding: One Write-Head is All You Need](https://arxiv.org/abs/1911.02150),
@@ -884,5 +919,3 @@ this course's own.
   Devlin and others, 2018: training with the context on both sides.
 - [Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer](https://arxiv.org/abs/1910.10683),
   Raffel and others, 2019: T5, and a comparison of training goals.
-- [Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity](https://arxiv.org/abs/2101.03961),
-  Fedus and others, 2021: mixture of experts.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { lessonProblems } from "./audit_lesson_code.mjs";
@@ -39,7 +40,8 @@ sum 3.500
 
 Nobody computed 77 here.
 `;
-const lesson = { program: "halve.py", sections: ["By hand", "The program"] };
+const halve = { name: "halve.py", sections: ["By hand", "The program"] };
+const lesson = { programs: [halve] };
 const problemsOf = (source, options) => lessonProblems(source, { ...lesson, ...options }).join("\n");
 const changed = (from, to) => {
   assert.ok(LESSON.includes(from), `the lesson has no “${from}” to change`);
@@ -84,6 +86,35 @@ test("a number changed in the printed output is reported", () => {
 
 test("a checked section that is gone is reported", () => {
   assert.match(problemsOf(changed("## 1. By hand", "## 1. On paper")), /no section “By hand”/u);
+});
+
+test("a shape in round brackets is a list as well", () => {
+  assert.equal(problemsOf(changed("After the mask", "The shape is (3, 4). After the mask")), "");
+  assert.match(problemsOf(changed("After the mask", "The shape is (4, 3). After the mask")), /4, 3/u);
+});
+
+test("a program beside the check vouches for its own section only", () => {
+  const beside = { text: 'print("twice", 77 * 2)', sections: ["Another subject"] };
+  const source = changed("Nobody computed 77 here.", "Twice 77 is 154.");
+  assert.equal(problemsOf(source, { programs: [halve, beside] }), "");
+  assert.match(problemsOf(source.replace("is 154", "is 155"), { programs: [halve, beside] }), /Another subject.*155/u);
+  assert.match(problemsOf(source.replace("= 3.500", "= 154"), { programs: [halve, beside] }), /By hand.*154/u);
+});
+
+test("a section of two programs takes the numbers of both and no others", () => {
+  const beside = { text: 'print("twice", 77 * 2)', sections: ["By hand"] };
+  const source = changed("= 3.500.", "= 3.500. Twice 77 is 154.");
+  assert.equal(problemsOf(source, { programs: [halve, beside] }), "");
+  assert.match(problemsOf(source.replace("is 154", "is 155"), { programs: [halve, beside] }), /By hand.*155/u);
+});
+
+test("another angle in transformer_lesson_numbers.py no longer fits the transformer lesson", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const source = read("../notes/part-08-nlp-transformers-llms/02-transformers.md");
+  const text = read("transformer_lesson_numbers.py");
+  const numbers = (program) => lessonProblems(source, { programs: [{ text: program, sections: ["Where word order comes from"] }] }).join("\n");
+  assert.equal(numbers(text), "");
+  assert.match(numbers(text.replaceAll("30 *", "40 *")), /Where word order comes from.*3\.464/u);
 });
 
 test("a program that fails is reported with its last words", () => {

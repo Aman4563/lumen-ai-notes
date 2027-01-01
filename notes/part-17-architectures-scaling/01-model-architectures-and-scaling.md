@@ -65,7 +65,9 @@ metadata, fragmentation, and other activations/workspace.
 
 Learned absolute, sinusoidal, relative bias, and rotary position representations
 encode order differently. RoPE rotates Q/K features by position-dependent angles;
-extensions may interpolate/rescale frequencies.
+extensions may interpolate/rescale frequencies. Some models multiply the token vectors by
+a constant before they add positions, or add a vector that says to which of two texts a
+token belongs.
 
 Longer configured context does not prove useful long-context reasoning. Evaluate:
 
@@ -78,14 +80,20 @@ Longer configured context does not prove useful long-context reasoning. Evaluate
 - security risks from more untrusted context.
 
 Techniques include efficient exact attention, local/sliding windows, sparse
-patterns, recurrence/memory, sequence/context parallelism, retrieval, and context
+patterns (each token sees only some others), recurrence/memory, sequence/context parallelism, retrieval, and context
 compression. Each changes capability and systems trade-offs.
 
 ## 5. Feed-forward and normalization choices
 
-Gated FFNs such as SwiGLU-like blocks multiply a gate branch by a value branch,
-often using a smaller expansion ratio than classic 4d while changing parameter
-count. RMSNorm avoids mean subtraction and is common in decoder models.
+Gated FFNs (GLU, SwiGLU) are common. They multiply the input by two matrices, send one
+result through a usually nonlinear function, and multiply both number by number. They
+often use a smaller expansion ratio than classic 4d, which changes the parameter count. In
+Shazeer's tests some of them improved the quality. RMSNorm avoids mean subtraction and is
+common in decoder models. Its authors report comparable quality in less time.
+
+Residual scaling multiplies what attention or the FFN adds by a factor. Parallel blocks
+run attention and the FFN side by side on the same input. Parameter sharing uses the same
+matrices in several layers, or in encoder and decoder.
 
 Pre-norm improves gradient flow in deep residual networks. Residual scaling,
 initialization, normalization placement, and optimizer interact; copy a coherent
@@ -214,6 +222,8 @@ modality encoder/tokenizer -> projection/resampler
 -> shared or cross-attention language backbone -> modality/task head
 ```
 
+The projection can be an adapter, a small network added to an existing model.
+
 Choices:
 
 - early fusion into one token stream;
@@ -246,7 +256,8 @@ safety, memorization, and latency—not only one distribution metric.
 
 ## 13. Architecture search and ablations
 
-Compare under a declared budget. Recommended sequence:
+Compare under a declared budget and on your own task, context length, speed, memory and
+hardware, not by benchmark names. Recommended sequence:
 
 1. reproduce stable baseline recipe;
 2. estimate parameters/FLOPs/memory/communication;
@@ -290,6 +301,8 @@ Validate config against loaded tensor shapes before allocating a large job.
 - [Attention Is All You Need](https://arxiv.org/abs/1706.03762)
 - [Training Compute-Optimal Large Language Models](https://arxiv.org/abs/2203.15556)
 - [Switch Transformers](https://arxiv.org/abs/2101.03961)
+- [GLU Variants Improve Transformer](https://arxiv.org/abs/2002.05202)
+- [Root Mean Square Layer Normalization](https://arxiv.org/abs/1910.07467)
 - [FlashAttention](https://arxiv.org/abs/2205.14135)
 - [Scaling Laws for Neural Language Models](https://arxiv.org/abs/2001.08361)
 
