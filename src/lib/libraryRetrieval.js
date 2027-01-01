@@ -302,12 +302,12 @@ const withoutEnd = (text, characters) => {
 
 // The first line of a paragraph, whose indentation only the lines before made
 // harmless, without it. Where it would begin a list, a quotation or a code
-// block now, a backslash keeps it text.
+// block now, or define a link, a backslash keeps it text.
 const paragraphStart = (text, quote) => {
   const marks = quote.replace(/\s/gu, "").length;
   const words = text.replace(new RegExp(`^(?:\\s*>){0,${marks}}\\s*`, "u"), "");
-  const [{ items, leads, block }] = noteLines(words);
-  return quote + (items.length || leads[0] || block ? words.replace(/^\d*/u, "$&\\") : words);
+  const [{ items, leads, block, link }] = noteLines(words);
+  return quote + (items.length || leads[0] || block || link ? words.replace(/^\d*/u, "$&\\") : words);
 };
 
 /**
@@ -345,7 +345,7 @@ const passageText = (allRows) => {
     if (!last && block?.marks && (tail || block.opening !== line)) text.push(block.opening.levels[depth]);
     const value = tail ? line.leads[depth] + (block && !block.marks ? "    " : "") + tail : withoutEnd(line.levels[depth], behind);
     const begins = !last || parted || (EMPTY.test(text.at(-1)) && /^[\s>]*(?: {4}|\t)/u.test(value));
-    text.push(begins && !block && line.items.length === depth && !EMPTY.test(value) ? paragraphStart(value, line.leads[depth]) : value);
+    text.push(begins && !block && !line.link && line.items.length === depth && !EMPTY.test(value) ? paragraphStart(value, line.leads[depth]) : value);
     last = { line, depth };
   }
   const { line, line: { block } } = last;

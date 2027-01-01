@@ -3,18 +3,24 @@ import { Lexer } from "marked";
 // Nested deeper than any page, a list or quotation stays text. Without an end
 // a line of ten thousand markers would take seconds, and then the whole stack.
 const MAX_NESTING = 50;
+// The parser reads a quotation again when it goes on with one ">" less, so that
+// each level of a mail thread doubles the reads: 20 levels need 800,000. After
+// this many the rest stays text too. A lesson needs 200 at most.
+const mostReads = (lines) => 300 + 5 * lines;
 
 class BlockLexer extends Lexer {
   nesting = 0;
 
-  constructor() {
+  constructor(reads) {
     super();
+    this.reads = reads;
     // It skips a link it knows already without a token. So it may know none.
-    this.tokens.links = new Proxy({}, { set: () => true });
+    this.tokens.links = new Proxy(Object.create(null), { set: () => true });
   }
 
   blockTokens(source, tokens = [], lastParagraphClipped = false) {
-    if (this.nesting >= MAX_NESTING) {
+    this.reads -= 1;
+    if (this.nesting >= MAX_NESTING || this.reads < 0) {
       tokens.push({ type: "text", raw: source, text: source });
       return tokens;
     }
@@ -43,10 +49,11 @@ const textColumn = (raw) => {
  * - `leads`: for each level what a further line of the same place starts with;
  * - `block`: the code block it stands in, or null: its first line, the index of
  *   its last one, the `marks` of its fence ("" without one) and whether the note
- *   closes it.
+ *   closes it;
+ * - `link`: whether it defines a link, and isn't drawn.
  */
 export const noteLines = (markdown) => {
-  const lines = markdown.split("\n").map((text, index) => ({ index, levels: [text], items: [], leads: [""], block: null }));
+  const lines = markdown.split("\n").map((text, index) => ({ index, levels: [text], items: [], leads: [""], block: null, link: false }));
   // `rows` are the lines of `source`. The parser moves on by the length of a
   // token's `raw`, also where that isn't the source: after a quotation with
   // lines that lack their ">".
@@ -66,6 +73,8 @@ export const noteLines = (markdown) => {
         const [, indent, marks] = token.codeBlockStyle === "indented" ? ["", "", ""] : token.raw.match(/^( {0,3})(`+|~+)/u);
         const block = { opening: present[0], last: present.at(-1).index, marks, indent, closed: Boolean(marks) && isClosed(raw, marks) };
         for (const line of present) line.block = block;
+      } else if (token.type === "def") {
+        for (const line of present) line.link = true;
       } else if (token.type === "list") {
         walk(token.items, raw, inside, { items, leads, quote });
       } else if (token.type === "list_item") {
@@ -99,6 +108,6 @@ export const noteLines = (markdown) => {
       }
     }
   };
-  walk(new BlockLexer().blockTokens(markdown), markdown, lines, { items: [], leads: [""], quote: "" });
+  walk(new BlockLexer(mostReads(lines.length)).blockTokens(markdown), markdown, lines, { items: [], leads: [""], quote: "" });
   return lines;
 };
