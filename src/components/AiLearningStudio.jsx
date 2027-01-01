@@ -1,11 +1,16 @@
 import { lazy, Suspense, useCallback, useState } from "react";
+import { flushSync } from "react-dom";
 import { Cpu, Info, Laptop } from "lucide-react";
 import { recoverableImport } from "../lib/chunkRecovery.js";
+import { questionForLite, readLiteDraft } from "../lib/liteDraft.js";
 import { safeLocalStorage } from "../lib/safeStorage.js";
+import { TUTOR_BRIDGE_PROMPT_CHARS } from "../lib/tutorBridge.js";
+import { openingEngine } from "../lib/tutorEngine.js";
 import "../ai-learning-studio.css";
 
 const AiTutor = lazy(() => recoverableImport(() => import("./AiTutor"), "AiTutor"));
-const PhoneLocalAiTutor = lazy(() => recoverableImport(() => import("./PhoneLocalAiTutor"), "PhoneLocalAiTutor"));
+const loadPhoneLocalAiTutor = () => recoverableImport(() => import("./PhoneLocalAiTutor"), "PhoneLocalAiTutor");
+const PhoneLocalAiTutor = lazy(loadPhoneLocalAiTutor);
 
 export const AI_ENGINE_OPTIONS = Object.freeze([
   {
@@ -25,22 +30,47 @@ export const AI_ENGINE_OPTIONS = Object.freeze([
 // Where the browser will not store it, it still survives route changes.
 const ENGINE_PREFERENCE_KEY = "lumen.ai.engine.v1";
 
-const readEnginePreference = () => {
-  const stored = safeLocalStorage.getItem(ENGINE_PREFERENCE_KEY);
-  return AI_ENGINE_OPTIONS.some((option) => option.id === stored) ? stored : "mac-local";
-};
+// Set once the tutor has moved to On-device Lite because this copy has no AI
+// server, so that it opens there at once until Lumen is reloaded.
+let serverMissing = false;
+
+const engineToOpen = (missing = serverMissing) => openingEngine({ stored: safeLocalStorage.getItem(ENGINE_PREFERENCE_KEY), serverMissing: missing });
 
 const rememberEnginePreference = (engine) => {
   safeLocalStorage.setItem(ENGINE_PREFERENCE_KEY, engine);
 };
 
 export default function AiLearningStudio(props) {
-  const [engineMode, setEngineModeState] = useState(readEnginePreference);
+  const [engineMode, setEngineModeState] = useState(() => engineToOpen());
   const [interactionLocked, setInteractionLocked] = useState(false);
+  // The question the Mac tutor's box held when the studio left it by itself.
+  const [handover, setHandover] = useState(null);
   const setEngineMode = useCallback((engine) => {
     setEngineModeState(engine);
+    if (engine === "mac-local") setHandover(null);
     rememberEnginePreference(engine);
   }, []);
+  // This copy has no AI server, and the learner has chosen no engine: open the
+  // one that works here. Its file loads first, while the learner can go on
+  // typing. The question box is read only then and both tutors change places in
+  // the same step, so no key is lost. The question goes below one that
+  // On-device Lite still keeps; too long for its box, it stays where it is. No
+  // choice is stored: only a press is one. Resolves to true when the tutor moved.
+  const openLiteInstead = useCallback(async (readQuestion) => {
+    if (engineToOpen(true) !== "phone-local") return false;
+    let Tutor;
+    try { Tutor = (await loadPhoneLocalAiTutor()).default; } catch { return false; }
+    const moved = readQuestion();
+    const question = moved && questionForLite(moved, readLiteDraft());
+    if (!question || question.prompt.length > TUTOR_BRIDGE_PROMPT_CHARS || engineToOpen(true) !== "phone-local") return false;
+    serverMissing = true;
+    flushSync(() => {
+      setHandover({ ...question, Tutor });
+      setEngineModeState("phone-local");
+    });
+    return true;
+  }, []);
+  const LiteTutor = handover?.Tutor || PhoneLocalAiTutor;
 
   return (
     <section className="ai-learning-studio" data-ai-engine={engineMode}>
@@ -76,11 +106,16 @@ export default function AiLearningStudio(props) {
 
       {engineMode === "mac-local" ? (
         <Suspense fallback={<div className="view-loading" role="status">Opening the Mac-local tutor…</div>}>
-          <AiTutor {...props} onInteractionChange={setInteractionLocked} onUseOnDevice={() => setEngineMode("phone-local")} />
+          <AiTutor {...props} onInteractionChange={setInteractionLocked} onUseOnDevice={() => setEngineMode("phone-local")} onNoServer={openLiteInstead} />
         </Suspense>
       ) : (
         <Suspense fallback={<div className="view-loading" role="status">Opening the on-device workspace…</div>}>
-          <PhoneLocalAiTutor
+          <LiteTutor
+            initialPrompt={handover?.prompt}
+            initialModeId={handover?.modeId}
+            initialInserted={handover?.inserted}
+            initialFocus={handover?.focused}
+            initialSelection={handover && [handover.selectionStart, handover.selectionEnd]}
             sources={props.sources}
             insertPrompt={props.insertPrompt}
             onInsertConsumed={props.onInsertConsumed}
@@ -88,6 +123,7 @@ export default function AiLearningStudio(props) {
             initialHistory={props.phoneSessionHistory}
             onHistoryChange={props.onPhoneSessionHistoryChange}
             onNavigateSource={props.onNavigateSource}
+            onSearchLibrary={props.onSearchLibrary}
             onCreateFlashcardDrafts={props.onCreateFlashcardDrafts}
             onSaveAnswerNote={props.onSaveAnswerNote}
             speech={props.speech}

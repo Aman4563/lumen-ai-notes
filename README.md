@@ -67,10 +67,12 @@ account, and your study data is stored on your device.
 - **Mac local.** Lumen's Node server calls [Ollama](https://ollama.com) on the
   same Mac (default model `qwen3.5:4b`). Answers stream with visible progress
   and can be stopped at any time.
-- **On-device Lite.** Llama 3.2 1B runs inside the browser through WebLLM on
-  devices whose browser supports WebGPU. The model (about 710 MB) is
-  downloaded only after you approve it. It is experimental and not yet
-  verified on a physical iPhone; Mac local is the recommended engine.
+- **On-device Lite.** A question finds matching passages in your lessons, with
+  nothing to download. For written answers, Llama 3.2 1B runs inside the
+  browser through WebLLM on devices whose browser supports WebGPU. The model
+  (about 710 MB) is downloaded only after you approve it. It is experimental
+  and not yet verified on a physical iPhone; Mac local is the recommended
+  engine. A copy without an AI server opens on On-device Lite.
 - **Grounded answers with citations.** By default the tutor searches your whole
   local library, including your own notes and edits, and cites the passages
   it used as `[S1]`, `[S2]` and so on. You can limit it to the current lesson,

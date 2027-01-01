@@ -4,6 +4,7 @@ import { BookOpen, Cpu, Home, Laptop, LibraryBig, Menu, NotebookPen, Sparkles } 
 import PhoneLocalAiTutor from "../src/components/PhoneLocalAiTutor.jsx";
 import { useSpeech } from "../src/hooks/useSpeech.js";
 import {
+  inspectPhoneLocalAiCapability,
   makeDeterministicPhoneSearchPlan,
   PHONE_LOCAL_AI_DISCLOSURE,
 } from "../src/lib/phoneLocalAi.js";
@@ -54,6 +55,8 @@ class AuditPhoneEngine {
     // Shortens the production release grace period so the audit stays fast.
     this.releaseDelayMs = 80;
     this.interactionStates = [];
+    // Why this browser can't run the model, in the real check's words.
+    this.reasons = [];
     this.lifecycleListeners = new Set();
     this.generationActive = false;
     this.hangNextGeneration = false;
@@ -73,13 +76,16 @@ class AuditPhoneEngine {
   emitLifecycle() { this.lifecycleListeners.forEach((listener) => listener({ state: this.state, loaded: this.loaded })); }
 
   async inspect() {
+    if (this.holdInspect) await this.holdInspect;
+    if (this.environment) return { ...(await inspectPhoneLocalAiCapability({ environment: this.environment })), state: this.state, cached: false, loaded: false, consented: false };
     return {
       state: this.state,
-      supported: true,
+      supported: this.reasons.length === 0,
+      blockedBy: this.reasons.length ? "browser" : "",
       cached: this.cached,
       loaded: this.loaded,
       consented: this.consented,
-      reasons: [],
+      reasons: this.reasons,
       warnings: [],
       storage: { known: true, available: 2_000_000_000, quota: 3_000_000_000, usage: 1_000_000_000, persisted: true },
     };
@@ -91,7 +97,19 @@ class AuditPhoneEngine {
     this.modelLoads += 1;
     this.state = "loading";
     onProgress?.({ progress: 0.5, text: "Loading mocked phone model…" });
-    await wait(10);
+    // Held, the download runs until the audit releases it or cancel() ends it.
+    if (this.holdNextLoad) {
+      this.holdNextLoad = false;
+      const cancelled = this.cancelCalls;
+      await Promise.race([new Promise((resolve) => { this.releaseLoad = resolve; }), wait(60_000)]);
+      if (this.cancelCalls > cancelled) {
+        this.state = "idle";
+        this.emitLifecycle();
+        throw Object.assign(new Error("Model loading was cancelled."), { code: "LOCAL_AI_CANCELLED" });
+      }
+    } else {
+      await wait(10);
+    }
     this.loaded = true;
     this.cached = true;
     this.state = "ready";
@@ -249,6 +267,10 @@ class AuditPhoneEngine {
 const engine = new AuditPhoneEngine();
 engine.navigations = [];
 engine.savedNotes = [];
+// Searches a question ran by itself, without a model, and what they find.
+engine.passageSearches = [];
+engine.librarySearches = [];
+engine.found = null;
 engine.consumedInserts = [];
 engine.notifications = [];
 window.__PHONE_AI_AUDIT__ = engine;
@@ -265,10 +287,23 @@ const sources = [{
 const retrieveLibrary = async (query, options = {}) => {
   engine.retrievalCalls.push({ query, options: { maxDocuments: options.maxDocuments, maxPassages: options.maxPassages, maxBytes: options.maxBytes } });
   if (options.signal?.aborted) throw options.signal.reason;
+  const forPassages = options.maxPassagesPerDocument === 3;
+  if (forPassages) {
+    engine.passageSearches.push({ query, maxPassages: options.maxPassages, signal: options.signal });
+    if (engine.holdNextRetrieval) {
+      engine.holdNextRetrieval = false;
+      await Promise.race([new Promise((resolve) => { engine.releaseRetrieval = resolve; }), wait(60_000)]);
+    }
+  }
   if (engine.failNextRetrieval) {
     engine.failNextRetrieval = false;
     throw new WarmToolUnavailableError(new TypeError("Importing a module script failed."));
   }
+  if (engine.breakNextRetrieval) {
+    engine.breakNextRetrieval = false;
+    throw new TypeError("Cannot read properties of undefined (reading 'raw')");
+  }
+  if (forPassages && engine.found) return engine.found;
   const timeSensitive = /safari|latest|current/i.test(query);
   return {
     passages: [{
@@ -297,9 +332,12 @@ const retrieveLibrary = async (query, options = {}) => {
 // Stable callbacks, as the app passes them: the host re-renders with the
 // speech hook's state.
 const navigateSource = (target, metadata) => engine.navigations.push({ documentId: target.documentId || target.id, anchor: metadata?.anchor || target.anchor });
+const searchLibrary = (query) => engine.librarySearches.push(query);
 const saveAnswerNote = (payload) => { engine.savedNotes.push(payload); return true; };
 const interactionChange = (locked) => engine.interactionStates.push(locked);
-const notify = (message, kind) => engine.notifications.push([message, kind]);
+// A notice draws the host again, as the app's toast does.
+let drawHost = () => {};
+const notify = (message, kind) => { engine.notifications.push([message, kind]); drawHost((count) => count + 1); };
 // A host insert (a Reader excerpt or a prepared question), consumed once as
 // the app does (TFEAT-07).
 let setHostInsert = () => {};
@@ -312,12 +350,32 @@ const insertConsumed = (nonce) => {
 // ?shell renders the tutor inside the app's top bar, page, engine picker
 // and bottom navigation (the app's own classes and styles), so the dock is
 // measured against them (#94). ?history=N opens it with N earlier turns of
-// this session, and ?loaded with the model already downloaded and loaded.
+// this session, ?loaded with the model already downloaded and loaded, ?cached
+// with it downloaded only, ?unsupported in a browser that can't run it, ?short=
+// with the app's own check on a device short of these (browser, memory,
+// storage), and ?checking holds the check until releaseInspect().
 const params = new URLSearchParams(location.search);
 const initialHistory = Array.from({ length: Number(params.get("history")) || 0 }, (_, index) => [
   { id: `fit-q${index}`, role: "user", task: "explain", mode: "explain", content: `Question ${index + 1}: why does gradient descent step against the gradient?`, data: null, citations: [], sources: [] },
   { id: `fit-a${index}`, role: "assistant", task: "explain", mode: "explain", content: `## Answer ${index + 1}\n\n${Array.from({ length: 5 }, (_, paragraph) => `Paragraph ${paragraph + 1} of answer ${index + 1}: the gradient points uphill, so each step moves the parameters the other way by the learning rate times the slope.`).join("\n\n")}`, data: null, citations: [], sources: [] },
 ]).flat();
+if (params.has("cached")) Object.assign(engine, { cached: true, consented: true });
+if (params.has("unsupported")) engine.reasons = ["WebGPU is unavailable in this browser."];
+if (params.has("short")) {
+  const short = params.get("short").split(",");
+  engine.environment = {
+    isSecureContext: true,
+    Worker: window.Worker,
+    caches: { open: async () => ({}), match: async () => undefined },
+    navigator: {
+      gpu: short.includes("browser") ? undefined : { requestAdapter: async () => ({ limits: { maxStorageBufferBindingSize: 256 * 1024 ** 2 } }) },
+      locks: { request: async (_name, _options, operation) => operation() },
+      deviceMemory: short.includes("memory") ? 2 : 8,
+      storage: { estimate: async () => ({ usage: 0, quota: (short.includes("storage") ? 200 : 4_000) * 1024 ** 2 }), persisted: async () => true },
+    },
+  };
+}
+if (params.has("checking")) engine.holdInspect = new Promise((resolve) => { engine.releaseInspect = resolve; });
 if (params.has("loaded")) Object.assign(engine, { cached: true, consented: true, loaded: true, state: "ready" });
 
 const Shell = ({ children }) => (
@@ -343,8 +401,9 @@ const Shell = ({ children }) => (
 function AuditHost() {
   const speech = useSpeech({});
   const [insert, setInsert] = React.useState(null);
+  drawHost = React.useState(0)[1];
   setHostInsert = setInsert;
-  const tutor = <PhoneLocalAiTutor engine={engine} sources={sources} retrieveLibrary={retrieveLibrary} speech={speech} insertPrompt={insert} onInsertConsumed={insertConsumed} onNavigateSource={navigateSource} onSaveAnswerNote={saveAnswerNote} onInteractionChange={interactionChange} onNotify={notify} initialHistory={initialHistory} />;
+  const tutor = <PhoneLocalAiTutor engine={engine} sources={sources} retrieveLibrary={retrieveLibrary} speech={speech} insertPrompt={insert} onInsertConsumed={insertConsumed} onNavigateSource={navigateSource} onSearchLibrary={searchLibrary} onSaveAnswerNote={saveAnswerNote} onInteractionChange={interactionChange} onNotify={notify} initialHistory={initialHistory} />;
   return params.has("shell") ? <Shell>{tutor}</Shell> : tutor;
 }
 

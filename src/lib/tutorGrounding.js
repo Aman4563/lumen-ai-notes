@@ -1,4 +1,5 @@
 import { learnerErrorText } from "./learnerError.js";
+import { withoutBlankEdges } from "./passageText.js";
 import { isWarmToolUnavailable } from "./warmTools.js";
 
 // A deictic word must name lesson material itself: "the current state of the
@@ -51,7 +52,7 @@ const neutralizeSourceLabels = (value) => String(value ?? "")
   .replace(/^(\s*)\[([SW])([1-9]\d*)\](?=\s)/gmu, "$1［$2$3］");
 
 const clipSourceExcerpt = (value, maximum) => {
-  const text = neutralizeSourceLabels(value).replace(/\r\n?/g, "\n").trim();
+  const text = withoutBlankEdges(neutralizeSourceLabels(value));
   if (text.length <= maximum) return text;
   if (maximum <= SOURCE_CLIP_MARKER.length + 20) return text.slice(0, Math.max(0, maximum));
   const available = Math.max(0, maximum - SOURCE_CLIP_MARKER.length);

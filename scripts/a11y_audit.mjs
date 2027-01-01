@@ -725,7 +725,8 @@ try {
         await runAxe(page, label);
       }
       // On-device Lite (#94): its first open with the docked question box, its
-      // Options sheet and the engine card's details. The engine choice is
+      // Options sheet, the engine card's details, and what a question finds
+      // without a model: passages, then nothing. The engine choice is
       // remembered, so the Mac tutor is chosen again afterwards.
       await navigate(page, ROUTES.find((route) => route.name === "ai"));
       await page.$eval('[data-ai-engine-option="phone-local"]', (button) => button.click());
@@ -739,9 +740,29 @@ try {
       await runAxe(page, `${viewportName}/${theme}/ai-on-device-options`);
       await page.$eval(".tutor-sheet__done", (button) => button.click());
       await page.waitForSelector(".tutor-sheet", { hidden: true });
-      await page.$eval(".phone-local-ai-more > summary", (summary) => summary.click());
+      // With the download offer, or why this browser can't run the model.
+      await page.$$eval(".phone-local-ai details:not([open]) > summary", (nodes) => nodes.forEach((node) => node.click()));
       await settle(page);
       await runAxe(page, `${viewportName}/${theme}/ai-on-device-details`);
+      const askLite = async (question, shown) => {
+        await page.$eval(".phone-tutor__composer textarea", (field, value) => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, value);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        }, question);
+        await page.$eval(".phone-tutor__send", (button) => button.click());
+        await page.waitForSelector(shown, { timeout: 15_000 });
+        await settle(page);
+      };
+      await askLite("What is backpropagation?", ".phone-tutor__message.is-passages");
+      await page.$$eval(".phone-tutor__message.is-passages details:not([open]) summary", (nodes) => nodes.forEach((node) => node.click()));
+      await settle(page);
+      await runAxe(page, `${viewportName}/${theme}/ai-on-device-passages`);
+      await askLite("zzqxv", ".phone-tutor__request-state");
+      await runAxe(page, `${viewportName}/${theme}/ai-on-device-nothing-found`);
+      await page.$eval(".phone-tutor__header .phone-tutor__icon-button", (button) => button.click());
+      await page.waitForSelector(".tutor-dialog");
+      await page.$$eval(".tutor-dialog button", (buttons) => buttons.find((button) => button.textContent.includes("Clear session")).click());
+      await page.waitForSelector(".phone-tutor__welcome");
       await page.$eval('[data-ai-engine-option="mac-local"]', (button) => button.click());
       await page.waitForSelector(".ai-tutor", { timeout: 20_000 });
       check(new Set(titles.values()).size === ROUTES.length, `${viewportName}/${theme}: document titles are not unique per route (${JSON.stringify([...titles])})`);
