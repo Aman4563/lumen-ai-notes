@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { lessonProblems } from "./audit_lesson_code.mjs";
+
+// A lesson in small: one program, its output, and a section that repeats it.
+const LESSON = `# A lesson
+
+## 1. By hand
+
+The list [3, 4] is scaled to [1.500, 2.000], and 1.500 + 2.000 = 3.500.
+
+| Word | a | b |
+|---|---:|---:|
+| scaled | 1.500 | 2.000 |
+
+After the mask it is [1.500, −∞]. See [Part 9](../part-09/README.md).
+
+## 2. The program
+
+\`\`\`python
+# halve.py: a program of the lesson
+from math import inf
+scaled = [number / 2 for number in [3, 4]]
+print("scaled", *(f"{number:.3f}" for number in scaled))
+print("masked", f"{scaled[0]:.3f}", -inf)
+print("sum", f"{sum(scaled):.3f}")
+\`\`\`
+
+It prints:
+
+\`\`\`text
+scaled 1.500 2.000
+masked 1.500 -inf
+sum 3.500
+\`\`\`
+
+## 3. Another subject
+
+Nobody computed 77 here.
+`;
+const lesson = { program: "halve.py", sections: ["By hand", "The program"] };
+const problemsOf = (source, options) => lessonProblems(source, { ...lesson, ...options }).join("\n");
+const changed = (from, to) => {
+  assert.ok(LESSON.includes(from), `the lesson has no “${from}” to change`);
+  return LESSON.replace(from, to);
+};
+
+test("a lesson that repeats what its program prints has no problem", () => {
+  assert.equal(problemsOf(LESSON), "");
+});
+
+test("a lesson without its program is reported", () => {
+  assert.match(problemsOf("# A lesson\n\n## 1. By hand\n\n## 2. The program\n"), /no program that begins with “# halve\.py”/u);
+});
+
+test("a number changed in a sentence is reported", () => {
+  assert.match(problemsOf(changed("= 3.500", "= 3.600")), /By hand.*3\.600/u);
+});
+
+test("the number of a section, a step or a Python version is no result", () => {
+  assert.equal(problemsOf(changed("After the mask", "Sections 7 to 9, step 8 and Python 3.14 follow. After the mask")), "");
+});
+
+test("a list or a table row whose numbers changed places is reported", () => {
+  assert.match(problemsOf(changed("to [1.500, 2.000]", "to [2.000, 1.500]")), /2\.000, 1\.500/u);
+  assert.match(problemsOf(changed("| 1.500 | 2.000 |", "| 2.000 | 1.500 |")), /2\.000, 1\.500/u);
+  assert.match(problemsOf(changed("[1.500, −∞]", "[−∞, 1.500]")), /−∞, 1\.500/u);
+});
+
+test("a number changed in the program is reported", () => {
+  assert.match(problemsOf(changed("in [3, 4]", "in [3, 5]")), /prints “scaled 1\.500 2\.500”.*“scaled 1\.500 2\.000”/u);
+});
+
+test("a number changed in the printed output is reported", () => {
+  assert.match(problemsOf(changed("sum 3.500", "sum 3.501")), /prints “sum 3\.500”.*“sum 3\.501”/u);
+});
+
+test("a checked section that is gone is reported", () => {
+  assert.match(problemsOf(changed("## 1. By hand", "## 1. On paper")), /no section “By hand”/u);
+});
+
+test("a program that fails is reported with its last words", () => {
+  assert.match(problemsOf(changed("from math import inf", "from math import fin")), /stopped with an error: ImportError/u);
+});
+
+test("a program that does not end is stopped", () => {
+  assert.match(problemsOf(changed("from math import inf", "while True: pass"), { timeout: 500 }), /did not finish within 0\.5 seconds/u);
+});
+
+test("a missing Python is named in a sentence", () => {
+  assert.match(problemsOf(LESSON, { python: "python3-that-is-not-there" }), /python3-that-is-not-there was not found\. .*Install Python 3/u);
+});
