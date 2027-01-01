@@ -1679,13 +1679,6 @@ export default function App() {
     return true;
   }, [currentDocument.id, editorDirty, speech.stop, view]);
 
-  // The tutor found no passage: the library opens on the learner's words.
-  const searchLibraryFor = useCallback((words) => {
-    setQuery(words);
-    setSelectedPart(null);
-    changeView("library", { focus: ".library-search input" });
-  }, [changeView]);
-
   useLayoutEffect(() => {
     // Sections share the document scroll position. Open each at its heading;
     // the reader keeps its saved position in its separate scroll container.
@@ -1781,6 +1774,9 @@ export default function App() {
     setSelectedPart(null);
     if (words !== undefined) setQuery(words);
   }, [changeView]);
+
+  // The tutor found no passage: the library opens on the learner's words.
+  const searchLibraryFor = useCallback((query) => openWholeLibrary({ query, focus: ".library-search input" }), [openWholeLibrary]);
 
   useEffect(() => {
     const handleShortcut = (event) => {
