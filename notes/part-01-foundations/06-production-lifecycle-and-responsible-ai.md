@@ -176,9 +176,9 @@ Average latency hides tail behavior. Report p50, p95, p99 and timeout rate.
 
 Approximate concurrent in-flight requests via Little's Law:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mo>=</mo><mi>λ</mi><mi>W</mi><mo>,</mo></mrow></semantics></math>
+> L = λW,
 
-where <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi></semantics></math> is average in-flight work, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>λ</mi></semantics></math> is throughput, and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>W</mi></semantics></math> is average
+where L is average in-flight work, λ is throughput, and W is average
 time in system. At 1,000 requests/s and 0.1 s average latency, about 100 requests
 are in flight on average, before burst/headroom considerations.
 
@@ -186,7 +186,7 @@ are in flight on average, before burst/headroom considerations.
 
 For a synchronous product:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mrow><mi>t</mi><mi>o</mi><mi>t</mi><mi>a</mi><mi>l</mi></mrow></msub><mo>=</mo><msub><mi>T</mi><mrow><mi>n</mi><mi>e</mi><mi>t</mi><mi>w</mi><mi>o</mi><mi>r</mi><mi>k</mi></mrow></msub><mo>+</mo><msub><mi>T</mi><mrow><mi>f</mi><mi>e</mi><mi>a</mi><mi>t</mi><mi>u</mi><mi>r</mi><mi>e</mi></mrow></msub><mo>+</mo><msub><mi>T</mi><mrow><mi>q</mi><mi>u</mi><mi>e</mi><mi>u</mi><mi>e</mi></mrow></msub><mo>+</mo><msub><mi>T</mi><mrow><mi>m</mi><mi>o</mi><mi>d</mi><mi>e</mi><mi>l</mi></mrow></msub><mo>+</mo><msub><mi>T</mi><mrow><mi>p</mi><mi>o</mi><mi>l</mi><mi>i</mi><mi>c</mi><mi>y</mi></mrow></msub><mo>+</mo><msub><mi>T</mi><mrow><mi>r</mi><mi>e</mi><mi>s</mi><mi>p</mi><mi>o</mi><mi>n</mi><mi>s</mi><mi>e</mi></mrow></msub><mi>.</mi></mrow></semantics></math>
+> T<sub>total</sub> = T<sub>network</sub> + T<sub>feature</sub> + T<sub>queue</sub> + T<sub>model</sub> + T<sub>policy</sub> + T<sub>response</sub>.
 
 Optimize the whole path, not only matrix multiplication. Remote feature lookup or
 queueing may dominate model compute.
@@ -299,14 +299,15 @@ For numeric/categorical distributions, common tools include:
 - Kolmogorov–Smirnov statistic for continuous distributions;
 - classifier-based drift detection.
 
-For discrete distributions <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>Q</mi></semantics></math>:
+For discrete distributions P and Q:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mrow><mi>K</mi><mi>L</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>P</mi><mo stretchy="false" form="postfix">∥</mo><mi>Q</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><munder><mo>∑</mo><mi>x</mi></munder><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mfrac><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow><mrow><mi>Q</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> D<sub>KL</sub>(P ∥ Q) = Σ<sub>x</sub> P(x) log[P(x) / Q(x)].
 
-KL divergence is asymmetric and becomes problematic where <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>0</mn></mrow></semantics></math> but <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>&gt;</mo><mn>0</mn></mrow></semantics></math>.
+KL divergence is asymmetric and becomes problematic where Q(x) = 0 but P(x) > 0.
 Jensen–Shannon divergence is symmetric and bounded under a fixed log base:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mrow><mi>J</mi><mi>S</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>P</mi><mo>,</mo><mi>Q</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msub><mi>D</mi><mrow><mi>K</mi><mi>L</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>P</mi><mo stretchy="false" form="postfix">∥</mo><mi>M</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msub><mi>D</mi><mrow><mi>K</mi><mi>L</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>Q</mi><mo stretchy="false" form="postfix">∥</mo><mi>M</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="1.0em"></mspace><mi>M</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo stretchy="false" form="prefix">(</mo><mi>P</mi><mo>+</mo><mi>Q</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> D<sub>JS</sub>(P, Q) = ½ D<sub>KL</sub>(P ∥ M) + ½ D<sub>KL</sub>(Q ∥ M),  
+> M = ½(P + Q).
 
 These numbers do not directly say whether product quality changed. A high-volume
 irrelevant feature can drift harmlessly; a subtle relationship change can damage
@@ -378,19 +379,19 @@ transparency, security, human control, monitoring, and recourse.
 
 ## 12. Fairness concepts and trade-offs
 
-Let <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>A</mi></semantics></math> be a protected/sensitive group attribute, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>Y</mi></semantics></math> the true outcome, and
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mover><mi>Y</mi><mo accent="true">̂</mo></mover></semantics></math> the decision.
+Let A be a protected/sensitive group attribute, Y the true outcome, and
+Ŷ the decision.
 
 ### Demographic parity / selection-rate parity
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mover><mi>Y</mi><mo accent="true">̂</mo></mover><mo>=</mo><mn>1</mn><mo>∣</mo><mi>A</mi><mo>=</mo><mi>a</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mover><mi>Y</mi><mo accent="true">̂</mo></mover><mo>=</mo><mn>1</mn><mo>∣</mo><mi>A</mi><mo>=</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> P(Ŷ = 1 ∣ A = a) = P(Ŷ = 1 ∣ A = b).
 
 Groups receive positive decisions at equal rates. This may be relevant for access
 but ignores actual outcome differences and label validity.
 
 ### Equal opportunity
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mover><mi>Y</mi><mo accent="true">̂</mo></mover><mo>=</mo><mn>1</mn><mo>∣</mo><mi>Y</mi><mo>=</mo><mn>1</mn><mo>,</mo><mi>A</mi><mo>=</mo><mi>a</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mover><mi>Y</mi><mo accent="true">̂</mo></mover><mo>=</mo><mn>1</mn><mo>∣</mo><mi>Y</mi><mo>=</mo><mn>1</mn><mo>,</mo><mi>A</mi><mo>=</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> P(Ŷ = 1 ∣ Y = 1, A = a) = P(Ŷ = 1 ∣ Y = 1, A = b).
 
 Equal true-positive rates among those truly positive.
 
@@ -398,13 +399,13 @@ Equal true-positive rates among those truly positive.
 
 Requires both TPR and FPR equality across groups:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover><mi>Y</mi><mo accent="true">̂</mo></mover><mo>⟂</mo><mi>A</mi><mo>∣</mo><mi>Y</mi><mi>.</mi></mrow></semantics></math>
+> Ŷ ⟂ A ∣ Y.
 
 ### Predictive parity
 
 Equal positive predictive value:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>=</mo><mn>1</mn><mo>∣</mo><mover><mi>Y</mi><mo accent="true">̂</mo></mover><mo>=</mo><mn>1</mn><mo>,</mo><mi>A</mi><mo>=</mo><mi>a</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>=</mo><mn>1</mn><mo>∣</mo><mover><mi>Y</mi><mo accent="true">̂</mo></mover><mo>=</mo><mn>1</mn><mo>,</mo><mi>A</mi><mo>=</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> P(Y = 1 ∣ Ŷ = 1, A = a) = P(Y = 1 ∣ Ŷ = 1, A = b).
 
 ### Calibration within groups
 

@@ -69,6 +69,17 @@ files.each do |file|
     errors << "#{relative}:#{index + 1}: a quoted formula line begins with a list mark and loses its sign; end the line before with the sign"
   end
 
+  unfenced.lines.each_with_index do |line, index|
+    prose = line.gsub(/`[^`]*`/, "")
+    errors << "#{relative}:#{index + 1}: GitHub removes MathML; write the formula in Unicode with <sub> and <sup>" if prose.match?(/<math[\s>]/i)
+
+    open_tags = []
+    crossed = prose.scan(%r{<(/?)(su[bp])\b[^>]*>}i).any? do |closing, tag|
+      closing.empty? ? !open_tags.push(tag) : open_tags.pop != tag
+    end
+    errors << "#{relative}:#{index + 1}: unbalanced <sub> or <sup>" if crossed || open_tags.any?
+  end
+
   latex_patterns.each do |name, pattern|
     source.to_enum(:scan, pattern).each do
       match = Regexp.last_match

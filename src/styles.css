@@ -5604,6 +5604,13 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   border: 0;
 }
 
+/* Formulas are text with low and high signs: readable also within each other
+   and in tables, without pushing the lines apart. */
+.markdown-body :is(sub, sup) {
+  font-size: max(12px, 0.75em);
+  line-height: 0;
+}
+
 .markdown-body details {
   margin: 1.25em 0;
   padding: 12px 15px;

@@ -91,8 +91,8 @@ Ambiguous units produce duplicates, misaligned labels, and invalid splits.
 
 ### 3.2 Prediction time
 
-State time <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>t</mi><mn>0</mn></msub></semantics></math> at which the system must output. Every feature must be available
-by <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>t</mi><mn>0</mn></msub></semantics></math>, not merely stored somewhere eventually. Event-time availability and
+State time t<sub>0</sub> at which the system must output. Every feature must be available
+by t<sub>0</sub>, not merely stored somewhere eventually. Event-time availability and
 ingestion-time availability are different.
 
 ```
@@ -135,7 +135,7 @@ The label mechanism should specify:
 
 ### 3.6 Inputs/features
 
-List information permitted and available at <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>t</mi><mn>0</mn></msub></semantics></math>. Also list explicitly forbidden
+List information permitted and available at t<sub>0</sub>. Also list explicitly forbidden
 features due to leakage, privacy, fairness, security, licensing, cost, or serving
 unavailability.
 
@@ -197,7 +197,11 @@ Here each `w` is a chosen weight expressing the relative value of that term.
 But a weighted sum can hide unacceptable regressions. Treat non-negotiable
 requirements as constraints or guardrail gates:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><munder><mi mathvariant="normal">max</mi><mi>θ</mi></munder><mspace width="0.222em"></mspace><mtext mathvariant="normal">expected utility</mtext><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mspace width="1.0em"></mspace><mtext mathvariant="normal">subject to</mtext><mspace width="1.0em"></mspace><mrow><mo stretchy="true" form="prefix">{</mo><mtable><mtr><mtd columnalign="left" style="text-align: left"><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mtext mathvariant="normal">harm</mtext><mo stretchy="false" form="postfix">)</mo><mo>≤</mo><mi>ϵ</mi><mo>,</mo></mtd></mtr><mtr><mtd columnalign="left" style="text-align: left"><mi>p</mi><mn>99</mn><mrow><mspace width="0.333em"></mspace><mtext mathvariant="normal"> latency</mtext></mrow><mo>≤</mo><mn>200</mn><mrow><mspace width="0.333em"></mspace><mtext mathvariant="normal"> ms</mtext></mrow><mo>,</mo></mtd></mtr><mtr><mtd columnalign="left" style="text-align: left"><mtext mathvariant="normal">cost/request</mtext><mo>≤</mo><mi>c</mi><mo>,</mo></mtd></mtr><mtr><mtd columnalign="left" style="text-align: left"><mtext mathvariant="normal">availability</mtext><mo>≥</mo><mn>99.9</mn><mi>%</mi><mi>.</mi></mtd></mtr></mtable></mrow></mrow></semantics></math>
+> maximize expected utility(θ) over θ, subject to all of:  
+> P(harm) ≤ ε,  
+> p99 latency ≤ 200 ms,  
+> cost/request ≤ c,  
+> availability ≥ 99.9%.
 
 This separates tradeable improvements from hard limits.
 
@@ -209,7 +213,7 @@ These are related but distinct.
 |----|----|----|
 | Training loss | differentiable/optimizable signal | binary cross-entropy |
 | Offline metric | compare models on held-out data | recall at 99.9% precision |
-| Decision policy | convert score into action | quarantine if score <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&gt;</mo><mi>t</mi></mrow></semantics></math> |
+| Decision policy | convert score into action | quarantine if score > t |
 | Product KPI | measure user/business outcome | unwanted inbox messages per user |
 | Guardrail | prevent unacceptable regression | legitimate quarantine rate, p99 latency |
 
@@ -219,44 +223,45 @@ shift, latency, user response, or metric misalignment.
 
 ### Loss examples
 
-For binary classification, with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi><mo>∈</mo><mo stretchy="false" form="prefix">{</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo stretchy="false" form="postfix">}</mo></mrow></semantics></math> and predicted probability
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>=</mo><mn>1</mn><mo>∣</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>, binary cross-entropy is:
+For binary classification, with y ∈ {0, 1} and predicted probability
+p = P(Y = 1 ∣ x), binary cross-entropy is:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><mi>y</mi><mo>,</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>−</mi><mrow><mo stretchy="true" form="prefix">[</mo><mi>y</mi><mi mathvariant="normal">log</mi><mi>p</mi><mo>+</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>y</mi><mo stretchy="false" form="postfix">)</mo><mi mathvariant="normal">log</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow></semantics></math>
+> ℓ(y, p) = −[y log p + (1 − y) log(1 − p)].
 
-It heavily penalizes confident wrong probabilities. If <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi><mo>=</mo><mn>1</mn></mrow></semantics></math>, the loss becomes
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mi>p</mi></mrow></semantics></math>; predicting <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>0.99</mn></mrow></semantics></math> is good, while <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>0.01</mn></mrow></semantics></math> is very costly.
+It heavily penalizes confident wrong probabilities. If y = 1, the loss becomes
+−log p; predicting p = 0.99 is good, while p = 0.01 is very costly.
 
 For regression, squared error is:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><mi>y</mi><mo>,</mo><mover><mi>y</mi><mo accent="true">̂</mo></mover><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>y</mi><mo>−</mo><mover><mi>y</mi><mo accent="true">̂</mo></mover><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup><mi>.</mi></mrow></semantics></math>
+> ℓ(y, ŷ) = (y − ŷ)².
 
 Absolute error is:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><mi>y</mi><mo>,</mo><mover><mi>y</mi><mo accent="true">̂</mo></mover><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo stretchy="false" form="prefix">|</mo><mi>y</mi><mo>−</mo><mover><mi>y</mi><mo accent="true">̂</mo></mover><mo stretchy="false" form="prefix">|</mo><mi>.</mi></mrow></semantics></math>
+> ℓ(y, ŷ) = |y − ŷ|.
 
 Squared error penalizes large errors more strongly and is sensitive to outliers.
 The loss determines what behavior training rewards.
 
 ## 6. Cost-sensitive decisions and thresholds
 
-Suppose a model estimates calibrated fraud probability <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi></semantics></math>. Consider two actions:
+Suppose a model estimates calibrated fraud probability p. Consider two actions:
 approve or block.
 
 Let:
 
-- <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>C</mi><mrow><mi>F</mi><mi>P</mi></mrow></msub></semantics></math> = cost of blocking a legitimate transaction (false positive),
-- <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>C</mi><mrow><mi>F</mi><mi>N</mi></mrow></msub></semantics></math> = cost of approving a fraudulent transaction (false negative).
+- C<sub>FP</sub> = cost of blocking a legitimate transaction (false positive),
+- C<sub>FN</sub> = cost of approving a fraudulent transaction (false negative).
 
 Ignoring other costs:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mi mathvariant="double-struck">𝔼</mi><mo stretchy="false" form="prefix">[</mo><mi>C</mi><mo>∣</mo><mtext mathvariant="normal">block</mtext><mo stretchy="false" form="postfix">]</mo></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo><msub><mi>C</mi><mrow><mi>F</mi><mi>P</mi></mrow></msub><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mi mathvariant="double-struck">𝔼</mi><mo stretchy="false" form="prefix">[</mo><mi>C</mi><mo>∣</mo><mtext mathvariant="normal">approve</mtext><mo stretchy="false" form="postfix">]</mo></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mi>p</mi><msub><mi>C</mi><mrow><mi>F</mi><mi>N</mi></mrow></msub><mi>.</mi></mtd></mtr></mtable></semantics></math>
+> E[C ∣ block] = (1 − p) C<sub>FP</sub>,  
+> E[C ∣ approve] = p C<sub>FN</sub>.
 
 Block when:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo><msub><mi>C</mi><mrow><mi>F</mi><mi>P</mi></mrow></msub><mo>&lt;</mo><mi>p</mi><msub><mi>C</mi><mrow><mi>F</mi><mi>N</mi></mrow></msub><mspace width="1.0em"></mspace><mo>⇔</mo><mspace width="1.0em"></mspace><mi>p</mi><mo>&gt;</mo><mfrac><msub><mi>C</mi><mrow><mi>F</mi><mi>P</mi></mrow></msub><mrow><msub><mi>C</mi><mrow><mi>F</mi><mi>P</mi></mrow></msub><mo>+</mo><msub><mi>C</mi><mrow><mi>F</mi><mi>N</mi></mrow></msub></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> (1 − p) C<sub>FP</sub> &lt; p C<sub>FN</sub> ⇔ p > C<sub>FP</sub> / (C<sub>FP</sub> + C<sub>FN</sub>).
 
-If <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>C</mi><mrow><mi>F</mi><mi>P</mi></mrow></msub></semantics></math> is USD 5 and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>C</mi><mrow><mi>F</mi><mi>N</mi></mrow></msub></semantics></math> is USD 95, the simplified optimal threshold is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0.05</mn></semantics></math>.
+If C<sub>FP</sub> is USD 5 and C<sub>FN</sub> is USD 95, the simplified optimal threshold is 0.05.
 Real systems add transaction amount, authentication options, review capacity,
 customer value, legal requirements, uncertainty, and non-monetary harm. The
 formula's value is demonstrating that **0.5 is not a universal threshold**.
@@ -381,7 +386,7 @@ This is why “Which algorithm?” is not the first important question.
 A high-risk customer might churn regardless of receiving an offer. Another may
 stay regardless. For limited incentives, the ideal target may be **uplift**:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>τ</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi mathvariant="double-struck">𝔼</mi><mo stretchy="false" form="prefix">[</mo><mi>Y</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mo>−</mo><mi>Y</mi><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo><mo>∣</mo><mi>X</mi><mo>=</mo><mi>x</mi><mo stretchy="false" form="postfix">]</mo><mo>,</mo></mrow></semantics></math>
+> τ(x) = E[Y(1) − Y(0) ∣ X = x],
 
 the expected difference between outcome under treatment and no treatment. We
 cannot observe both potential outcomes for the same person, so this requires
