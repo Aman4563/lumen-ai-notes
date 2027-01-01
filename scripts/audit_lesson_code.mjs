@@ -1,14 +1,15 @@
 /**
- * Runs the program printed in a lesson and compares it with the lesson's text.
+ * Runs the programs printed in a lesson and compares them with the lesson's text.
  *
- * The lesson shows the program in a ```python block that begins with a comment
+ * The lesson shows each program in a ```python block that begins with a comment
  * naming it, and its output in the next ```text block. That output must be
- * what the program prints, letter by letter. In the sections listed below,
- * every number must be printed by the program or written in it, and every
- * list ([0.029, 0.486]) or run of numbers in a table row must be one whole
- * line of them, in the same order.
+ * what the program prints, letter by letter. In the sections listed below with
+ * the program, every number must be printed by it or written in its code, and
+ * every list ([0.029, 0.486]) or run of numbers in a table row must be one
+ * whole line of them, in the same order. What the code has in quotes doesn't
+ * count, because print formats such as "8.3f" stand there.
  *
- * It can't notice a number replaced by another one that is also printed.
+ * It can't notice a number replaced by another one that counts as well.
  *
  *   node scripts/audit_lesson_code.mjs            the lessons below
  *   node scripts/audit_lesson_code.mjs <file>     the same checks on a copy
@@ -28,6 +29,11 @@ const LESSONS = [
       "The same steps as a program",
       "Check your understanding",
     ],
+  },
+  {
+    file: "notes/part-08-nlp-transformers-llms/02-transformers.md",
+    program: "writer.py",
+    sections: ["How attention writes the next word"],
   },
 ];
 
@@ -91,7 +97,8 @@ export const lessonProblems = (source, { program: name, sections, python = "pyth
   }
 
   const rows = new Set([...printed, ...listsOf(program)].map((row) => keyOf(numbersOf(row))));
-  const known = new Set([...numbersOf(output), ...numbersOf(program)].map((number) => keyOf([number])));
+  const code = program.replace(/"[^"\n]*"/gu, "");
+  const known = new Set([...numbersOf(output), ...numbersOf(code)].map((number) => keyOf([number])));
   for (const title of sections) {
     const section = sectionOf(source, title);
     if (section === null) {

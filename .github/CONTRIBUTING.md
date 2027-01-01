@@ -139,8 +139,8 @@ linked from its part index and every part from [notes/README.md](../notes/README
 `npm run audit:notes` checks local links, structure and Mermaid fences, and
 rejects LaTeX: write equations as MathML or readable Unicode with
 `<sub>`/`<sup>`, never `$$`, `\[`, `\(` or TeX commands such as `\frac`.
-It also runs the program of a lesson listed in `scripts/audit_lesson_code.mjs`
-and fails if the lesson shows other numbers than the program prints.
+It also runs the programs of the lessons listed in `scripts/audit_lesson_code.mjs`
+and fails if a lesson shows other numbers than its programs print.
 Adding or removing a notes file also changes the corpus that
 `npm run audit:ai-eval` pins; update `corpus.expectedDocuments` in
 `eval/fixtures/v1/retrieval.json` and bump `suiteVersion` in the same pull

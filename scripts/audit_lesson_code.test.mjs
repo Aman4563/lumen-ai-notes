@@ -68,6 +68,12 @@ test("a list or a table row whose numbers changed places is reported", () => {
   assert.match(problemsOf(changed("[1.500, −∞]", "[−∞, 1.500]")), /−∞, 1\.500/u);
 });
 
+test("the width of a printed column is no result", () => {
+  const wide = changed("{sum(scaled):.3f}", "{sum(scaled):5.3f}");
+  assert.equal(problemsOf(wide), "");
+  assert.match(problemsOf(wide.replace("= 3.500", "= 5.3")), /By hand.*5\.3/u);
+});
+
 test("a number changed in the program is reported", () => {
   assert.match(problemsOf(changed("in [3, 4]", "in [3, 5]")), /prints “scaled 1\.500 2\.500”.*“scaled 1\.500 2\.000”/u);
 });
