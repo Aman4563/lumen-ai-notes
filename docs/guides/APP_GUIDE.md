@@ -7,7 +7,7 @@ like an ordinary app. No account or server-side database is required.
 ## What is included
 
 - all 23 curriculum parts and every built-in Markdown lecture;
-- ranked full-text search plus Part, bookmark, in-progress, guide, and upload filters;
+- ranked full-text search plus Part, bookmark, in-progress, guide, and My documents filters;
 - a responsive long-form reader with readable formulas, Mermaid diagrams,
   copyable code blocks, tables, external images, in-lecture find, reading progress,
   chapter navigation, sharing, link copy, completion, and Markdown export. A link
@@ -16,8 +16,7 @@ like an ordinary app. No account or server-side database is required.
 - bookmarks, per-lecture private notes, and selection-based clippings collected
   in the notebook;
 - source-linked review cards with Again/Hard/Good/Easy grades, daily limits,
-  undo, and Extra practice ("Crunch weak cards"), which works outside the
-  daily limits. With the default Classic scheduler, a card in review that you
+  undo, and Extra practice, which works outside the daily limits. With the default Classic scheduler, a card in review that you
   answer before it is due keeps its interval unless the time since its last
   review earns a longer one, so practising ahead of an interview never pushes
   cards months away. The rating buttons show when each card comes back. A card
@@ -56,7 +55,7 @@ like an ordinary app. No account or server-side database is required.
 - paper, dark, and system themes plus reader width, type-size, and line-height
   controls;
 - maximum progress, exact reading position, recent history, personal notes,
-  clippings, uploads, edits, and whiteboards stored locally;
+  clippings, your documents, edits, and whiteboards stored locally;
 - optional screen wake lock while reading or drawing, persistent-storage request,
   unsaved-editor navigation protection, and automatic update notification;
 - full JSON backup/import so study data can be moved to another device; and
@@ -179,11 +178,11 @@ also responsive on iPad and desktop.
 
 - Open **Notebook → Upload** to import one or several Markdown/text files.
 - Open **Notebook → New note** to create a blank editable lecture.
-- Open any lecture and choose **Edit copy** to change it without touching the
-  repository's original source.
+- Open any lecture and choose **Actions → Edit copy** to change it without
+  touching the repository's original source.
 - Use **Notes** in the reader toolbar for short private annotations tied to the
   current lecture.
-- Select an important passage and choose **Clip selection** to collect it in the
+- Select an important passage and choose **Clip** to collect it in the
   Notebook's Clippings section.
 
 Markdown and text uploads work offline from the first launch, and so does
@@ -385,7 +384,7 @@ plus exact-query live search remain to be verified on a trusted-HTTPS physical i
 ## Back up private work
 
 Open **Settings → Export backup**. The JSON file includes progress and reading
-positions, bookmarks, clippings, annotations, edited copies, uploads,
+positions, bookmarks, clippings, annotations, edited copies, your documents,
 preferences, and complete versioned whiteboard pages/objects. Save it to Files or another location you
 control. Use **Import backup** on another Lumen installation to restore it.
 

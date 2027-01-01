@@ -335,6 +335,20 @@ try {
   await page.keyboard.press("Escape");
   await page.waitForSelector(".reader-find", { hidden: true });
 
+  await page.$eval(".reader-scroll", (node) => { node.scrollTop = (node.scrollHeight - node.clientHeight) * 0.62; node.dispatchEvent(new Event("scroll")); });
+  // Measure once the reader has reacted to the scroll: the estimate shows
+  // and the chrome has stopped moving (#138), not after a guessed 700 ms.
+  await page.waitForFunction(() => /min/u.test(document.querySelector(".reading-time-left")?.textContent || ""), { timeout: 5_000 }).catch(() => {});
+  await settled(page, "the reader after scrolling to 62%");
+  // READER-6: the minutes-left estimate is visible, not under the toolbar.
+  const timeLeft = await page.$eval(".reading-time-left", (node) => {
+    const box = node.getBoundingClientRect();
+    return { text: node.textContent, visible: node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) };
+  }).catch(() => null);
+  assert.ok(timeLeft?.visible && /min/u.test(timeLeft.text), `the minutes-left estimate is not visible: ${JSON.stringify(timeLeft)}`);
+  await page.$eval(".reader-scroll", (node) => { node.scrollTop = 0; node.dispatchEvent(new Event("scroll")); });
+  await settled(page, "the reader back at its top");
+
   await clickByText(page, ".document-tools button", "Actions");
   await clickByText(page, ".reader-action-grid button", "Mark complete");
   await page.waitForFunction(() => document.querySelector(".complete-label")?.textContent.includes("Completed"));
@@ -357,8 +371,8 @@ try {
     return paragraph.textContent.replace(/\s+/g, " ").trim().slice(0, 4_000);
   });
   assert.ok(selection.length > 90, "test lecture did not expose a selectable paragraph");
-  await page.waitForFunction(() => [...document.querySelectorAll(".document-tools button")].some((button) => button.textContent.includes("Clip selection")));
-  await clickByText(page, ".document-tools button", "Clip selection");
+  await page.waitForSelector(".selection-toolbar");
+  await clickByText(page, ".selection-toolbar button", "Clip");
 
   // Use a DOM click here because Safari-style retained text selection can keep
   // a transient native selection layer over the toolbar coordinates.
@@ -374,16 +388,8 @@ try {
   await page.$eval('button[aria-label="Stop narration"]', (button) => button.click());
 
   await page.$eval(".reader-scroll", (node) => { node.scrollTop = (node.scrollHeight - node.clientHeight) * 0.62; node.dispatchEvent(new Event("scroll")); });
-  // Measure once the reader has reacted to the scroll: the estimate shows
-  // and the chrome has stopped moving (#138), not after a guessed 700 ms.
-  await page.waitForFunction(() => /min/u.test(document.querySelector(".reading-time-left")?.textContent || ""), { timeout: 5_000 }).catch(() => {});
-  await settled(page, "the reader after scrolling to 62%");
-  // READER-6: the minutes-left estimate is visible, not under the toolbar.
-  const timeLeft = await page.$eval(".reading-time-left", (node) => {
-    const box = node.getBoundingClientRect();
-    return { text: node.textContent, visible: node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) };
-  }).catch(() => null);
-  assert.ok(timeLeft?.visible && /min/u.test(timeLeft.text), `the minutes-left estimate is not visible: ${JSON.stringify(timeLeft)}`);
+  await settled(page, "the finished lecture after scrolling to 62%");
+  assert.equal(await page.$(".reading-time-left"), null, "a finished lecture names minutes that are left");
   // A text-size change keeps the passage being read in place instead of
   // jumping to the same scroll fraction of a longer article.
   const readingAnchor = await page.evaluate(() => {
@@ -447,7 +453,8 @@ try {
   await page.keyboard.press("Escape");
   await page.waitForSelector(".display-popover", { hidden: true });
 
-  await clickByText(page, ".document-tools button", "Edit copy");
+  await clickByText(page, ".document-tools button", "Actions");
+  await clickByText(page, ".reader-action-grid button", "Edit copy");
   await page.waitForSelector(".markdown-editor");
   await page.$eval(".markdown-editor", (textarea) => {
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
@@ -462,7 +469,8 @@ try {
 
   // READER-9: Reset asks inside the app before discarding anything, and
   // Keep editing leaves the unsaved draft untouched.
-  await clickByText(page, ".document-tools button", "Edit copy");
+  await clickByText(page, ".document-tools button", "Actions");
+  await clickByText(page, ".reader-action-grid button", "Edit copy");
   await page.waitForSelector(".markdown-editor");
   await page.$eval(".markdown-editor", (textarea) => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(textarea, `${textarea.value}\nUnsaved reset guard marker.\n`);
@@ -476,7 +484,7 @@ try {
   await clickByText(page, ".reset-confirm button", "Keep editing");
   await page.waitForSelector(".reset-confirm", { hidden: true });
   assert.ok((await page.$eval(".markdown-editor", (node) => node.value)).includes("Unsaved reset guard marker."), "cancelling Reset lost the unsaved draft");
-  await clickByText(page, ".document-tools button", "Close editor");
+  await clickByText(page, ".editor-toolbar button", "Close editor");
   await page.waitForSelector(".markdown-editor", { hidden: true });
 
   await clickByText(page, ".document-tools button", "Teach");
@@ -491,7 +499,8 @@ try {
   assert.ok((await page.$eval(".teach-section-label", (node) => node.textContent)).includes("02"), "teaching mode did not advance sections");
   await page.click('button[aria-label="Exit teaching mode"]');
 
-  await clickByText(page, ".document-tools button", "Whiteboard");
+  await clickByText(page, ".document-tools button", "Actions");
+  await clickByText(page, ".reader-action-grid button", "Whiteboard");
   await page.waitForSelector(".board-canvas");
   const boardKey = `board:${documentId}`;
   let canvasBox = await boardPageBox(page);
@@ -1111,7 +1120,8 @@ try {
   // dialog (in the editing surface) diffs it against the current draft and
   // can load it back. Saving closes the editor, so reopen it first.
   await page.waitForFunction(() => !document.querySelector(".editor-toolbar"), { timeout: 5_000 });
-  await clickByText(page, ".document-tools button", "Edit copy");
+  await clickByText(page, ".document-tools button", "Actions");
+  await clickByText(page, ".reader-action-grid button", "Edit copy");
   await page.waitForSelector(".editor-toolbar");
   await page.waitForFunction(() => [...document.querySelectorAll(".editor-toolbar button")].some((button) => button.textContent.includes("History (1)")), { timeout: 5_000 })
     .catch(() => assert.fail("saving over existing content did not create a revision"));
@@ -1531,7 +1541,8 @@ try {
   await page.waitForSelector(".reader-view");
   await page.waitForFunction((title) => document.querySelector(".reader-view .markdown-body h1")?.textContent.includes(title), { timeout: 10_000 }, "Uploaded Persistence Proof")
     .catch(() => assert.fail("the card opened another lecture, not the uploaded note"));
-  await clickByText(page, ".document-tools button", "Edit copy");
+  await clickByText(page, ".document-tools button", "Actions");
+  await clickByText(page, ".reader-action-grid button", "Edit copy");
   await page.waitForSelector(".markdown-editor");
   await page.type(".markdown-editor", "\nUnsaved navigation guard marker.");
   acceptDialogs = false;

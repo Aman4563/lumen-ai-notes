@@ -16,7 +16,7 @@
 .ai-tutor__rubric-result h5 {
   margin: 0 0 4px;
   color: var(--ink-soft, #566078);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 780;
   letter-spacing: 0.02em;
 }
@@ -61,7 +61,7 @@
   display: grid;
   gap: 3px;
   color: var(--ink-soft, #566078);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 720;
 }
 
@@ -81,7 +81,7 @@
 .ai-tutor__practice-meta {
   margin: 0;
   color: var(--ai-accent-ink);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 760;
 }
 
@@ -159,7 +159,7 @@
 .ai-tutor__rubric legend {
   padding: 0 4px;
   color: var(--ink-soft, #566078);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 780;
   letter-spacing: 0.02em;
 }

@@ -2733,6 +2733,13 @@ try {
     await waitForRevealedField(".phone-tutor textarea", "Ask AI did not reveal and focus the On-device composer");
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     await waitForRevealedField(".phone-tutor textarea", "the On-device composer slid out of view after Ask AI");
+    // Without a selection the question is about the lecture.
+    await visit(`#/read/${encodeURIComponent(lessonId)}`, ".markdown-body p");
+    const lessonTitle = await page.$eval(".markdown-body h1", (heading) => heading.textContent.trim());
+    await clickByText(page, ".document-tools button", "Ask AI");
+    await page.waitForSelector(".phone-tutor textarea", { timeout: 15_000 });
+    await page.waitForFunction((text) => document.querySelector(".phone-tutor textarea").value === text, { timeout: 5_000 }, `Explain the main ideas of the lecture “${lessonTitle}”.`)
+      .catch(async () => assert.fail(`Ask AI without a selection left “${await page.$eval(".phone-tutor textarea", (field) => field.value)}” in On-device Lite`));
     await page.$eval('[data-ai-engine-option="mac-local"]', (button) => button.click());
     await page.waitForSelector(".ai-tutor__connection--ready", { timeout: 10_000 });
   } finally {
@@ -4387,6 +4394,83 @@ try {
     assert.match(misses.value, /Expected: chain rule[\s\S]*I answered: wrong 0/);
     assert.equal(misses.value.includes("{{"), false, "a cloze answer leaked through its blank");
     assert.equal(calls.respond.length, sentBeforeCheck, "the readiness-check bridge sent a request");
+
+    // Ask AI on a lecture without a selection prepares a question about the
+    // whole lecture, through the same bridge: its name and its text, no send.
+    const sentBeforeLecture = calls.respond.length;
+    await setComposerPrompt(page, "");
+    const openLectureToAsk = async (lecture = starterChapter) => {
+      await page.evaluate((route) => { location.hash = route; }, `#/read/${encodeURIComponent(lecture.id)}`);
+      await page.waitForFunction((title) => document.querySelector(".reader-view .markdown-body h1")?.textContent.trim() === title, { timeout: 10_000 }, lecture.title);
+    };
+    const askAboutLecture = async (lecture = starterChapter) => {
+      await openLectureToAsk(lecture);
+      await clickByText(page, ".document-tools button", "Ask AI");
+      await page.waitForSelector(".ai-tutor__connection--ready", { timeout: 10_000 });
+    };
+    const lectureQuestion = `Explain the main ideas of the lecture “${starterChapter.title}”.`;
+    await askAboutLecture();
+    await page.waitForFunction((text) => document.querySelector(".ai-tutor__composer textarea")?.value === text, { timeout: 10_000 }, lectureQuestion);
+    await page.waitForFunction(() => document.activeElement === document.querySelector(".ai-tutor__composer textarea"), { timeout: 5_000 });
+    assert.deepEqual(await composerState(), { route: "#/ai", value: lectureQuestion, focused: true, inView: true, notice: `From your lecture: “${starterChapter.title}”. Review the question, then send.` }, "Ask AI without a selection did not open as a reviewed, focused question");
+    assert.equal(await activeMode(page), "Explain");
+    const lectureDraft = "My own draft about priors.";
+    await setComposerPrompt(page, lectureDraft);
+    await askAboutLecture();
+    await page.waitForSelector(".ai-tutor__prefill-confirm", { timeout: 5_000 });
+    assert.equal((await composerState()).value, lectureDraft, "Ask AI without a selection overwrote a draft");
+    await clickByText(page, ".ai-tutor__prefill-confirm button", "Keep my draft");
+    assert.equal((await composerState()).value, lectureDraft);
+    await askAboutLecture();
+    await page.waitForSelector(".ai-tutor__prefill-confirm", { timeout: 5_000 });
+    await clickByText(page, ".ai-tutor__prefill-confirm button", "Replace draft");
+    assert.equal((await composerState()).value, lectureQuestion, "Replace draft did not apply the lecture's question");
+    // Nobody has changed that question, so another lecture's takes its place,
+    // and so does an excerpt: neither is called the learner's own.
+    const nextChapter = documents.find((document) => document.partNumber === 1 && !document.isIndex && document.id !== starterChapter.id);
+    await askAboutLecture(nextChapter);
+    await page.waitForFunction((title) => document.querySelector(".ai-tutor__composer textarea")?.value === `Explain the main ideas of the lecture “${title}”.`, { timeout: 5_000 }, nextChapter.title)
+      .catch(() => assert.fail("an unchanged question about another lecture was kept as the learner's own"));
+    assert.equal(await page.$(".ai-tutor__prefill-confirm"), null, "an unchanged question about another lecture asked to be replaced");
+    await openLectureToAsk();
+    await page.evaluate(() => {
+      const paragraph = [...document.querySelectorAll(".reader-view .markdown-body p")].find((node) => node.textContent.trim().length > 80);
+      paragraph.scrollIntoView({ block: "center", behavior: "instant" });
+      getSelection().selectAllChildren(paragraph);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    await page.waitForSelector(".selection-toolbar", { timeout: 5_000 });
+    await clickByText(page, ".selection-toolbar button", "Ask AI");
+    await page.waitForFunction(() => document.querySelector(".ai-tutor__composer textarea")?.value.includes("Explain this excerpt"), { timeout: 10_000 });
+    const excerptState = await composerState();
+    assert.match(excerptState.value, /^Explain this excerpt from my lecture/, "an excerpt went below an unchanged question about a lecture");
+    assert.doesNotMatch(excerptState.notice, /Your unsent question was kept/, "an unchanged question about a lecture was called the learner's own");
+    await setComposerPrompt(page, "");
+    await askAboutLecture();
+    await page.waitForFunction((text) => document.querySelector(".ai-tutor__composer textarea")?.value === text, { timeout: 10_000 }, lectureQuestion);
+    assert.equal(calls.respond.length, sentBeforeLecture, "Ask AI without a selection sent a request");
+    await page.$eval(sendSelector, (button) => button.click());
+    await page.waitForFunction(() => !document.querySelector(".ai-tutor__message--streaming") && document.querySelector(".ai-tutor__composer textarea")?.value === "", { timeout: 15_000 });
+    assert.ok(calls.respond.at(-1).body.context.includes(starterChapter.title), "the question about a lecture was sent without that lecture");
+
+    // Staying with unsaved edits keeps the reader, and the question that was
+    // not asked doesn't come up in the tutor later.
+    await page.evaluate((route) => { location.hash = route; }, `#/read/${encodeURIComponent(starterChapter.id)}`);
+    await page.waitForSelector(".reader-view .markdown-body h1", { timeout: 10_000 });
+    await clickByText(page, ".document-tools button", "Actions");
+    await clickByText(page, ".reader-action-grid button", "Edit copy");
+    await page.waitForSelector(".markdown-editor");
+    await page.type(".markdown-editor", "Unsaved words.");
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await clickByText(page, ".document-tools button", "Ask AI");
+    assert.ok(await page.$(".markdown-editor"), "declining to leave closed the editor");
+    page.once("dialog", (dialog) => dialog.accept());
+    await clickByText(page, ".editor-toolbar button", "Close editor");
+    await page.waitForSelector(".markdown-editor", { hidden: true });
+    await page.evaluate(() => { location.hash = "#/ai"; });
+    await page.waitForSelector(".ai-tutor__connection--ready", { timeout: 10_000 });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal((await composerState()).value, "", "a question the learner declined to leave for came up later");
 
     // AI features off: no bridge on the notebook or the check result.
     const stored = await readProfile(page);

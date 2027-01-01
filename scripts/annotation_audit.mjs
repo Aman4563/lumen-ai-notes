@@ -70,7 +70,8 @@ const openHighlightsPanel = async (page) => {
 };
 
 const editSourceCopy = async (page, mutate, argument) => {
-  await clickByText(page, ".document-tools button", "Edit copy");
+  await clickByText(page, ".document-tools button", "Actions");
+  await clickByText(page, ".reader-action-grid button", "Edit copy");
   await page.waitForSelector(".markdown-editor");
   const applied = await page.$eval(".markdown-editor", (textarea, mutatorSource, payload) => {
     const next = new Function(`return (${mutatorSource});`)()(textarea.value, payload);
@@ -148,8 +149,8 @@ try {
     return range.toString();
   });
   assert.ok(quote.trim().length > 30);
-  await page.waitForFunction(() => [...document.querySelectorAll(".document-tools button")].some((button) => button.textContent.includes("Highlight selection")));
-  await clickByText(page, ".document-tools button", "Highlight selection");
+  await page.waitForSelector(".selection-toolbar");
+  await clickByText(page, ".selection-toolbar button", "Highlight");
   await page.waitForSelector(".annotation-dialog");
   await page.click(".annotation-color-options .coral");
   await page.select(".annotation-dialog select", "interview");

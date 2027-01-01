@@ -129,6 +129,8 @@
 
 .tutor-sheet__body {
   display: grid;
+  /* On a low screen the sheet scrolls; no row gives up its own height. */
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 14px;
   padding: 14px 16px;

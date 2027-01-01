@@ -9,6 +9,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
+import { moveInRadioGroup } from "../lib/radioKeys.js";
 import {
   SPEECH_SCOPES,
   formatSpeechRate,
@@ -63,7 +64,7 @@ export default function NarrationPanel({
 
       <fieldset className="speech-scope-fieldset">
         <legend>Read</legend>
-        <div className="speech-scope-grid" role="radiogroup" aria-label="Narration target">
+        <div className="speech-scope-grid" role="radiogroup" aria-label="Narration target" onKeyDown={moveInRadioGroup}>
           {SPEECH_SCOPES.map((scope) => (
             <button
               className={settings.speechScope === scope.id ? "active" : ""}
@@ -71,6 +72,7 @@ export default function NarrationPanel({
               onClick={() => onSettingsChange({ speechScope: scope.id })}
               role="radio"
               aria-checked={settings.speechScope === scope.id}
+              tabIndex={settings.speechScope === scope.id ? 0 : -1}
               aria-label={scope.id === "selection" && !hasSelection ? "Selection, select lecture text first" : scope.shortLabel}
               type="button"
             >
@@ -204,7 +206,7 @@ export default function NarrationPanel({
         </label>
       </div>
 
-      <div className="speech-sleep-row" role="radiogroup" aria-label="Sleep timer">
+      <div className="speech-sleep-row" role="radiogroup" aria-label="Sleep timer" onKeyDown={moveInRadioGroup}>
         <span>Sleep timer</span>
         {[0, 10, 20, 30].map((minutes) => (
           <button
@@ -213,6 +215,7 @@ export default function NarrationPanel({
             onClick={() => speech.startSleepTimer(minutes)}
             role="radio"
             aria-checked={speech.sleepMinutes === minutes}
+            tabIndex={speech.sleepMinutes === minutes ? 0 : -1}
             type="button"
           >
             {minutes === 0 ? "Off" : `${minutes} min`}

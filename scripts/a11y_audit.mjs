@@ -342,7 +342,7 @@ const STATES = [
       // files that text as "incomplete", which this audit does not collect, so
       // no contrast failure would ever show. Scan it on the theme's paper colour.
       await page.evaluate(() => { document.body.style.backgroundImage = "none"; });
-      assert.ok(await clickText(page, ".review-hero-actions button", "Crunch weak cards"), "the review center offers no Crunch weak cards button");
+      assert.ok(await clickText(page, ".review-hero-actions button", "Extra practice"), "the review center offers no Extra practice button");
     },
     ready: ".review-crunch-notice",
     verify: async (page, label) => {
@@ -443,7 +443,7 @@ const STATES = [
       await page.evaluate(() => { document.body.style.backgroundImage = "none"; });
       assert.ok(await clickText(page, ".review-hero-actions button", "Start review"), "the review center offers no Start review button");
       await page.waitForFunction((front) => document.querySelector(".review-question")?.textContent.trim() === front, { timeout: 10_000 }, RETRY_DUE_FRONT);
-      assert.ok(await clickText(page, ".review-session-actions button", "Bury today"), "the review session offers no Bury today button");
+      assert.ok(await clickText(page, ".review-session-actions button", "Skip until tomorrow"), "the review session offers no Skip until tomorrow button");
     },
     ready: ".review-retry",
     verify: async (page, label) => {
@@ -565,6 +565,7 @@ const STATES = [
 ];
 const VIEWPORTS = [
   ["phone", { width: 393, height: 852, deviceScaleFactor: 1, isMobile: true, hasTouch: true }],
+  ["small phone", { width: 320, height: 852, deviceScaleFactor: 1, isMobile: true, hasTouch: true }],
   ["desktop", { width: 1280, height: 800, deviceScaleFactor: 1 }],
 ];
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
@@ -600,7 +601,26 @@ const settle = async (page, label = "page") => {
   check(result.ok, `${label}: animations were still running after ${result.ms} ms (${result.running}: ${result.sample?.join(", ")})`);
 };
 
+// Nothing to read is under 12px, as the browser draws it. Left out by name:
+// the scripts of a formula and the words in a drawing, which scale with the
+// whole, and what is inert or hidden from a screen reader.
+const SIZED_BY_THE_WHOLE = "math, .katex, .mermaid, .board-canvas";
+const smallText = (page) => page.evaluate((exempt) => {
+  const small = new Map();
+  const note = (node, text) => {
+    if (!text.trim() || node.closest(`${exempt}, [inert], [aria-hidden="true"], script, style, noscript, template`) || !node.checkVisibility({ visibilityProperty: true })) return;
+    const size = Number.parseFloat(getComputedStyle(node).fontSize);
+    if (size < 12) small.set(`${node.tagName.toLowerCase()}${node.className && typeof node.className === "string" ? `.${node.className.trim().split(/\s+/).join(".")}` : ""} in ${node.parentElement?.className || node.parentElement?.tagName} ${size}px`, text.trim().slice(0, 24));
+  };
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) note(texts.currentNode.parentElement, texts.currentNode.textContent);
+  for (const field of document.querySelectorAll("input, textarea, select")) note(field, field.value || field.placeholder || "");
+  return [...small].map(([where, text]) => `${where} “${text}”`);
+}, SIZED_BY_THE_WHOLE);
+
 const runAxe = async (page, label) => {
+  const small = await smallText(page);
+  check(small.length === 0, `${label}: text under 12px: ${small.length} kinds: ${small.slice(0, 12).join("; ")}`);
   if (!await page.evaluate(() => typeof window.axe !== "undefined")) await page.evaluate(axeSource);
   const violations = await page.evaluate(async (tags, allowlist) => {
     const result = await window.axe.run(document, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations"] });
@@ -700,7 +720,7 @@ try {
       check(header.closeVisible, `${viewportName}/${theme}: Close settings scrolled out of reach`);
       check(header.headings >= 8, `${viewportName}/${theme}: Settings sections are not exposed as headings (${header.headings})`);
       await closeSettings(page);
-      if (viewportName === "phone") {
+      if (viewport.isMobile) {
         // A11Y-SWEEP-1: closing any modal must leave the closed drawer hidden.
         const sidebar = await sidebarState(page);
         check(sidebar.inert && sidebar.hidden === "true", `${viewportName}/${theme}: the closed mobile drawer became reachable after Settings closed (${JSON.stringify(sidebar)})`);
@@ -793,7 +813,7 @@ try {
         if (state.viewport) await page.setViewport(viewport);
       }
 
-      if (viewportName === "phone") {
+      if (viewport.isMobile) {
         await navigate(page, ROUTES[0]);
         await page.$eval('[aria-label="Open menu"]', (button) => button.click());
         await page.waitForFunction(() => document.querySelector(".app-sidebar.open") && !document.querySelector(".app-sidebar").inert);
@@ -838,13 +858,13 @@ try {
 
     // A user-initiated route change moves focus to the new page heading.
     await navigate(page, ROUTES[0]);
-    const navButton = viewportName === "phone" ? ".bottom-nav button" : ".sidebar-primary button";
+    const navButton = viewport.isMobile ? ".bottom-nav button" : ".sidebar-primary button";
     await page.$$eval(navButton, (buttons) => buttons.find((button) => button.textContent.includes("Library")).click());
     await page.waitForSelector(".library-page");
     const routeFocus = await page.evaluate(() => ({ tag: document.activeElement?.tagName, text: document.activeElement?.textContent?.trim() }));
     check(routeFocus.tag === "H1" && routeFocus.text === "Your library", `${viewportName}: navigation did not move focus to the new page heading (${JSON.stringify(routeFocus)})`);
 
-    if (viewportName === "phone") {
+    if (viewport.isMobile) {
       // Navigating from the drawer lands on the new heading, not the menu button.
       await page.$eval('[aria-label="Open menu"]', (button) => button.click());
       await page.waitForFunction(() => document.querySelector(".app-sidebar.open") && !document.querySelector(".app-sidebar").inert);
@@ -935,7 +955,7 @@ try {
       const other = items.find((node) => node !== active);
       const edge = (node) => { const style = getComputedStyle(node); return `${style.borderTopWidth} ${style.borderTopStyle}`; };
       return { forced: matchMedia("(forced-colors: active)").matches, active: active && edge(active), other: other && edge(other) };
-    }, viewportName === "phone" ? ".bottom-nav button" : ".sidebar-primary button");
+    }, viewport.isMobile ? ".bottom-nav button" : ".sidebar-primary button");
     check(forced.active && forced.active !== forced.other, `${viewportName}: the current navigation item is indistinguishable in forced colors (${JSON.stringify(forced)})`);
     await cdp.detach();
 

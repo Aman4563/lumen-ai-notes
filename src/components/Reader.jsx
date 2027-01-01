@@ -57,8 +57,9 @@ import { copyText } from "../lib/clipboard.js";
 import { buildSpeechTarget } from "../lib/speechContent.js";
 import { useMediaQuery } from "../lib/useMediaQuery.js";
 import { useModalDialog, visibleFocusables } from "../hooks/useModalDialog.js";
-import { lectureLabel } from "../lib/lectureLabel.js";
+import { lectureLabel, readLabel } from "../lib/lectureLabel.js";
 import { safeLocalStorage } from "../lib/safeStorage.js";
+import { lectureTutorRequest } from "../lib/tutorBridge.js";
 import AnnotationDialog from "./AnnotationDialog";
 import NarrationPanel from "./NarrationPanel";
 import TeachingMode from "./TeachingMode";
@@ -146,6 +147,7 @@ export default function Reader({
   onAutoNarrateHandled,
   onOpenBoard,
   onAskAi,
+  onAskTutor,
   onNotify,
 }) {
   const audioBarRef = useRef(null);
@@ -156,6 +158,7 @@ export default function Reader({
   const personalNoteRef = useRef(null);
   const pendingNoteFocusRef = useRef(false);
   const pendingAnchorReconcileRef = useRef(null);
+  const actionsButtonRef = useRef(null);
   const actionsDialogRef = useRef(null);
   const historyDialogRef = useRef(null);
   const speechPopoverRef = useRef(null);
@@ -612,19 +615,37 @@ export default function Reader({
   // Back from the Markdown editor, return to the saved reading place rather
   // than wherever the editor's shorter page left the scroll offset.
   const editorOpen = editing && !previewEdit;
-  const editorWasOpenRef = useRef(editorOpen);
+  const editorWasRef = useRef({ editing, editorOpen });
   useEffect(() => {
-    const wasOpen = editorWasOpenRef.current;
-    editorWasOpenRef.current = editorOpen;
-    if (!wasOpen || editorOpen) return undefined;
+    const was = editorWasRef.current;
+    editorWasRef.current = { editing, editorOpen };
+    const leftEditor = was.editorOpen && !editorOpen;
+    const closed = was.editing && !editing;
+    if (!leftEditor && !closed) return undefined;
     const frame = requestAnimationFrame(() => {
       const container = scrollRef.current;
       if (!container) return;
-      const max = container.scrollHeight - container.clientHeight;
-      container.scrollTop = max > 0 ? max * Math.min(scrollPosition || 0, 0.99) : 0;
+      if (leftEditor) {
+        const max = container.scrollHeight - container.clientHeight;
+        container.scrollTop = max > 0 ? max * Math.min(scrollPosition || 0, 0.99) : 0;
+      }
+      // The button that closed the editor or its preview went with it: focus
+      // returns to where the editor was opened. Further down it goes to the
+      // first block in view, so the next Tab goes on from the reading place.
+      if (!closed || window.document.activeElement !== window.document.body) return;
+      const top = container.getBoundingClientRect().top;
+      const inReach = (node) => node.getBoundingClientRect().bottom > top;
+      if (actionsButtonRef.current && inReach(actionsButtonRef.current)) {
+        actionsButtonRef.current.focus({ preventScroll: true });
+        return;
+      }
+      const block = [...(articleRef.current?.children || [])].find(inReach);
+      if (!block) return;
+      if (!block.hasAttribute("tabindex")) block.tabIndex = -1;
+      block.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [editorOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editing, editorOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleScroll = () => {
     const container = scrollRef.current;
@@ -638,6 +659,13 @@ export default function Reader({
     clearTimeout(progressTimer.current);
     progressTimer.current = setTimeout(() => onProgress({ position: value, maximum: maximumRef.current }), 160);
     trackReadingLocation();
+  };
+
+  // What the scrolling has recorded so far would bring a reset lecture back.
+  const setRead = (value) => {
+    clearTimeout(progressTimer.current);
+    maximumRef.current = value;
+    onSetProgress(value);
   };
 
   const toggleDrawer = (tab) => {
@@ -940,9 +968,9 @@ export default function Reader({
     setAnnotationDraft({ ...selectedAnchor, documentId: document.id, color: "gold", purpose: "important", comment: "", tags: [] });
   };
 
-  const askAiAboutSelection = () => {
+  const askAi = () => {
     if (selectedText) onAskAi(selectedText);
-    else onNotify?.("Select lecture text first, then ask the AI about it.", "warning");
+    else onAskTutor(lectureTutorRequest(document));
   };
 
   const listenToSelection = () => {
@@ -1012,7 +1040,7 @@ export default function Reader({
     const fileHtml = documentToStandaloneHtml({
       title: document.title,
       renderedHtml: renderReaderMarkdown(source),
-      sourceLabel: document.source === "custom" ? "personal upload" : document.partTitle || "",
+      sourceLabel: document.source === "custom" ? "personal document" : document.partTitle || "",
     });
     const blob = new Blob([fileHtml], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -1059,10 +1087,11 @@ export default function Reader({
 
   const hasEdit = source !== originalSource;
   const complete = progress >= 0.96;
+  const read = readLabel(progress);
   // Messages stay in the player until the next sentence plays; the sleep
   // timer's is a toast, because it ends the session and the player with it.
   const playerNotice = speech.notice?.code === "sleep-ended" ? null : speech.notice;
-  const minutesLeft = document.minutes > 2 && scrollPosition > 0.02 && scrollPosition < 0.96 ? Math.max(1, Math.ceil(document.minutes * (1 - scrollPosition))) : 0;
+  const minutesLeft = !complete && document.minutes > 2 && scrollPosition > 0.02 && scrollPosition < 0.96 ? Math.max(1, Math.ceil(document.minutes * (1 - scrollPosition))) : 0;
   const selectionToolsVisible = Boolean(selectedText) && !(editing && !previewEdit) && !annotationDraft && !showActions && !historyOpen && !teaching && !showSpeech && !showDisplay && !(narrow && drawer);
   const panelOpenInline = !narrow && Boolean(drawer);
   const panelIsModal = narrow && Boolean(drawer);
@@ -1080,7 +1109,7 @@ export default function Reader({
         <div className="reader-crumb">
           <span title={document.partTitle}>{phone ? lectureLabel(document) : document.partTitle}</span>
           <div className="reader-crumb-progress">
-            <strong>{Math.round((scrollPosition || 0) * 100)}%</strong>
+            {read && <strong>{read}</strong>}
             {minutesLeft > 0 && <small className="reading-time-left">~{minutesLeft} min<span className="time-left-suffix"> left</span></small>}
           </div>
         </div>
@@ -1115,7 +1144,7 @@ export default function Reader({
 
       {showFind && <div className="reader-find" role="search"><Search size={18} /><input value={findQuery} onChange={(event) => setFindQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); moveFind(event.shiftKey ? -1 : 1); } }} placeholder="Find in this lecture…" aria-label="Find in this lecture" /><span aria-live="polite">{findState.total ? `${findState.index + 1}/${findState.total}` : findQuery ? "0" : ""}</span><button className="icon-button small" onClick={() => moveFind(-1)} disabled={!findState.total} aria-label="Previous match" type="button"><ChevronLeft size={17} /></button><button className="icon-button small" onClick={() => moveFind(1)} disabled={!findState.total} aria-label="Next match" type="button"><ChevronRight size={17} /></button><button className="icon-button small" onClick={() => { setShowFind(false); setFindQuery(""); }} aria-label="Close find" type="button"><X size={17} /></button></div>}
 
-      {showActions && <><button className="reader-action-scrim" onClick={() => setShowActions(false)} aria-label="Close lecture actions" tabIndex={-1} type="button" /><div ref={actionsDialogRef} className="reader-action-menu" role="dialog" aria-modal="true" aria-labelledby="reader-actions-title"><div className="popover-heading"><div><span className="eyebrow">Lecture actions</span><strong id="reader-actions-title">Study and file tools</strong></div><button className="icon-button small" onClick={() => setShowActions(false)} aria-label="Close lecture actions" type="button"><X size={17} /></button></div><div className="reader-action-grid"><button onClick={openFind} type="button"><Search size={18} /><span><strong>Find in lecture</strong><small>Jump between matches</small></span></button><button onClick={() => { share(); setShowActions(false); }} type="button"><Share2 size={18} /><span><strong>Share</strong><small>Use the iPhone share sheet</small></span></button><button onClick={() => { copyLink(); setShowActions(false); }} type="button"><Copy size={18} /><span><strong>Copy link</strong><small>Copy this exact lecture</small></span></button><button onClick={() => { exportMarkdown(); setShowActions(false); }} type="button"><Download size={18} /><span><strong>Export Markdown</strong><small>Download the current copy</small></span></button><button onClick={() => { exportHtml(); setShowActions(false); }} type="button"><FileDown size={18} /><span><strong>Export HTML</strong><small>Self-contained printable page</small></span></button><button onClick={() => { setShowActions(false); requestAnimationFrame(() => window.print()); }} type="button"><Printer size={18} /><span><strong>Print / Save PDF</strong><small>Clean copy via the print dialog</small></span></button><button onClick={() => { onSetProgress(complete ? 0 : 1); setShowActions(false); }} type="button">{complete ? <RotateCcw size={18} /> : <CheckCircle2 size={18} />}<span><strong>{complete ? "Reset progress" : "Mark complete"}</strong><small>{complete ? "Start this lecture again" : "Set progress to 100%"}</small></span></button><button onClick={() => { releaseAnchor(); scrollRef.current?.scrollTo({ top: 0, behavior: scrollBehavior() }); setShowActions(false); }} type="button"><ArrowUp size={18} /><span><strong>Back to top</strong><small>Return to the title</small></span></button></div></div></>}
+      {showActions && <><button className="reader-action-scrim" onClick={() => setShowActions(false)} aria-label="Close lecture actions" tabIndex={-1} type="button" /><div ref={actionsDialogRef} className="reader-action-menu" role="dialog" aria-modal="true" aria-labelledby="reader-actions-title"><div className="popover-heading"><div><span className="eyebrow">Lecture actions</span><strong id="reader-actions-title">Study and file tools</strong></div><button className="icon-button small" onClick={() => setShowActions(false)} aria-label="Close lecture actions" type="button"><X size={17} /></button></div><div className="reader-action-grid"><button onClick={openFind} type="button"><Search size={18} /><span><strong>Find in lecture</strong><small>Jump between matches</small></span></button>{!editing && <button onClick={() => { setEditing(true); setDraft(source); setShowActions(false); }} type="button"><Edit3 size={18} /><span><strong>Edit copy</strong><small>Change the text on this device</small></span></button>}<button onClick={() => { setShowActions(false); onOpenBoard(); }} type="button"><Sparkles size={18} /><span><strong>Whiteboard</strong><small>Draw and sketch for this lecture</small></span></button><button onClick={() => { share(); setShowActions(false); }} type="button"><Share2 size={18} /><span><strong>Share</strong><small>Send or copy the link</small></span></button><button onClick={() => { copyLink(); setShowActions(false); }} type="button"><Copy size={18} /><span><strong>Copy link</strong><small>Copy this exact lecture</small></span></button><button onClick={() => { exportMarkdown(); setShowActions(false); }} type="button"><Download size={18} /><span><strong>Export Markdown</strong><small>Download the current copy</small></span></button><button onClick={() => { exportHtml(); setShowActions(false); }} type="button"><FileDown size={18} /><span><strong>Export HTML</strong><small>Self-contained printable page</small></span></button><button onClick={() => { setShowActions(false); requestAnimationFrame(() => window.print()); }} type="button"><Printer size={18} /><span><strong>Print / Save PDF</strong><small>Clean copy via the print dialog</small></span></button><button onClick={() => { setRead(complete ? 0 : 1); setShowActions(false); }} type="button">{complete ? <RotateCcw size={18} /> : <CheckCircle2 size={18} />}<span><strong>{complete ? "Reset progress" : "Mark complete"}</strong><small>{complete ? "Start this lecture again" : "Set progress to 100%"}</small></span></button><button onClick={() => { releaseAnchor(); scrollRef.current?.scrollTo({ top: 0, behavior: scrollBehavior() }); setShowActions(false); }} type="button"><ArrowUp size={18} /><span><strong>Back to top</strong><small>Return to the title</small></span></button></div>{!editorOpen && <p className="microcopy">To highlight or clip, select text in the lecture.</p>}</div></>}
       {historyOpen && (() => {
         const selected = revisions.find((entry) => entry.id === selectedRevisionId) || revisions[0];
         // Rows compare the revision (old) with the current text (new):
@@ -1144,20 +1173,16 @@ export default function Reader({
         <div className={`reader-layout width-${settings.contentWidth}${!narrow && !drawer ? " panel-collapsed" : ""}`} style={{ "--font-scale": settings.fontScale, "--line-height": settings.lineHeight }}>
           <div className="reader-main">
             <div className="document-meta">
-              <div className="part-pill">{document.partNumber > 0 ? `Part ${document.partNumber}` : "Guide"}</div>
+              <div className="part-pill">{document.partNumber > 0 ? `Part ${document.partNumber}` : document.source === "custom" ? "My document" : "Guide"}</div>
               <span>{document.minutes} min read</span>
               {complete && <span className="complete-label"><Check size={15} /> Completed</span>}
               {hasEdit && <span className="edited-label"><Edit3 size={14} /> Edited copy</span>}
             </div>
 
             <div className="document-tools">
-              <button className="text-button" onClick={() => { if (editing) closeEditor(); else { setEditing(true); setDraft(source); } }} type="button"><Edit3 size={17} /> {editing ? "Close editor" : "Edit copy"}</button>
-              <button className={selectedText ? "text-button selection-ready" : "text-button"} onClick={clipSelection} type="button"><Scissors size={17} /> {selectedText ? "Clip selection" : "Clip"}</button>
-              <button className={selectedText ? "text-button selection-ready" : "text-button"} onClick={openNewAnnotation} type="button"><Highlighter size={17} /> {selectedText ? "Highlight selection" : "Highlight"}</button>
-              {onAskAi && <button className={selectedText ? "text-button selection-ready" : "text-button"} onClick={askAiAboutSelection} type="button"><BrainCircuit size={17} /> Ask AI</button>}<button className="text-button" onClick={() => setTeaching(true)} type="button"><Maximize2 size={17} /> Teach</button>
-              <button className="text-button" onClick={onOpenBoard} type="button"><Sparkles size={17} /> Whiteboard</button>
-              <button className="text-button compact-more" onClick={exportMarkdown} type="button"><Download size={17} /> Export</button>
-              <button className="text-button" onClick={() => { setShowActions(true); setShowSpeech(false); setShowDisplay(false); }} aria-label="Open lecture actions" type="button"><MoreHorizontal size={18} /> Actions</button>
+              {onAskAi && <button className={selectedText ? "text-button selection-ready" : "text-button"} onClick={askAi} type="button"><BrainCircuit size={17} /> Ask AI</button>}
+              <button className="text-button" onClick={() => setTeaching(true)} type="button"><Maximize2 size={17} /> Teach</button>
+              <button ref={actionsButtonRef} className="text-button" onClick={() => { setShowActions(true); setShowSpeech(false); setShowDisplay(false); }} aria-label="Open lecture actions" type="button"><MoreHorizontal size={18} /> Actions</button>
             </div>
 
             {editing && !previewEdit ? (
@@ -1167,6 +1192,7 @@ export default function Reader({
                   <div>
                     {revisions.length > 0 && <button className="button ghost" onClick={() => { setSelectedRevisionId(revisions[0]?.id || ""); setHistoryOpen(true); }} type="button"><History size={16} /> History ({revisions.length})</button>}
                     {hasEdit && <button className="button ghost" onClick={() => setConfirmReset(true)} aria-expanded={confirmReset} aria-controls="reader-reset-confirm" type="button"><RotateCcw size={16} /> Reset</button>}
+                    <button className="button ghost" onClick={closeEditor} type="button"><X size={16} /> Close editor</button>
                     <button className="button secondary" onClick={() => setPreviewEdit(true)} type="button">Preview</button>
                     <button className="button primary" onClick={saveEdit} type="button"><Save size={17} /> Save</button>
                   </div>
@@ -1183,7 +1209,7 @@ export default function Reader({
             ) : (
               <>
                 {editing && previewEdit && (
-                  <div className="preview-banner"><span>Previewing your unsaved changes</span><div><button className="button ghost" onClick={() => setPreviewEdit(false)} type="button">Back to edit</button><button className="button primary" onClick={saveEdit} type="button"><Save size={16} /> Save</button></div></div>
+                  <div className="preview-banner"><span>Previewing your unsaved changes</span><div><button className="button ghost" onClick={() => setPreviewEdit(false)} type="button">Back to edit</button><button className="button ghost" onClick={closeEditor} type="button"><X size={16} /> Close editor</button><button className="button primary" onClick={saveEdit} type="button"><Save size={16} /> Save</button></div></div>
                 )}
                 <article
                   ref={articleRef}
@@ -1247,7 +1273,7 @@ export default function Reader({
         <div className={`selection-toolbar${playerVisible ? " with-player" : ""}`} role="toolbar" aria-label="Selected text actions" onMouseDown={(event) => event.preventDefault()}>
           <button onClick={openNewAnnotation} type="button"><Highlighter size={18} /><span>Highlight</span></button>
           <button onClick={clipSelection} type="button"><Scissors size={18} /><span>Clip</span></button>
-          {onAskAi && <button onClick={askAiAboutSelection} type="button"><BrainCircuit size={18} /><span>Ask AI</span></button>}
+          {onAskAi && <button onClick={askAi} type="button"><BrainCircuit size={18} /><span>Ask AI</span></button>}
           {speech.supported && <button onClick={listenToSelection} type="button"><Volume2 size={18} /><span>Listen</span></button>}
         </div>
       )}

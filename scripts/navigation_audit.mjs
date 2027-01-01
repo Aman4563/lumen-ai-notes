@@ -5,6 +5,7 @@ import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import contentIndex from "../src/generated/content-index.json" with { type: "json" };
 import bodies from "../src/generated/content-search.json" with { type: "json" };
+import { createMistake } from "../src/lib/mistakes.js";
 import { createReviewItem } from "../src/lib/review.js";
 import { searchDocuments } from "../src/lib/search.js";
 import { settled, waitForTheme } from "./audit_waits.mjs";
@@ -435,17 +436,17 @@ const libraryChecks = async (width) => {
   });
 
   // Archived ones are found by a search, so its count and its chip hold them;
-  // without one, "My uploads" hides them.
+  // without one, no list and no count does.
   const documents = ["one", "two", "three"].map((name) => ({ id: `custom/${name}.md`, title: `My note ${name}`, raw: `# My note ${name}\n\nReinforcement learning in my own words.`, archived: name === "three" }));
   await visit(`${at}, own documents`, width, { customDocuments: documents }, async (page) => {
     await openLibraryAt(page);
-    await countSays(page, `${contentIndex.length + 3} documents: ${chapters.length} chapters, ${partPages.length} part overviews, 4 guides and 3 of your own`, `${at}: the count with own documents`);
+    await countSays(page, `${contentIndex.length + 2} documents: ${chapters.length} chapters, ${partPages.length} part overviews, 4 guides and 2 in My documents`, `${at}: the count with own documents`);
     await search(page, QUERY);
     await countSays(page, results(found(QUERY).length + 3), `${at}: the count of a search that finds own documents`);
-    await pressNamed(page, ".library-facets button", "My uploads 3 results");
-    await countSays(page, "3 results in your uploads", `${at}: the count of own documents`);
+    await pressNamed(page, ".library-facets button", "My documents 3 results");
+    await countSays(page, "3 results in My documents", `${at}: the count of own documents`);
     await press(page, ".search-clear");
-    await countSays(page, "2 documents in your uploads", `${at}: the count of own documents without a search`);
+    await countSays(page, "2 documents in My documents", `${at}: the count of own documents without a search`);
   });
 };
 
@@ -550,7 +551,7 @@ const chipFocusChecks = async (width) => {
     await openLibraryAt(page);
     await search(page, "gradient");
     await countSays(page, results(found("gradient").length + 1), `${at}: the count`);
-    for (const [name, holder] of [["Part 5 ·", "Choose a part"], ["My uploads", "My uploads"], ["Guides", "Guides"]]) {
+    for (const [name, holder] of [["Part 5 ·", "Choose a part"], ["My documents", "My documents"], ["Guides", "Guides"]]) {
       for (const [how, pressIt, ring] of [
         [width < 700 ? "finger" : "mouse", (chip) => (width < 700 ? chip.tap() : chip.click()), ""],
         ["keyboard", (chip) => chip.press("Enter"), " with a ring"],
@@ -791,17 +792,542 @@ const doorChecks = async (width) => {
   });
 };
 
+// A lecture: three tools above its title, every other one in Actions, and the
+// bar on a selection for its text.
+const TOOLS = ".document-tools button";
+const ACTIONS = '[aria-label="Open lecture actions"]';
+const ENTRIES = ".reader-action-grid button";
+const lectureAt = async (page, doc) => {
+  await page.evaluate((next) => { location.hash = next; }, routeOf(doc.id));
+  await page.waitForFunction((title) => document.querySelector(".reader-view .markdown-body h1")?.textContent.trim() === title, { timeout: 15_000 }, doc.title);
+};
+const wordsOf = (page, selector) => page.$$eval(selector, (nodes) => nodes.filter((node) => node.checkVisibility()).map((node) => node.innerText.replace(/\s+/g, " ").trim()).join(" | "));
+const pressEntry = async (page, name) => {
+  await press(page, ACTIONS);
+  await page.waitForSelector(ENTRIES);
+  await page.$$eval(ENTRIES, (buttons, wanted) => buttons.find((button) => button.querySelector("strong").textContent === wanted).click(), name);
+};
+// By the keyboard: the button has the focus when it goes away with its bar.
+const keyNamed = async (page, selector, name) => {
+  await page.$$eval(selector, (nodes, wanted) => nodes.find((node) => node.textContent.trim() === wanted).focus(), name);
+  await page.keyboard.press("Enter");
+};
+const focused = (page) => page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.textContent.replace(/\s+/g, " ").trim().slice(0, 60));
+const selectionHint = "To highlight or clip, select text in the lecture.";
+
+const lectureChecks = async (width) => {
+  const phone = width < 700;
+  const lecture = chapters[0];
+  const at = `A lecture at ${width}px`;
+  await visit(at, width, null, async (page) => {
+    await lectureAt(page, lecture);
+    same(await wordsOf(page, TOOLS), "Ask AI | Teach | Actions", `${at}: the tools above the title`);
+    await press(page, ACTIONS);
+    await page.waitForSelector(ENTRIES);
+    const entries = await page.$$eval(ENTRIES, (buttons) => buttons.map((button) => ({ name: button.querySelector("strong").textContent, line: button.querySelector("small").textContent, width: button.offsetWidth, height: button.offsetHeight })));
+    same(entries.map(({ name }) => name).join(" | "), "Find in lecture | Edit copy | Whiteboard | Share | Copy link | Export Markdown | Export HTML | Print / Save PDF | Mark complete | Back to top", `${at}: what Actions offers`);
+    assert(entries.every(({ line, width: wide, height }) => line && wide >= 44 && height >= 44), `${at}: an entry of Actions has no line that explains it, or is under 44px`);
+    const hint = await page.$$eval(".reader-action-menu *", (nodes, words) => nodes.filter((node) => node.textContent.trim() === words).map((node) => Boolean(node.closest("button"))), selectionHint);
+    assert(hint.length === 1 && !hint[0], `${at}: Actions doesn't say once, and as text, how to highlight or clip (${JSON.stringify(hint)})`);
+    await noSidewaysScroll(page, `${at}, Actions`);
+    await accessible(page, `${at}, Actions`);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(ENTRIES, { hidden: true });
+
+    // Both exports hand over the lecture that is open.
+    await page.evaluate(() => {
+      window.exported = [];
+      const create = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => { window.exported.push(blob.text()); return create(blob); };
+      HTMLAnchorElement.prototype.click = function click() { window.exported.push(this.download); };
+    });
+    for (const [name, ending] of [["Export Markdown", ".md"], ["Export HTML", ".html"]]) {
+      await pressEntry(page, name);
+      await page.waitForFunction(() => window.exported.length === 2, { timeout: 5_000 }).catch(() => {});
+      const [text, file] = await page.evaluate(() => Promise.all(window.exported.splice(0)));
+      assert(file?.endsWith(ending) && text.includes(lecture.title), `${at}: ${name} made “${file}” without the lecture's text`);
+    }
+
+    // The editor: its own way out, and no second way in while it is open.
+    await pressEntry(page, "Edit copy");
+    await page.waitForSelector(".markdown-editor");
+    same(await wordsOf(page, TOOLS), "Ask AI | Teach | Actions", `${at}: the tools above the title while editing`);
+    await press(page, ACTIONS);
+    await page.waitForSelector(ENTRIES);
+    const whileEditing = await wordsOf(page, ".reader-action-menu");
+    assert(!whileEditing.includes("Edit copy") && !whileEditing.includes(selectionHint), `${at}: while editing, Actions says “${whileEditing}”`);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(ENTRIES, { hidden: true });
+    await noSidewaysScroll(page, `${at}, the editor`);
+    await keyNamed(page, ".editor-toolbar button", "Close editor");
+    await page.waitForSelector(".markdown-editor", { hidden: true });
+    await settled(page, `${at}, the editor closed`);
+    same(await focused(page), "Open lecture actions", `${at}: the focus once the editor is closed`);
+
+    await pressEntry(page, "Whiteboard");
+    await page.waitForSelector(".board-canvas", { timeout: 15_000 });
+    same(await whereNow(page), `#/board/${encodeURIComponent(lecture.id)}`, `${at}: the whiteboard Actions opens`);
+  });
+
+  await visit(`${at}, tutor off`, width, { settings: { aiFeaturesEnabled: false } }, async (page) => {
+    await lectureAt(page, lecture);
+    same(await wordsOf(page, TOOLS), "Teach | Actions", `${at}: the tools above the title with the tutor off`);
+    await selectParagraph(page);
+    same(await wordsOf(page, ".selection-toolbar button"), await page.evaluate(() => ("speechSynthesis" in window ? "Highlight | Clip | Listen" : "Highlight | Clip")), `${at}: the selection's tools with the tutor off`);
+  });
+
+  // The bar says what the card in the library says: how much is read, not
+  // where the page stands.
+  for (const [progress, says] of [[0, ""], [0.004, ""], [0.45, "45% read"], [0.954, "95% read"], [0.96, "Done"], [1, "Done"]]) {
+    const where = `${at}, read to ${progress}`;
+    await visit(where, width, { progress: { [lecture.id]: progress }, readingPositions: { [lecture.id]: progress > 0.3 ? 0.3 : 0 } }, async (page) => {
+      await openLibraryAt(page);
+      const card = await page.$$eval(".document-card", (cards, title) => cards.find((node) => node.querySelector("strong").textContent === title).querySelector(".document-card-state")?.textContent.replace(" · ", "") || "", lecture.title);
+      same(card, says, `${where}: the library card`);
+      await lectureAt(page, lecture);
+      same(await wordsOf(page, ".reader-crumb strong"), says, `${where}: the bar`);
+      const done = progress >= 0.96;
+      if (progress > 0.3 && !done) await page.waitForSelector(".reading-time-left", { timeout: 5_000 });
+      await settled(page, where);
+      same((await page.$$(".reading-time-left")).length, progress > 0.3 && !done ? 1 : 0, `${where}: how often the bar names the minutes that are left`);
+      const broken = await page.$$eval(".reader-crumb strong, .reading-time-left", (nodes) => nodes.filter((node) => {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        return words.getBoundingClientRect().width > node.getBoundingClientRect().width + 0.5 || new Set([...words.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
+      }).map((node) => node.textContent));
+      assert(!broken.length, `${where}: the bar cuts or breaks “${broken.join("”, “")}”`);
+      if (progress < 1) return;
+      // After a reset the bar counts from the place the page is scrolled to.
+      await pressEntry(page, "Reset progress");
+      await page.waitForFunction(() => !document.querySelector(".reader-crumb strong"), { timeout: 5_000 });
+      const read = await page.$eval(".reader-scroll", (box) => { box.scrollTop += 40; return Math.round(box.scrollTop / (box.scrollHeight - box.clientHeight) * 100); });
+      await page.waitForSelector(".reader-crumb strong", { timeout: 5_000 });
+      same(await wordsOf(page, ".reader-crumb strong"), `${read}% read`, `${where}: the bar after a reset and a scroll`);
+    });
+  }
+
+  // Half-way through a lecture the editor closes at the reading place, and the
+  // keyboard goes on from there, not from the top of the page.
+  await visit(`${at}, edited half-way`, width, { progress: { [lecture.id]: 0.5 }, readingPositions: { [lecture.id]: 0.5 } }, async (page) => {
+    await lectureAt(page, lecture);
+    await pressEntry(page, "Edit copy");
+    await page.waitForSelector(".markdown-editor");
+    await keyNamed(page, ".editor-toolbar button", "Close editor");
+    await page.waitForSelector(".markdown-editor", { hidden: true });
+    await settled(page, `${at}, the editor closed half-way`);
+    const place = await page.evaluate(() => {
+      const box = document.querySelector(".reader-scroll");
+      const [view, held] = [box.getBoundingClientRect(), document.activeElement.getBoundingClientRect()];
+      window.placeLeft = document.activeElement;
+      return { inText: Boolean(document.activeElement.closest(".markdown-body")), inView: held.bottom > view.top && held.top < view.bottom, far: box.scrollTop > view.height, top: box.scrollTop };
+    });
+    assert(place.inText && place.inView && place.far, `${at}: with the editor closed the focus is on ${JSON.stringify(place)}, not at the reading place`);
+    await page.keyboard.press("Tab");
+    const next = await page.evaluate(() => ({ follows: Boolean(window.placeLeft.compareDocumentPosition(document.activeElement) & Node.DOCUMENT_POSITION_FOLLOWING), top: document.querySelector(".reader-scroll").scrollTop, on: document.activeElement.textContent.trim().slice(0, 40) }));
+    assert(next.follows && next.top >= place.top - 1, `${at}: with the editor closed the next Tab goes back to “${next.on}”`);
+
+    // The preview has its own way out. Its bar stands above the lecture, so
+    // closing it leaves the reader there.
+    await pressEntry(page, "Edit copy");
+    await page.waitForSelector(".markdown-editor");
+    await page.type(".markdown-editor", "Unsaved words. ");
+    await pressNamed(page, ".editor-toolbar button", "Preview");
+    await page.waitForSelector(".preview-banner");
+    same(await wordsOf(page, ".preview-banner button"), "Back to edit | Close editor | Save", `${at}: the ways out of the preview`);
+    await noSidewaysScroll(page, `${at}, the preview`);
+    const outside = await page.$eval(".preview-banner", (bar) => [...bar.querySelectorAll("button")].filter((button) => button.scrollWidth > button.clientWidth || button.getBoundingClientRect().right > bar.getBoundingClientRect().right - 3).map((button) => button.textContent.trim()));
+    same(outside.join(" | "), "", `${at}: buttons that leave the preview's bar`);
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await keyNamed(page, ".preview-banner button", "Close editor");
+    assert(await page.$(".preview-banner"), `${at}: the preview closed although its words were to be kept`);
+    page.once("dialog", (dialog) => dialog.accept());
+    await keyNamed(page, ".preview-banner button", "Close editor");
+    await page.waitForSelector(".preview-banner", { hidden: true });
+    await settled(page, `${at}, the preview closed`);
+    same(await focused(page), "Open lecture actions", `${at}: the focus once the preview is closed`);
+    assert(!(await textOf(page, ".markdown-body")).includes("Unsaved words."), `${at}: the lecture keeps words that were discarded`);
+  });
+
+  // A selection keeps its tools within one press: by mouse, finger or keyboard.
+  await visit(`${at}, a selection`, width, null, async (page) => {
+    await lectureAt(page, lecture);
+    for (const how of phone ? ["finger", "keyboard"] : ["mouse", "keyboard"]) {
+      const quote = how === "mouse" ? await dragOverParagraph(page) : await selectParagraph(page);
+      same(await wordsOf(page, ".selection-toolbar button"), await page.evaluate(() => ("speechSynthesis" in window ? "Highlight | Clip | Ask AI | Listen" : "Highlight | Clip | Ask AI")), `${at}: the selection's tools`);
+      const box = await page.$eval(".selection-toolbar", (bar) => { const edge = bar.getBoundingClientRect(); return { inside: edge.left >= 0 && edge.right <= innerWidth && edge.top >= 0 && edge.bottom <= innerHeight, low: Math.min(...[...bar.querySelectorAll("button")].map((button) => button.getBoundingClientRect().height)) }; });
+      assert(box.inside && box.low >= 44, `${at}: the selection's tools are off the screen or under 44px (${JSON.stringify(box)})`);
+      const highlight = await page.$(".selection-toolbar button");
+      if (how === "finger") await highlight.tap();
+      else if (how === "mouse") await highlight.click();
+      else await highlight.press("Enter");
+      await page.waitForSelector(".annotation-dialog blockquote", { timeout: 5_000 });
+      const shown = await page.$eval(".annotation-dialog blockquote", (node) => node.textContent.replace(/\s+/g, " ").trim());
+      assert(quote.length > 10 && shown === quote, `${at}: Highlight by ${how} took “${shown.slice(0, 60)}”, not “${quote.slice(0, 60)}”`);
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(".annotation-dialog", { hidden: true });
+      await page.evaluate(() => getSelection().removeAllRanges());
+      await page.waitForSelector(".selection-toolbar", { hidden: true });
+    }
+  });
+};
+
+// Selects the first long paragraph in view and returns its words.
+const selectParagraph = async (page) => {
+  const quote = await page.evaluate(() => {
+    const paragraph = [...document.querySelectorAll(".markdown-body p")].find((node) => node.textContent.trim().length > 60);
+    paragraph.scrollIntoView({ block: "center", behavior: "instant" });
+    getSelection().selectAllChildren(paragraph);
+    document.dispatchEvent(new Event("selectionchange"));
+    return paragraph.textContent.replace(/\s+/g, " ").trim();
+  });
+  await page.waitForSelector(".selection-toolbar", { timeout: 5_000 });
+  return quote;
+};
+const dragOverParagraph = async (page) => {
+  const line = await page.evaluate(() => {
+    const paragraph = [...document.querySelectorAll(".markdown-body p")].find((node) => node.textContent.trim().length > 60);
+    paragraph.scrollIntoView({ block: "center", behavior: "instant" });
+    const box = paragraph.getBoundingClientRect();
+    return { left: box.left + 2, right: box.left + box.width / 2, top: box.top + 12 };
+  });
+  await settled(page, "the paragraph to drag over");
+  await page.mouse.move(line.left, line.top);
+  await page.mouse.down();
+  await page.mouse.move(line.right, line.top, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForSelector(".selection-toolbar", { timeout: 5_000 });
+  return page.evaluate(() => getSelection().toString().replace(/\s+/g, " ").trim());
+};
+
+// A low window, a phone on its side or 200% text: the whole dialog can be reached.
+const lowActionsChecks = async ([width, height, text]) => {
+  const at = `Actions at ${width} x ${height}px${text ? ` with ${text} text` : ""}`;
+  await visit(at, width, null, async (page) => {
+    await page.setViewport({ width, height, deviceScaleFactor: 1, isMobile: width < 900, hasTouch: width < 900 });
+    if (text) await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, text);
+    await lectureAt(page, chapters[0]);
+    await noSidewaysScroll(page, at);
+    await press(page, ACTIONS);
+    await page.waitForSelector(ENTRIES);
+    await settled(page, at);
+    const reach = await page.$eval(".reader-action-menu", (menu) => {
+      const inside = (node) => { const box = node.getBoundingClientRect(); return box.top >= -1 && box.bottom <= innerHeight + 1 && box.left >= -1 && box.right <= innerWidth + 1; };
+      const whole = inside(menu);
+      const hidden = [...menu.querySelectorAll("button, p")].filter((node) => { node.scrollIntoView({ block: "nearest", behavior: "instant" }); return !inside(node); }).map((node) => node.textContent.trim() || node.getAttribute("aria-label"));
+      const cut = [...menu.querySelectorAll("strong, small, p")].filter((node) => node.getBoundingClientRect().right > (node.closest("button") || menu).getBoundingClientRect().right - 8).map((node) => node.textContent.trim());
+      return { whole, hidden, cut };
+    });
+    assert(reach.whole && !reach.hidden.length && !reach.cut.length, `${at}: ${JSON.stringify(reach)}`);
+  });
+};
+
+// Names that share one row stand apart and inside it, beside whole icons: the
+// bottom bar, the tools of a selection and the tabs of the lecture's panel, at
+// 320px and with 200% text too.
+const rowChecks = async ([width, height, text]) => {
+  const at = `A lecture at ${width} x ${height}px${text ? ` with ${text} text` : ""}`;
+  await visit(at, width, null, async (page) => {
+    await page.setViewport({ width, height, deviceScaleFactor: 1, isMobile: width < 900, hasTouch: width < 900 });
+    await lectureAt(page, chapters[0]);
+    if (text) await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, text);
+    await selectParagraph(page);
+    await settled(page, at);
+    for (const row of [width > 980 ? ".side-panel-tabs" : ".bottom-nav", ".selection-toolbar"]) {
+      const crowded = await page.$eval(row, (node) => {
+        const frame = node.getBoundingClientRect();
+        const names = [...node.querySelectorAll("button")].map((button) => {
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const box = range.getBoundingClientRect();
+          return { name: button.textContent.trim(), left: box.left, right: box.right, icon: [...button.querySelectorAll("svg")].find((svg) => svg.checkVisibility())?.getBoundingClientRect().width ?? 99 };
+        });
+        return names.filter((name, index) => name.left < frame.left + 3 || name.right > frame.right - 3 || name.icon < 12 || name.left - (names[index - 1]?.right ?? -99) < 6)
+          .map(({ name, left, right, icon }) => `${name} ${Math.round(left)}–${Math.round(right)}, icon ${Math.round(icon)}px`);
+      });
+      same(crowded.join("; "), "", `${at}: names in ${row} that touch or leave it`);
+    }
+  });
+};
+
+// The review center before the first card, with one that is put away, and
+// with a deck: what it shows, and that its words hold.
+const REVIEW_TILES = [".review-hero", ".review-stat-grid", ".review-analytics"];
+const openReview = async (page) => {
+  await page.evaluate(() => { location.hash = "#/review"; });
+  await page.waitForSelector(".review-center-page .lab-strip", { timeout: 10_000 });
+};
+const shown = (page, selectors) => page.evaluate((list) => list.filter((selector) => document.querySelector(selector)), selectors);
+const laterCard = (front, more = {}) => ({ ...createReviewItem({ front, back: "An answer.", documentId: chapters[0].id }), dueAt: new Date(Date.now() + 4 * 86_400_000).toISOString(), intervalDays: 6, repetitions: 3, reviewCount: 3, lastReviewedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), ...more });
+const startWords = "No cards yet Highlight a sentence in a lecture and make a card from it, or write one here. Open a lecture New card";
+const reviewChecks = async (width) => {
+  const at = `The review center at ${width}px`;
+  const noCards = `${at}, without a card`;
+  const startsAgain = async (page, where) => {
+    same(await textOf(page, ".review-start").catch(() => ""), startWords, `${where}: the start`);
+    same((await shown(page, [...REVIEW_TILES, ".review-empty", ".review-deck-range"])).join(" | "), "", `${where}: what shows figures of no card`);
+  };
+  await visit(noCards, width, null, async (page) => {
+    page.on("dialog", (dialog) => dialog.accept());
+    await openReview(page);
+    same(await textOf(page, ".review-title p"), "Cards that bring back what you read, just before you would forget it.", `${noCards}: the line under the title`);
+    await startsAgain(page, noCards);
+    const stays = [".interview-track-strip", ".lab-strip", ".review-settings-strip", ".review-mistakes", ".review-deck-tools"];
+    same((await shown(page, stays)).join(" | "), stays.join(" | "), `${noCards}: what stays`);
+    const importing = await page.$$eval(".review-deck-tools button", (buttons) => buttons.some((button) => button.textContent.trim().startsWith("Import")));
+    assert(importing, `${noCards}: the deck offers no Import`);
+    await noSidewaysScroll(page, noCards);
+    await accessible(page, noCards);
+
+    const low = await page.$$eval(".review-start button", (buttons) => buttons.filter((button) => button.offsetHeight < 44).map((button) => button.textContent));
+    same(low.join(" | "), "", `${noCards}: buttons of the start under 44px`);
+    await pressNamed(page, ".review-start button", "Open a lecture");
+    assert(await arrived(page, routeOf(chapters[0].id)), `${noCards}: Open a lecture opened ${await page.evaluate(() => location.hash)}`);
+    await openReview(page);
+
+    // The first card is in view, whatever was looked for in the empty deck.
+    await pressNamed(page, ".review-deck-tools button", "Archived (0)");
+    await page.type('[aria-label="Search review cards"]', "prior");
+
+    // The first card takes the start away; focus is not lost with its button.
+    await page.$$eval(".review-start button", (buttons) => buttons.find((button) => button.textContent.trim() === "New card").focus());
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".review-card-dialog");
+    const [front, back] = await page.$$(".review-card-dialog textarea");
+    await front.type("What does a validation split decide?");
+    await back.type("Which settings to keep.");
+    await pressNamed(page, ".review-card-dialog button", "Add to review");
+    await page.waitForSelector(".review-hero");
+    await settled(page, noCards);
+    same((await shown(page, REVIEW_TILES)).join(" | "), REVIEW_TILES.join(" | "), `${at}, after the first card: the figures`);
+    assert(!await page.$(".review-start"), `${at}, after the first card: the start is still there`);
+    same(await page.evaluate(() => document.activeElement.textContent), "Review center", `${at}, after the first card: the focus`);
+    same(await textOf(page, ".review-deck-heading h2"), "1 active card", `${at}, after the first card: the deck`);
+    same(await page.$eval('[aria-label="Search review cards"]', (input) => input.value), "", `${at}, after the first card: the deck's search`);
+    same((await page.$$(".review-deck-card")).length, 1, `${at}, after the first card: the cards it lists`);
+
+    // The last card takes the figures with it.
+    await page.$eval('[aria-label="Delete review card"]', (button) => { button.focus(); button.click(); });
+    await page.waitForSelector(".review-start", { timeout: 5_000 }).catch(() => {});
+    await settled(page, noCards);
+    await startsAgain(page, `${at}, after the last card is deleted`);
+    same(await page.evaluate(() => document.activeElement.textContent), "Review center", `${at}, after the last card is deleted: the focus`);
+  });
+
+  const put = `${at}, with one archived card`;
+  await visit(put, width, { reviewItems: [laterCard("Put away", { archived: true })] }, async (page) => {
+    await openReview(page);
+    same((await shown(page, [...REVIEW_TILES, ".review-start"])).join(" | "), REVIEW_TILES.join(" | "), `${put}: the figures`);
+
+    // The deck that starts over shows its first card, whatever was looked for
+    // in the one before.
+    page.on("dialog", (dialog) => dialog.accept());
+    await pressNamed(page, ".review-deck-tools button", "Archived (1)");
+    await page.type('[aria-label="Search review cards"]', "Put");
+    await page.waitForSelector(".review-deck-card");
+    await press(page, '[aria-label="Delete review card"]');
+    await page.waitForSelector(".review-start");
+    await pressNamed(page, ".review-start button", "New card");
+    await page.waitForSelector(".review-card-dialog");
+    const [front, back] = await page.$$(".review-card-dialog textarea");
+    await front.type("What is a prior?");
+    await back.type("A belief before the data.");
+    await pressNamed(page, ".review-card-dialog button", "Add to review");
+    await page.waitForSelector(".review-hero");
+    await settled(page, put);
+    same(await textOf(page, ".review-deck-heading h2"), "1 active card", `${put}, then a new one: the deck`);
+    same(await page.$eval('[aria-label="Search review cards"]', (input) => input.value), "", `${put}, then a new one: the deck's search`);
+    same((await page.$$(".review-deck-card")).length, 1, `${put}, then a new one: the cards it lists`);
+  });
+
+  // A small deck that Adaptive plans, one card of it not seeded yet.
+  const deck = `${at}, with three cards`;
+  const seeded = { stability: 8, difficulty: 5, fsrsState: "review" };
+  await visit(deck, width, { reviewItems: [laterCard("One", seeded), laterCard("Two"), laterCard("Three")], reviewSettings: { scheduler: "fsrs" } }, async (page) => {
+    await openReview(page);
+    const words = await page.$eval(".review-center-page", (node) => node.textContent.replace(/\s+/g, " "));
+    for (const phrase of [
+      "About how many reviews a day your 1 card will need (2 not counted yet).",
+      "How much you remembered, week by week",
+      "Practice interviews by role. What you miss goes into the mistake notebook.",
+      "Decides when a card comes back.",
+      "Extra practice",
+    ]) assert(words.includes(phrase), `${deck}: nowhere “${phrase}”`);
+    assert(/Counted per day in your time zone \([^)]+\)\. Deleting a card you reviewed doesn’t make room for another\./.test(words), `${deck}: the daily limits don't say how they count`);
+    for (const old of ["Steady-state", "FSRS-scheduled", "Counts persist", "Authored role", "Weekly retention trend", "Crunch weak cards"]) assert(!words.includes(old), `${deck}: still says “${old}”`);
+    const described = await page.$eval('[aria-label="Scheduling algorithm"]', (select) => ({ names: [...select.options].map((option) => option.textContent).join(" | "), line: document.getElementById(select.getAttribute("aria-describedby"))?.textContent }));
+    same(described.names, "Classic | Adaptive (FSRS)", `${deck}: the scheduler's names`);
+    same(described.line, "Decides when a card comes back.", `${deck}: the line that describes the scheduler`);
+    assert(!await page.$(".review-deck-range"), `${deck}: three cards on one page say which three they are`);
+    await page.type('[aria-label="Search review cards"]', "Two");
+    await page.waitForFunction(() => document.querySelectorAll(".review-deck-card").length === 1);
+    same(await textOf(page, ".review-deck-range").catch(() => ""), "Showing 1–1 of 1", `${deck}: the count of a search`);
+    await noSidewaysScroll(page, deck);
+  });
+};
+
+// A list of more than a hundred mistakes can be read to its end.
+const mistakeListChecks = async (width) => {
+  const at = `The mistake notebook at ${width}px`;
+  const mistakes = Array.from({ length: 101 }, (_, index) => createMistake({ prompt: `Mistake ${index + 1}`, expected: "The right answer.", category: index === 50 ? "code" : "formula", documentId: chapters[0].id }));
+  await visit(at, width, { mistakes }, async (page) => {
+    await openReview(page);
+    const count = () => page.$$eval(".mistake-card", (cards) => cards.length);
+    const more = (pressIt) => page.$$eval(".review-mistakes button", (buttons, pressing) => {
+      const button = buttons.find((node) => node.textContent.trim() === "Show more");
+      if (pressing) { button.focus(); button.click(); }
+      return button ? { height: button.offsetHeight } : null;
+    }, pressIt);
+    same(await count(), 100, `${at}: entries before Show more`);
+    assert((await more(false))?.height >= 44, `${at}: the entry after the hundredth can't be reached`);
+    await more(true);
+    await page.waitForFunction(() => document.querySelectorAll(".mistake-card").length === 101, { timeout: 5_000 }).catch(() => {});
+    await settled(page, at);
+    same(await page.evaluate(() => document.activeElement.closest(".mistake-card")?.querySelector(".mistake-prompt").textContent), "Mistake 101", `${at}: the focus after Show more`);
+    assert(!await more(false), `${at}: Show more is still there with nothing more to show`);
+    await page.select(".mistake-controls select", "formula");
+    await page.waitForFunction(() => document.querySelectorAll(".mistake-card").length === 100);
+    await page.select(".mistake-controls select", "all");
+    await settled(page, at);
+    same(await count(), 100, `${at}: entries after the filter changed`);
+  });
+};
+
+// A group of options is one stop for the Tab key; arrows, Home and End choose
+// in it and take the focus along, as in the theme picker of the settings.
+const optionKeys = async (page, group, where) => {
+  const options = `${group} [role="radio"]`;
+  const state = () => page.$$eval(options, (nodes) => ({ chosen: nodes.findIndex((node) => node.getAttribute("aria-checked") === "true"), focus: nodes.indexOf(document.activeElement), stops: nodes.filter((node) => node.tabIndex === 0).length, count: nodes.length }));
+  await page.$eval(`${options}[aria-checked="true"]`, (node) => node.focus());
+  const { chosen, stops, count } = await state();
+  same(stops, 1, `${where}: how many options the Tab key stops at`);
+  let at = chosen;
+  for (const [key, to] of [["ArrowRight", (chosen + 1) % count], ["ArrowDown", (chosen + 2) % count], ["ArrowUp", (chosen + 1) % count], ["ArrowLeft", chosen], ["End", count - 1], ["ArrowRight", 0], ["ArrowLeft", count - 1], ["Home", 0]]) {
+    await page.keyboard.press(key);
+    await settled(page, where);
+    const now = await state();
+    if (now.chosen !== to || now.focus !== to || now.stops !== 1) {
+      assert(false, `${where}: ${key} from option ${at + 1} of ${count} chose ${now.chosen + 1} with the focus on ${now.focus + 1}, not ${to + 1}`);
+      return;
+    }
+    at = to;
+  }
+};
+
+// A learner's own documents have one name everywhere, and the counts hold
+// what their lists hold.
+const ownDocumentChecks = async (width) => {
+  const at = `The learner's own documents at ${width}px`;
+  const mine = [["one", { collectionId: "k1" }], ["two", {}], ["three", { archived: true }]].map(([name, more]) => ({ id: `custom/${name}.md`, title: `Notes ${name}`, raw: `# Notes ${name}\n\nA gradient in my own words.`, ...more }));
+  const [, two, three] = mine.map(({ id }) => id);
+  const study = { customDocuments: mine, collections: [{ id: "k1", name: "Transformers" }], bookmarks: [two, three], progress: { [two]: 0.4, [three]: 0.4 }, recent: [three, two] };
+  await visit(at, width, study, async (page) => {
+    // An archived one leaves each list and each count: Home's, the notebook's
+    // and the library's.
+    const home = await textOf(page, ".dashboard-page");
+    assert(home.includes("Notes two") && !home.includes("Notes three"), `${at}: Home's recent lectures don't hold the one in use, or hold the archived one`);
+    assert(/Bookmarks\s*1(?!\d)/.test(home), `${at}: Home counts an archived bookmark`);
+    await page.evaluate(() => { location.hash = "#/notebook"; });
+    await page.waitForSelector(".notebook-document-row");
+    const tiles = await page.$$eval(".notebook-summary > div", (nodes) => nodes.map((node) => `${node.querySelector("span").textContent} ${node.querySelector("strong").textContent}`));
+    assert(tiles.includes("My documents 2"), `${at}: the notebook counts ${tiles.join(", ")}, its list holds 2`);
+    assert(tiles.includes("Bookmarks 1"), `${at}: the notebook counts ${tiles.join(", ")}, with one bookmark archived`);
+    assert((await page.$$eval(".notebook-section h2", (nodes) => nodes.map((node) => node.textContent))).includes("My documents"), `${at}: their list in the notebook has another name`);
+    const field = await page.$eval(".notebook-search input", (input) => ({ shows: input.placeholder, name: input.getAttribute("aria-label"), whole: input.scrollWidth <= input.clientWidth }));
+    same(`${field.shows} | ${field.name} | ${field.whole}`, "Search the notebook… | Search notebook | true", `${at}: the notebook's search field`);
+    const meta = await page.$$eval(".notebook-document-row .document-card-copy > span", (nodes) => nodes.map((node) => node.textContent.split(" · ")[0]));
+    same(meta.join(" | "), "My document | My document", `${at}: what a card calls one`);
+    same(await wordsOf(page, ".collection-chips button"), "All (2) | Transformers (1) | Archived (1)", `${at}: the chips`);
+    await optionKeys(page, ".collection-chips", `${at}, the chips`);
+    await pressNamed(page, ".collection-chips button", "Archived (1)");
+    await page.waitForFunction(() => document.querySelectorAll(".notebook-document-row").length === 1);
+    await noSidewaysScroll(page, at);
+
+    await openLibraryAt(page);
+    same(await textOf(page, ".library-count strong"), String(contentIndex.length + 2), `${at}: the number above the library`);
+    for (const [filter, says] of [["Bookmarks", "1 document in your bookmarks"], ["In progress", "1 document in your lectures in progress"], ["Recent", "1 document in your recent lectures"], ["My documents", "2 documents in My documents"]]) {
+      await pressNamed(page, ".filter-row button", filter);
+      await countSays(page, says, `${at}: the library's count under ${filter}`);
+    }
+    await page.evaluate((hash) => { location.hash = hash; }, routeOf("custom/two.md"));
+    await page.waitForFunction(() => document.querySelector(".markdown-body h1")?.textContent.includes("Notes two"));
+    same(await wordsOf(page, ".part-pill"), "My document", `${at}: what the reader calls one`);
+    same(await wordsOf(page, ".reader-crumb > span"), "My documents", `${at}: the reader's bar`);
+  });
+
+  // A filter that only archived ones would fill says where they are, not that
+  // nothing was ever bookmarked, started or opened.
+  const away = `${at}, the only one archived`;
+  await visit(away, width, { customDocuments: [mine[2]], bookmarks: [three], progress: { [three]: 0.4 }, recent: [three] }, async (page) => {
+    await openLibraryAt(page);
+    for (const filter of ["Bookmarks", "In progress", "Recent", "My documents"]) {
+      await pressNamed(page, ".filter-row button", filter);
+      await settled(page, away);
+      same(await textOf(page, ".empty-state").catch(() => ""), "Nothing to show here Archived documents stay in the Notebook. Show all lectures", `${away}: what ${filter} says`);
+    }
+  });
+  const none = `${at}, without one`;
+  await visit(none, width, null, async (page) => {
+    await openLibraryAt(page);
+    for (const [filter, says] of [["Bookmarks", "No bookmarks yet"], ["In progress", "Nothing in progress"], ["Recent", "No lectures opened yet"]]) {
+      await pressNamed(page, ".filter-row button", filter);
+      await settled(page, none);
+      same(await textOf(page, ".empty-state h2").catch(() => ""), says, `${none}: what ${filter} says`);
+    }
+  });
+};
+
+// Markdown's two lowest headings, in a learner's own card and document, at the
+// smallest text size.
+const lowHeadingChecks = async (width) => {
+  const at = `The lowest headings at ${width}px`;
+  const text = "##### a\n\n###### b with `code`\n\nA sentence.";
+  const own = { id: "custom/low.md", title: "Low", raw: `# Low\n\n${text}` };
+  const headings = (within) => ["h5", "h6", "h6 code"].map((name) => `${within} ${name}`);
+  await visit(at, width, { settings: { fontScale: 0.85 }, customDocuments: [own], reviewItems: [createReviewItem({ front: `Which one?\n\n${text}`, back: text })] }, async (page) => {
+    await page.evaluate((hash) => { location.hash = hash; }, routeOf(own.id));
+    await page.waitForSelector(".markdown-body h6");
+    same(await page.$eval(".reader-layout", (node) => node.style.getPropertyValue("--font-scale")), "0.85", `${at}: the text size`);
+    await readableSize(page, `${at}, a document`, headings(".markdown-body"));
+    await openReview(page);
+    await page.waitForSelector(".review-deck-card h6");
+    await readableSize(page, `${at}, the deck`, [...headings(".review-card-copy > .review-markdown:first-child"), ...headings(".review-deck-answer")]);
+    await pressNamed(page, ".review-hero button", "Start review");
+    await page.waitForSelector(".review-reveal");
+    await press(page, ".review-reveal");
+    await page.waitForSelector(".review-answer h6");
+    await readableSize(page, `${at}, a session`, [...headings(".review-question"), ...headings(".review-answer")]);
+  });
+};
+
+const listenKeyChecks = async (width) => {
+  const at = `Listen at ${width}px`;
+  await visit(at, width, null, async (page) => {
+    await lectureAt(page, chapters[0]);
+    await press(page, '.reader-actions [aria-label^="Listen"]');
+    await page.waitForSelector(".speech-popover");
+    for (const group of ["Narration target", "Sleep timer"]) await optionKeys(page, `.speech-popover [aria-label="${group}"]`, `${at}, ${group}`);
+  });
+};
+
 try {
   for (const width of WIDTHS) {
     await homeChecks(width);
     await libraryChecks(width);
     await doorChecks(width);
+    await lectureChecks(width);
+    await reviewChecks(width);
+    await mistakeListChecks(width);
+    await ownDocumentChecks(width);
+    await lowHeadingChecks(width);
+    await listenKeyChecks(width);
   }
   for (const width of [390, 1440]) {
     await chipFocusChecks(width);
     await missingLessonChecks(width);
   }
   for (const screen of [[1440, 900], [768, 1024]]) await firstScreenChecks(screen);
+  for (const screen of [[1440, 420], [844, 390], [390, 844, "200%"], [320, 568, "200%"]]) await lowActionsChecks(screen);
+  for (const screen of [[320, 844], [390, 844], [390, 844, "200%"], [320, 568, "200%"], [1440, 900]]) await rowChecks(screen);
   for (const screen of [[320, 844], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) await broadSearchChecks(screen);
 } finally {
   await browser.close();
@@ -813,4 +1339,4 @@ if (failures.length) {
   console.error(`Navigation audit failed:\n${failures.map((failure) => `- ${failure}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline and after a lesson that is missing, and the menu button tells what waits behind it.`);
+console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline and after a lesson that is missing, the menu button tells what waits behind it, and a lecture has three tools above its title, the others in Actions, its editor or the selection, and a bar that says how much is read; and the review center starts with a lecture or a card of one's own, shows figures once there is a card, and holds every mistake; a learner's own documents have one name and one count, and the arrow keys choose in groups of options.`);

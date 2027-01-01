@@ -79,6 +79,22 @@ export const mistakeTutorRequest = (mistake) => {
 };
 
 /**
+ * A whole lecture, when Ask AI is pressed without a selection: its title in
+ * the question, and the lecture as the retrieval hint.
+ */
+export const lectureTutorRequest = ({ id, title }) => ({
+  modeId: "explain",
+  prompt: `Explain the main ideas of the lecture “${clip(title, 200)}”.`,
+  origin: "your lecture",
+  label: clip(title, 80),
+  documentId: String(id).slice(0, 240),
+  retrievalQuery: clip(title, 300),
+});
+
+/** Whether a question is that one about one of the documents, word for word: nobody has made it their own. */
+export const isLectureQuestion = (text, documents) => documents.some((document) => lectureTutorRequest(document).prompt === text);
+
+/**
  * The misses of a finished readiness check, explained: up to five, each
  * with its expected answer and the learner's own, clipped so the question
  * fits TUTOR_BRIDGE_PROMPT_CHARS. The first missed question's lesson is the

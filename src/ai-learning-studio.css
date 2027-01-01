@@ -82,7 +82,8 @@
   .ai-engine-picker { grid-template-columns: minmax(0, 1fr) auto; padding-left: 8px; }
   .ai-engine-picker > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ai-engine-picker__options > button { gap: 5px; padding-inline: 6px; }
-  .ai-engine-picker__options > button strong { font-size: 0.8rem; }
+  /* Two names and their icons share the row: larger text takes a second line. */
+  .ai-engine-picker__options > button strong { font-size: min(0.8rem, 5vw); line-height: 1.15; text-align: center; white-space: normal; }
 }
 
 @media (forced-colors: active) {
@@ -91,5 +92,4 @@
 
 @media (max-width: 360px) {
   .ai-engine-picker__options > button svg { display: none; }
-  .ai-engine-picker__options > button strong { line-height: 1.15; text-align: center; white-space: normal; }
 }

@@ -354,7 +354,8 @@ export const searchDocuments = (documents, query) => {
   const ranked = [];
   for (const doc of documents) {
     const title = normalize(doc.title);
-    const part = normalize(doc.partTitle);
+    // "My documents" names the learner's list: only part: looks there.
+    const part = doc.source === "custom" ? "" : normalize(doc.partTitle);
     const description = normalize(doc.description);
     // The worker pre-normalizes immutable corpus text once; recomputing the
     // NFKD pass over ~1 MB per keystroke was the dominant search cost.
@@ -363,7 +364,7 @@ export const searchDocuments = (documents, query) => {
     if (exclusions.some((exclusion) => findTerm(all, exclusion, modeOf(exclusion)) >= 0)) continue;
     if (filters.title.some((value) => findTerm(title, value, modeOf(value)) < 0)) continue;
     // part:5 means exactly Part 5 (never 15); part:supervised matches a Part-title word.
-    if (filters.part.length && !filters.part.every((value) => (/^\d+$/.test(value) ? doc.partNumber === Number(value) : findTerm(part, value, "start") >= 0))) continue;
+    if (filters.part.length && !filters.part.every((value) => (/^\d+$/.test(value) ? doc.partNumber === Number(value) : findTerm(normalize(doc.partTitle), value, "start") >= 0))) continue;
     if (filters.tag.length) {
       const tags = (doc.tags || []).map((tag) => normalize(tag));
       if (!filters.tag.every((value) => tags.some((tag) => tag.includes(value)))) continue;

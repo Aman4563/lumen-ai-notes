@@ -3837,7 +3837,7 @@ with `storage-blocked`, all on the first attempt with no retries.
 Against main (d4a69cd), under the default Classic scheduler:
 
 - A card with a 10-day interval, last reviewed a day ago and due in nine
-  days, was graded Good in three Extra practice ("Crunch weak cards") passes
+  days, was graded Good in three Extra practice passes
   a minute apart. Its interval went to 25, 62.5 and 156.25 days, its
   repetitions to 5, 6 and 7, and it counted as Mastered. An early Hard gave
   12 days with ease 2.35, and an early Easy 32.5 days with ease 2.65.
@@ -3906,8 +3906,8 @@ How each is now checked:
   round trip, and an older one restores without one. Main drops both.
 - `audit:review` runs Extra practice by keyboard only on a fresh 393×852
   profile. It holds a 10-day card reviewed yesterday and a 30-day Mastered
-  card, both on a Part 05 lecture; the audit presses Enter on Crunch weak
-  cards, then Space, then 3. It checks that:
+  card, both on a Part 05 lecture; the audit presses Enter on Extra
+  practice, then Space, then 3. It checks that:
   - the notice reads the new text, here under Classic and in the main flow
     under FSRS, and fits the 393 px layout viewport;
   - the buttons read "10 days" for the 10-day card and "1 mo" for the 30-day
@@ -4922,14 +4922,14 @@ corrective review never showed them.
 - **Export.** Each entry with hints has a "- Hints: …" line. The other lines
   are the same as before.
 - **Review session.** A card linked to an open mistake with hints has a "Show
-  hint (1 of 2)" button between Bury today and Show answer. Each press shows
-  one more hint below the prompt, as plain text, and the status line speaks it
+  hint (1 of 2)" button between Skip until tomorrow and Show answer. Each press
+  shows one more hint below the prompt, as plain text, and the status line speaks it
   ("Hint 1 of 2: chain rule first"). Shown hints stay above the answer. After
   the last hint the button goes and focus moves to Show answer. Once the
   mistake is corrected the card offers no hint, until failing it reopens the
   mistake.
 - **Space** shows the answer from anywhere on the card, the hint button
-  included, as it already did on Bury today. Enter presses the hint button.
+  included, as it already did on Skip until tomorrow. Enter presses the hint button.
 
 How it is checked, each failing on main first:
 
@@ -5246,3 +5246,51 @@ and `src/lib/phoneLocalAi.test.mjs`.
   such a line after a formula; a list in a quote stays allowed.
 - `has:formula` found two of the nine files of Part 1, and no note of your own
   with MathML. `audit:unit` checks both.
+
+## Plain words and readable sizes, checked on 2027-01-01
+
+Opened at 320, 390 and 1440 px in the light and dark themes, and at 390 px with
+200% text.
+
+**Nothing to read is smaller than 12px.** 234 sizes in the stylesheets came to
+less, down to 7.7px, and 23 more in On-device Lite's own two.
+`src/lib/typeFloor.test.mjs` works out every size in `src/**/*.css` at the
+smallest reading size. `audit:a11y` measures the visible text of every screen
+and state it scans, in each theme, and visits them at 320 px too. The maths of a
+formula and the words in a drawing scale with the whole and are left out by name.
+
+**Names that share a row don't touch.** Three rows had no room for the larger
+size: at 320 px and with 200% text "Notebook" ran to the edge of the bottom bar,
+"Highlight" and "Clip" stood together as one word, and the icons of the tabs
+beside a lecture were squeezed to dots. `audit:navigation` measures the three
+rows on five screens. With 200% text the names of the two tutors were cut to "Mac
+lo…" and "On-de…", and in On-device Lite's Options sheet one line lay over the
+next, at 320×568 with normal text as well;
+`LUMEN_PHONE_AI_UI_CASES=chat-fit npm run audit:phone-ai-ui` checks both.
+
+**A learner's documents have one name and one count.** The notebook counted
+archived documents that its list leaves out, and the library without a filter
+listed them as well. Now they leave the lists and the counts of documents on
+Home, in the notebook and in the library, until a search or the archive shows
+them. `audit:navigation` reads the name and the count on these screens and in
+the reader, and `src/lib/radioKeys.test.mjs` covers the arrow keys in groups of
+options.
+
+**The editor closes where you were reading.** After closing it half-way down a
+lecture, the next Tab went back to the top of the page, and its preview had no
+button to close it. `audit:navigation` closes both by keyboard.
+
+**What is done or gone stays so.** A finished lecture still named the minutes
+left, a reset one was "Done" again with the next scroll, and a deck that started
+over kept the search and the archive of the old one, which hid its first card.
+`audit:navigation` goes through all three. An unchanged question about a lecture
+was kept as if the learner had written it; `audit:ai-ui` asks about a second
+lecture and about an excerpt after it.
+
+**Markdown's two lowest headings are 12px at least.** In a card, and in a
+document at the smallest text size, they went down to 8px. `audit:navigation`
+opens both with such headings.
+
+**The two fields of the study goal stay on the screen.** At 360 px with 200% text
+they ran 8 px past the edge where the letters are wider than on a Mac, as on
+GitHub's machines. `audit:responsive` found it there.

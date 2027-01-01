@@ -111,7 +111,7 @@
   display: block;
   margin-bottom: 3px;
   color: var(--ai-accent-ink);
-  font-size: 0.69rem;
+  font-size: 0.75rem;
   font-weight: 850;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -307,7 +307,7 @@
   background: var(--paper, #fffdf8);
   border: 1px solid var(--line, rgba(23, 32, 53, 0.1));
   border-radius: 999px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 750;
 }
 
@@ -389,7 +389,7 @@
 
 .ai-tutor__source-copy small {
   color: var(--ink-soft, #566078);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 .ai-tutor__source-open {
@@ -405,7 +405,7 @@
   flex-basis: auto;
   width: auto;
   padding-inline: 7px;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
 }
 
 .ai-tutor__source-citation.is-pending {
@@ -512,7 +512,7 @@
 .ai-tutor__starters-title {
   margin: 0 0 8px;
   color: var(--ink-soft, #566078);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 760;
   letter-spacing: 0.02em;
 }
@@ -565,7 +565,7 @@
   color: var(--ai-accent-ink);
   background: var(--ai-accent-soft);
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 780;
   white-space: nowrap;
 }
@@ -654,7 +654,7 @@
   flex-wrap: wrap;
   gap: 4px 8px;
   margin-bottom: 10px;
-  font-size: 0.73rem;
+  font-size: 0.75rem;
 }
 
 .ai-tutor__message-meta > * {
@@ -685,7 +685,7 @@
   background: var(--ai-accent-soft);
   border: 1px solid color-mix(in srgb, var(--ai-accent, #315cbb) 24%, transparent);
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 760;
   line-height: 1.35;
 }
@@ -770,7 +770,7 @@
   background: var(--ai-accent-soft);
   border: 1px solid color-mix(in srgb, var(--ai-accent) 38%, transparent);
   border-radius: 7px;
-  font-size: 0.75em;
+  font-size: max(0.75rem, 0.75em);
   font-weight: 850;
   cursor: pointer;
 }
@@ -799,7 +799,7 @@
   background: var(--paper-2, #f9f7f1);
   border: 1px solid var(--line, rgba(23, 32, 53, 0.1));
   border-radius: 9px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 
@@ -846,7 +846,7 @@
 .ai-tutor__web-sources small {
   display: block;
   color: var(--ink-soft, #566078);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   line-height: 1.4;
 }
 
@@ -953,7 +953,7 @@
   gap: 7px;
   margin-bottom: 6px;
   color: var(--ink-soft, #566078);
-  font-size: 0.73rem;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 
@@ -961,7 +961,7 @@
   display: block;
   margin-bottom: 3px;
   color: var(--ai-accent-ink);
-  font-size: 0.67rem;
+  font-size: 0.75rem;
   font-weight: 850;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -995,7 +995,7 @@
   color: var(--ink-soft, #566078);
   background: var(--paper-3, #f0eee7);
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
 }
 
 .ai-tutor__draft-status {
@@ -1122,7 +1122,7 @@
 
 .ai-tutor__model {
   color: var(--ink-soft, #566078);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 
 .ai-tutor__web-search {
@@ -1169,7 +1169,7 @@
 .ai-tutor__web-search small {
   margin-top: 2px;
   color: var(--ink-soft, #566078);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   line-height: 1.35;
 }
 
@@ -1226,7 +1226,7 @@
   margin-left: auto;
   padding-right: 2px;
   color: var(--ink-soft, #566078);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1263,7 +1263,7 @@
   color: var(--ai-accent-ink);
   background: var(--ai-accent-soft);
   border-radius: 999px;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 780;
   white-space: nowrap;
 }
@@ -1684,7 +1684,7 @@
 
 .ai-tutor__source-panel-toggle small {
   color: var(--ink-soft, #566078);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 .ai-tutor__source-panel-toggle > svg {
@@ -1736,7 +1736,7 @@
 
 .ai-tutor__source-modes button small {
   margin-top: 3px;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   line-height: 1.3;
 }
 
@@ -1755,7 +1755,7 @@
   color: var(--ai-good-ink);
   background: var(--teal-soft, #e3f5f1);
   border-radius: 11px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   line-height: 1.4;
 }
 
@@ -1820,7 +1820,7 @@
   background: transparent;
   border: 0;
   border-radius: 9px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 740;
   cursor: pointer;
 }
@@ -1878,7 +1878,7 @@
   color: var(--ai-accent-ink);
   background: var(--ai-accent-soft);
   border-radius: 999px;
-  font-size: 0.62rem;
+  font-size: 0.75rem;
   place-items: center;
 }
 
@@ -1891,7 +1891,7 @@
 .ai-tutor__follow-ups-label {
   margin: 0 0 7px;
   color: var(--ink-soft, #566078);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 760;
   letter-spacing: 0.02em;
 }
@@ -1972,7 +1972,7 @@
   color: var(--ink, #172035);
   background: var(--gold-soft, #fff6df);
   border-radius: 999px;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 760;
 }
 
@@ -2043,7 +2043,7 @@
 .ai-tutor__approach > strong {
   display: block;
   color: var(--ink-soft, #566078);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
@@ -2073,7 +2073,7 @@
 .ai-tutor__approach > p:last-child {
   margin: 9px 0 0;
   color: var(--ink-soft, #566078);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 .ai-tutor__approach-plan {
@@ -2129,13 +2129,13 @@
 
 .ai-tutor__trace-details dt {
   color: var(--ink-soft, #566078);
-  font-size: 0.64rem;
+  font-size: 0.75rem;
 }
 
 .ai-tutor__trace-details dd {
   margin: 2px 0 0;
   overflow-wrap: anywhere;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 720;
 }
 
@@ -2156,7 +2156,7 @@
   white-space: pre-wrap;
   background: var(--paper-2, #f9f7f1);
   border-top: 1px solid var(--line, rgba(23, 32, 53, 0.1));
-  font: 0.7rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 0.75rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .ai-tutor__message--streaming {
@@ -2206,7 +2206,7 @@
   padding-top: 10px;
   color: var(--ink-soft, #566078);
   border-top: 1px solid var(--line, rgba(23, 32, 53, 0.1));
-  font-size: 0.69rem;
+  font-size: 0.75rem;
 }
 
 .ai-tutor__response-skeleton {
@@ -2314,7 +2314,7 @@
 }
 
 .ai-tutor__response-profiles strong { color: var(--ink, #172035); font-size: 0.76rem; }
-.ai-tutor__response-profiles small { margin-top: 2px; font-size: 0.64rem; line-height: 1.25; }
+.ai-tutor__response-profiles small { margin-top: 2px; font-size: 0.75rem; line-height: 1.25; }
 .ai-tutor__response-profiles label.is-active > span {
   background: var(--ai-accent-soft);
   border-color: color-mix(in srgb, var(--ai-accent) 52%, transparent);
@@ -2332,7 +2332,7 @@
   display: block;
   margin-bottom: 6px;
   color: var(--ink-soft, #566078);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 780;
 }
 
@@ -2364,7 +2364,7 @@
 .ai-tutor__pairing-note {
   margin: 8px 0 0;
   color: var(--ink-soft, #566078);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 
@@ -2388,7 +2388,7 @@
   color: var(--ai-good-ink);
   background: var(--teal-soft, #e3f5f1);
   border-radius: 9px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   line-height: 1.4;
 }
 
@@ -2465,7 +2465,7 @@
   padding: 0.05em 0.3em;
   background: var(--paper-3, #f0eee7);
   border-radius: 5px;
-  font-size: 0.9em;
+  font-size: max(0.75rem, 0.9em);
 }
 
 .ai-tutor__quiz-prompt { min-width: 0; }
@@ -2477,7 +2477,7 @@
   color: white;
   background: var(--ai-accent-strong);
   border-radius: 8px;
-  font-size: 0.73rem;
+  font-size: 0.75rem;
   place-items: center;
 }
 
@@ -2495,7 +2495,7 @@
   margin-top: 5px;
   padding: 2px 8px 2px 6px;
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 780;
 }
 
@@ -2763,7 +2763,7 @@
 /* Keyboard hint on devices where Enter sends (TFEAT-10). */
 .ai-tutor__key-hint {
   color: var(--ink-soft, #566078);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 /* Staged progress for grounded answers (TVU-18): a compact step list and
@@ -2837,7 +2837,7 @@
   background: var(--paper, #fffdf8);
   border: 1px solid var(--line, rgba(23, 32, 53, 0.1));
   border-radius: 999px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
 }
 
 .ai-tutor__progress-sources li > span {

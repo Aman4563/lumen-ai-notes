@@ -350,15 +350,17 @@ try {
       selection.addRange(range);
       document.dispatchEvent(new Event("selectionchange"));
     });
-    await page.waitForFunction(() => [...document.querySelectorAll(".document-tools button")].some((node) => node.textContent.includes("Highlight selection")));
-    await clickText(page, ".document-tools button", "Highlight selection");
+    await page.waitForSelector(".selection-toolbar");
+    await clickText(page, ".selection-toolbar button", "Highlight");
     await inspect("annotation", ".annotation-dialog", { dialog: true });
     await reach(".annotation-dialog .button.primary", true);
     await page.waitForSelector(".annotation-dialog", { hidden: true });
     await page.evaluate(() => getSelection().removeAllRanges());
-    await clickText(page, ".document-tools button", "Edit copy");
+    await clickText(page, ".document-tools button", "Actions");
+    await page.waitForSelector(".reader-action-grid");
+    await clickText(page, ".reader-action-grid button", "Edit copy");
     await inspect("editor", ".editor-shell");
-    await clickText(page, ".document-tools button", "Close editor");
+    await clickText(page, ".editor-toolbar button", "Close editor");
     await clickText(page, ".document-tools button", "Teach");
     await inspect("teaching", ".teach-mode", { dialog: true });
     await reach('[aria-label="Exit teaching mode"]', true);
@@ -404,7 +406,7 @@ try {
     await clickText(page, ".review-hero button", "Start review");
     await inspect("review-session", ".review-session-page");
     // Issue #153: the due card's mistake is open, so its hints come before the answer: one unbroken
-    // word that must wrap, and a third button beside Bury today and Show answer.
+    // word that must wrap, and a third button beside Skip until tomorrow and Show answer.
     await clickText(page, ".review-session-actions button", "Show hint (1 of 2)");
     await inspect("review-hint", ".review-session-page");
     await reach(".review-session-actions button:nth-child(2)");
@@ -422,7 +424,7 @@ try {
     // inside the page at every size, 320px and 200% text included.
     await clickText(page, ".review-session-header button", "End session");
     await page.waitForSelector(".review-hero-actions");
-    await clickText(page, ".review-hero-actions button", "Crunch weak cards");
+    await clickText(page, ".review-hero-actions button", "Extra practice");
     await page.waitForSelector(".review-crunch-notice");
     await inspect("review-crunch", ".review-session-page");
     await clickText(page, ".review-session-header button", "End session");

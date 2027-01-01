@@ -97,7 +97,7 @@ account, and your study data is stored on your device.
 - **Your own notes.** Write new notes, import Markdown, text, HTML and EPUB
   files, edit a private copy of any built-in lecture with revision history,
   and export a lecture as Markdown, HTML or a printable PDF.
-- **Collections.** Organise your own notes and uploads with tags,
+- **Collections.** Organise your own documents with tags,
   collections, pinning and archiving. Deleted ones stay restorable from the
   trash for 30 days.
 - **Whiteboards.** Multi-page boards with pen, highlighter, eraser, lines,

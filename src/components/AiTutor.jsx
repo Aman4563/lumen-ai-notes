@@ -84,6 +84,7 @@ import {
   withoutCitationLabels,
 } from "../lib/tutorFollowUps.js";
 import { buildStarterPrompts } from "../lib/tutorStarters.js";
+import { isLectureQuestion } from "../lib/tutorBridge.js";
 import {
   HINT_PROMPT,
   NEXT_QUESTION_PROMPT,
@@ -1233,13 +1234,14 @@ export default function AiTutor({
     const draft = latestPromptRef.current.trim();
     const keepDraft = Boolean(draft)
       && !MODE_OPTIONS.some((mode) => mode.prompt === draft)
-      && !draft.startsWith("Explain this excerpt from my lecture");
+      && !draft.startsWith("Explain this excerpt from my lecture")
+      && !isLectureQuestion(draft, sourceCatalog);
     setPrompt(asTrimmedString(keepDraft ? `${draft}\n\n${inserted}` : inserted, MAX_PROMPT_CHARS));
     retrievalHintRef.current = "";
     setComposerNotice(`${keepDraft ? "Your unsent question was kept, and the" : "The"} selected excerpt from ${lecture ? `“${lecture}”` : "your lecture"} was added below. Review it, then send.`);
     onInsertConsumedRef.current?.(insertPrompt.nonce);
     window.setTimeout(focusComposer, 0);
-  }, [focusComposer, insertPrompt]);
+  }, [focusComposer, insertPrompt, sourceCatalog]);
   const initialTombstones = new Set((Array.isArray(historyTombstones) ? historyTombstones : []).filter((id) => typeof id === "string"));
   const [history, setHistory] = useState(() => normalizeHistory(initialHistory).filter((message) => !initialTombstones.has(message.id)));
   const [selectedSourceIds, setSelectedSourceIds] = useState(() => initiallySelectedSourceIds(sources));
@@ -3147,8 +3149,9 @@ export default function AiTutor({
   }), [compactModes, sources, studyContext]);
   const [pendingStarter, setPendingStarter] = useState(null);
   const keepDraftRef = useRef(null);
-  // A mode's default text or an earlier starter is not the learner's draft.
-  const isDefaultPrompt = (text) => MODE_OPTIONS.some((mode) => mode.prompt === text) || starters.some((starter) => starter.prompt === text);
+  // A mode's default text, an earlier starter or the unchanged question about a
+  // lecture is not the learner's draft.
+  const isDefaultPrompt = (text) => MODE_OPTIONS.some((mode) => mode.prompt === text) || starters.some((starter) => starter.prompt === text) || isLectureQuestion(text, sourceCatalog);
   const applyStarter = (starter) => {
     setPendingStarter(null);
     setModeId(composerModeFor(starter.modeId).id);

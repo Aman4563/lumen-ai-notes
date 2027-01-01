@@ -382,7 +382,7 @@ function ShortcutsDialog({ open, onClose }) {
   useModalKeyboard(open, dialogRef, onClose);
   if (!open) return null;
   const groups = [
-    { title: "Review session", entries: [["Space", "Reveal the answer"], ["1 – 4", "Grade Again / Hard / Good / Easy"], ["B", "Bury the card until tomorrow"], ["⌘/Ctrl + Z", "Undo the last grade"]] },
+    { title: "Review session", entries: [["Space", "Reveal the answer"], ["1 – 4", "Grade Again / Hard / Good / Easy"], ["B", "Skip the card until tomorrow"], ["⌘/Ctrl + Z", "Undo the last grade"]] },
     { title: "Whiteboard", entries: [["Arrow keys", "Nudge the selected object (Shift: larger steps)"], ["Delete", "Delete the selected object"], ["⌘/Ctrl + Z", "Undo (Shift: redo)"], ["Esc", "Deselect / cancel text entry"]] },
     { title: "Reader & dialogs", entries: [["Esc", "Close menus, popovers, and dialogs"], ["Tab / Shift + Tab", "Cycle a dialog's controls (focus is trapped)"]] },
     { title: "AI tutor", entries: [["Enter", "Send your question (with a mouse or trackpad)"], ["Shift + Enter", "Start a new line"], ["⌘/Ctrl + Enter", "Send, also in Code review"], ["Esc", "Stop the answer being written"], ["↑", "Bring back your last question into an empty box"]] },
@@ -519,7 +519,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
   const dailySession = useMemo(() => buildDailySession(sessionMinutes, { profile, documents: allDocuments }), [allDocuments, profile, sessionMinutes]);
   const mastery = useMemo(() => masteryByPart(allDocuments, profile), [allDocuments, profile]);
   const masteryLabel = (state) => PART_MASTERY_STATES.find((entry) => entry.id === state)?.label || state;
-  const recent = profile.recent.map((id) => allDocuments.find((doc) => doc.id === id)).filter(Boolean);
+  const recent = profile.recent.map((id) => allDocuments.find((doc) => doc.id === id)).filter((doc) => doc && !doc.archived);
   // One Continue target for the hero, the Continue card, the Today tile, and the plan.
   const resume = resumeTarget({ profile, documents: allDocuments });
   const resuming = resume?.action === "continue";
@@ -804,11 +804,12 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
     for (const id of removeIds) seen.delete(id);
     if (upsert.length || removeIds.length) client.updateCustom(upsert, removeIds);
   }, [customDocuments, searchIndex]);
-  // A search finds archived documents too, so "My uploads" shows those as well
-  // while there is one.
+  // Archived documents stay in the Notebook: only a search finds them here, and
+  // then they are in its lists and its counts too.
+  const inUse = useMemo(() => allDocuments.filter((doc) => !doc.archived), [allDocuments]);
   const searching = Boolean(normalized);
-  const candidates = useMemo(() => selectedPart === "uploads"
-    ? customDocuments.filter((doc) => searching || !doc.archived)
+  const inFilter = useMemo(() => selectedPart === "uploads"
+    ? allDocuments.filter((doc) => doc.source === "custom")
     : selectedPart === "guides"
       ? guides
       : selectedPart === "bookmarks"
@@ -819,7 +820,8 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
             ? profile.recent.map((id) => allDocuments.find((doc) => doc.id === id)).filter(Boolean)
           : selectedPart
             ? allDocuments.filter((doc) => doc.partNumber === Number(selectedPart))
-            : allDocuments, [allDocuments, customDocuments, profile.bookmarks, profile.progress, profile.recent, searching, selectedPart]);
+            : allDocuments, [allDocuments, profile.bookmarks, profile.progress, profile.recent, selectedPart]);
+  const candidates = useMemo(() => searching ? inFilter : inFilter.filter((doc) => !doc.archived), [inFilter, searching]);
   useEffect(() => {
     if (!normalized || !searchIndex || !searchClientRef.current) {
       setWorkerResults(null);
@@ -936,25 +938,27 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
     shown.focus({ focusVisible: chipPressed.matches(":focus-visible") });
   };
   const showAll = ["Show all lectures", () => setSelectedPart(null)];
+  const onlyArchived = { title: "Nothing to show here", body: "Archived documents stay in the Notebook.", actions: [showAll] };
   const empty = normalized
     ? {
       title: `No matches for “${normalized}”`,
-      body: /(^|\s)tag:/i.test(normalized) ? "Tags belong to your own notes; the built-in lectures have none." : selectedPart ? "Nothing in this filter matches. Search all parts, or check the spelling." : "Check the spelling, drop an excluded word or filter, or try a broader concept.",
+      body: /(^|\s)tag:/i.test(normalized) ? "Tags belong to your own documents; the built-in lectures have none." : selectedPart ? "Nothing in this filter matches. Search all parts, or check the spelling." : "Check the spelling, drop an excluded word or filter, or try a broader concept.",
       actions: [["Clear search", () => setQuery("")], ...(selectedPart ? [["Search all parts", searchAllParts]] : [])],
     }
+    : inFilter.length ? onlyArchived
     : selectedPart === "bookmarks" ? { title: "No bookmarks yet", body: "Tap the bookmark button while reading to keep a lecture here.", actions: [showAll] }
       : selectedPart === "progress" ? { title: "Nothing in progress", body: "Lectures you have started but not finished appear here.", actions: [showAll] }
         : selectedPart === "recent" ? { title: "No lectures opened yet", body: "Lectures you open appear here, most recent first.", actions: [showAll] }
-          : { title: "Nothing to show here", body: "Archived notes stay in the Notebook.", actions: [showAll] };
+          : onlyArchived;
 
   return (
     <div className="page library-page">
       <header className="page-title">
         <div><span className="eyebrow">All chapters and guides</span><h1>Your library</h1><p>Search every lecture, formula, method, technology, exercise, and interview prompt.</p></div>
-        <div className="library-count"><strong>{allDocuments.length}</strong><span>documents</span></div>
+        <div className="library-count"><strong>{inUse.length}</strong><span>documents</span></div>
       </header>
       <div className="library-search"><Search size={20} aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && normalized && visible.length) commitSearch(normalized); }} onBlur={(event) => { if (normalized && visible.length && !event.relatedTarget?.closest?.(".search-clear")) commitSearch(normalized); }} placeholder="Search lectures, formulas, code…" aria-label="Search library" aria-describedby="library-search-tips" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} />{normalized && !searchIndex && !searchIndexError && <span className="search-index-loading" role="status"><span className="search-index-spinner" aria-hidden="true" /><span className="visually-hidden">Loading full lecture text…</span></span>}{normalized && <button className={savedSearches.includes(normalized) ? "search-save is-active" : "search-save"} onClick={() => onSettingsChange?.({ savedSearches: savedSearches.includes(normalized) ? savedSearches.filter((entry) => entry !== normalized) : [normalized, ...savedSearches].slice(0, 20) })} aria-label={savedSearches.includes(normalized) ? "Remove this saved search" : "Save this search"} aria-pressed={savedSearches.includes(normalized)} type="button"><Star size={16} /></button>}{query && <button className="search-clear" onMouseDown={(event) => event.preventDefault()} onClick={() => setQuery("")} aria-label="Clear search" type="button"><X size={17} /></button>}</div>
-      <p className={normalized ? "library-search-tips is-searching" : "library-search-tips"} id="library-search-tips">Try <code>"exact phrase"</code> <code>-word</code> to exclude, <code>title:</code> <code>part:5</code> <code>has:code</code> <code>has:formula</code>, or <code>tag:</code> for your own notes.</p>
+      <p className={normalized ? "library-search-tips is-searching" : "library-search-tips"} id="library-search-tips">Try <code>"exact phrase"</code> <code>-word</code> to exclude, <code>title:</code> <code>part:5</code> <code>has:code</code> <code>has:formula</code>, or <code>tag:</code> for your own documents.</p>
       {!normalized && (savedSearches.length > 0 || recentSearches.length > 0) && <div className="library-search-shortcuts" aria-label="Saved and recent searches">{savedSearches.map((entry) => <span className="search-chip is-saved" key={`saved-${entry}`}><button onClick={() => setQuery(entry)} aria-label={`Run saved search ${entry}`} type="button"><Star size={12} aria-hidden="true" /> <span className="search-chip-label">{entry}</span></button><button onClick={() => onSettingsChange?.({ savedSearches: savedSearches.filter((item) => item !== entry) })} aria-label={`Remove saved search ${entry}`} type="button"><X size={12} /></button></span>)}{recentSearches.filter((entry) => !savedSearches.includes(entry)).map((entry) => <span className="search-chip" key={`recent-${entry}`}><button onClick={() => setQuery(entry)} aria-label={`Repeat recent search ${entry}`} type="button"><History size={12} aria-hidden="true" /> <span className="search-chip-label">{entry}</span></button><button onClick={() => saveRecentSearches((current) => current.filter((item) => item !== entry))} aria-label={`Remove recent search ${entry}`} type="button"><X size={12} /></button></span>)}</div>}
       {searchIndexError && <p className="inline-warning">{searchIndexError}</p>}
       <div className="filter-row" ref={filterRowRef} role="group" aria-label="Filter lectures">
@@ -963,7 +967,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
         {chip("bookmarks", "Bookmarks")}
         {chip("progress", "In progress")}
         {chip("recent", "Recent")}
-        {hasUploads && chip("uploads", "My uploads")}
+        {hasUploads && chip("uploads", "My documents")}
         <select className={chosenPart ? "ui-select active" : "ui-select"} value={chosenPart} onChange={(event) => setSelectedPart(event.target.value || null)} aria-label="Choose a part"><option value="">Choose a part</option>{parts.map((part) => <option key={part.number} value={part.number}>{partLabel(part.number, part.title)}</option>)}</select>
       </div>
       <div className="library-results-toolbar"><div className="library-results-meta"><span>{countLabel}</span>{normalized && <span>for “{query}”</span>}{capped && <span className="library-results-cap">· add a word or a Part filter to narrow</span>}{normalized && selectedPart && visible.length > 0 && <button className="text-button" onClick={searchAllParts} type="button">Search all parts</button>}</div><div className="library-view-controls"><label><span>Sort</span><select className="ui-select ui-select--sm" value={normalized || sortBy !== "curriculum" ? sortBy : "smart"} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort library results"><option value="smart">{normalized ? "Relevance" : "Curriculum order"}</option>{normalized && <option value="curriculum">Curriculum order</option>}<option value="recent">Recently opened</option><option value="progress">Most progress</option><option value="shortest">Shortest first</option><option value="title">Title A–Z</option></select></label><div role="group" aria-label="Library layout"><button className={layout === "grid" ? "active" : ""} aria-pressed={layout === "grid"} onClick={() => setLayout("grid")} aria-label="Grid layout" type="button"><LayoutGrid size={17} /></button><button className={layout === "list" ? "active" : ""} aria-pressed={layout === "list"} onClick={() => setLayout("list")} aria-label="List layout" type="button"><List size={18} /></button></div></div></div>
@@ -2838,9 +2842,9 @@ export default function App() {
   // applied once like an excerpt and never sent: the learner reviews it.
   const openTutorWith = useCallback(({ modeId, prompt, origin, label, documentId, retrievalQuery } = {}) => {
     const text = String(prompt || "").trim().slice(0, 5_700);
-    if (!text) return;
+    // Unsaved edits can keep the learner where they are: then no question waits in the tutor.
+    if (!text || !changeView("ai")) return;
     setAiInsert({ kind: "prompt", prompt: text, modeId: String(modeId || "explain"), origin: String(origin || ""), label: String(label || ""), documentId: String(documentId || ""), retrievalQuery: String(retrievalQuery || ""), nonce: Date.now() });
-    changeView("ai");
   }, [changeView]);
   const consumeAiInsert = useCallback((nonce) => {
     setAiInsert((current) => current?.nonce === nonce ? null : current);
@@ -2974,7 +2978,7 @@ export default function App() {
       ...current,
       reviewItems: current.reviewItems.map((item) => item.id === id ? { ...item, buriedOnDay: today, updatedAt: new Date().toISOString() } : item),
     }));
-    notify("Card buried until the next local day.");
+    notify("Skipped until tomorrow.");
   }, [notify]);
 
   const toggleReviewSuspend = useCallback((id) => {
@@ -3422,7 +3426,7 @@ export default function App() {
   };
 
   const resetApplication = async () => {
-    if (!window.confirm("Reset every local note, clipping, edit, upload, progress record, preference, and whiteboard?")) return;
+    if (!window.confirm("Reset every local note, document, clipping, edit, progress record, preference, and whiteboard?")) return;
     if (!window.confirm("This cannot be undone without an exported backup. Continue with the complete reset?")) return;
     try {
       await replaceProfileData({ profile: initialProfile }, "reset");
@@ -3487,13 +3491,13 @@ export default function App() {
           {view === "home" && <Dashboard profile={profile} allDocuments={allDocuments} onOpen={openDocument} onLibrary={() => openWholeLibrary()} onNotebook={() => changeView("notebook")} onReview={() => changeView("review")} onStartAssessment={startAssessment} onGoalsChange={(goals) => setProfile((current) => ({ ...current, goals: { ...current.goals, ...goals } }))} />}
           {view === "library" && <LibraryView profile={profile} query={query} setQuery={setQuery} selectedPart={selectedPart} setSelectedPart={setSelectedPart} sortBy={librarySort} setSortBy={setLibrarySort} layout={libraryLayout} setLayout={setLibraryLayout} returnTo={libraryReturn} setReturnTo={setLibraryReturn} allDocuments={allDocuments} customDocuments={customDocuments} onOpen={openFromLibrary} onSettingsChange={updateSettings} />}
           {view === "reader" && <Suspense fallback={null}><ReaderFile /></Suspense>}
-          {view === "reader" && (sourceLoadError ? <div className="empty-state"><AlertTriangle size={30} /><h2>Lecture could not be opened</h2><p>{sourceLoadError}</p><button className="button secondary" onClick={() => { setSourceLoadError(""); loadDocumentSource(currentDocument.id).then((source) => setBuiltInSources((current) => ({ ...current, [currentDocument.id]: source }))).catch(setSourceLoadError); }} type="button">Retry</button></div> : currentDocument.source === "builtin" && !currentOriginalSource ? <div className="view-loading" role="status">Loading lecture on demand…</div> : <Suspense fallback={<div className="view-loading" role="status">Opening lecture…</div>}><Reader document={currentDocument} source={currentSource} originalSource={currentOriginalSource} progress={documentProgress(profile, currentDocument.id)} position={profile.readingPositions[currentDocument.id] || 0} bookmarked={profile.bookmarks.includes(currentDocument.id)} personalNote={profile.personalNotes[currentDocument.id] || ""} annotations={profile.annotations.filter((annotation) => annotation.documentId === currentDocument.id)} isDark={isDark} settings={profile.settings} speech={speech} saveStatus={saveStatus} startEditing={editRequestId === currentDocument.id} navigationTarget={readerNavigationTarget} onNavigationHandled={() => setReaderNavigationTarget(null)} onEditingStarted={() => setEditRequestId("")} onDirtyChange={setEditorDirty} onOpenDocument={openDocument} onProgress={updateProgress} onSetProgress={setDocumentProgress} onToggleBookmark={toggleBookmark} onAddClipping={addClipping} onSaveAnnotation={saveAnnotation} onAnnotationsReconciled={reconcileAnnotationOffsets} onDeleteAnnotation={deleteAnnotation} onCreateReviewFromAnnotation={openReviewDraft} onPersonalNote={setPersonalNote} onSaveEdit={saveEdit} revisions={profile.revisions.filter((revision) => revision.documentId === currentDocument.id)} onResetEdit={resetEdit} onSettingsChange={updateSettings} previousDocument={allDocuments[currentIndex - 1]} nextDocument={allDocuments[currentIndex + 1]} autoNarrate={autoNarrateDocId === currentDocument.id} onAutoNarrateHandled={() => setAutoNarrateDocId("")} onOpenBoard={() => changeView("board")} onAskAi={profile.settings.aiFeaturesEnabled !== false ? askAiAboutSelection : undefined} onNotify={notify} /></Suspense>)}
+          {view === "reader" && (sourceLoadError ? <div className="empty-state"><AlertTriangle size={30} /><h2>Lecture could not be opened</h2><p>{sourceLoadError}</p><button className="button secondary" onClick={() => { setSourceLoadError(""); loadDocumentSource(currentDocument.id).then((source) => setBuiltInSources((current) => ({ ...current, [currentDocument.id]: source }))).catch(setSourceLoadError); }} type="button">Retry</button></div> : currentDocument.source === "builtin" && !currentOriginalSource ? <div className="view-loading" role="status">Loading lecture on demand…</div> : <Suspense fallback={<div className="view-loading" role="status">Opening lecture…</div>}><Reader document={currentDocument} source={currentSource} originalSource={currentOriginalSource} progress={documentProgress(profile, currentDocument.id)} position={profile.readingPositions[currentDocument.id] || 0} bookmarked={profile.bookmarks.includes(currentDocument.id)} personalNote={profile.personalNotes[currentDocument.id] || ""} annotations={profile.annotations.filter((annotation) => annotation.documentId === currentDocument.id)} isDark={isDark} settings={profile.settings} speech={speech} saveStatus={saveStatus} startEditing={editRequestId === currentDocument.id} navigationTarget={readerNavigationTarget} onNavigationHandled={() => setReaderNavigationTarget(null)} onEditingStarted={() => setEditRequestId("")} onDirtyChange={setEditorDirty} onOpenDocument={openDocument} onProgress={updateProgress} onSetProgress={setDocumentProgress} onToggleBookmark={toggleBookmark} onAddClipping={addClipping} onSaveAnnotation={saveAnnotation} onAnnotationsReconciled={reconcileAnnotationOffsets} onDeleteAnnotation={deleteAnnotation} onCreateReviewFromAnnotation={openReviewDraft} onPersonalNote={setPersonalNote} onSaveEdit={saveEdit} revisions={profile.revisions.filter((revision) => revision.documentId === currentDocument.id)} onResetEdit={resetEdit} onSettingsChange={updateSettings} previousDocument={allDocuments[currentIndex - 1]} nextDocument={allDocuments[currentIndex + 1]} autoNarrate={autoNarrateDocId === currentDocument.id} onAutoNarrateHandled={() => setAutoNarrateDocId("")} onOpenBoard={() => changeView("board")} onAskAi={aiFeaturesEnabled ? askAiAboutSelection : undefined} onAskTutor={openTutorWith} onNotify={notify} /></Suspense>)}
           {view === "device-evidence" && <Suspense fallback={<div className="view-loading" role="status">Preparing device checks…</div>}><DeviceEvidence onNotify={notify} /></Suspense>}
           {view === "notebook" && <Suspense fallback={<div className="view-loading" role="status">Opening your notebook…</div>}><NotebookView profile={profile} allDocuments={allDocuments} customDocuments={customDocuments} onOpen={openDocument} onUpload={uploadNotes} onCreate={() => setCreateOpen(true)} onDeleteCustom={deleteCustom} onDuplicateCustom={duplicateCustom} onDeleteClipping={deleteClipping} onRestoreClipping={restoreClipping} onUpdateClipping={updateClipping} onCopyClipping={copyClipping} onCreateReview={openReviewDraft} onCopyAnnotation={copyAnnotation} onExportAnnotations={exportAnnotations} onDeleteAnnotation={deleteAnnotation} onRestoreTrash={restoreTrashEntry} onDeleteTrash={deleteTrashEntry} onManageCustom={setManageDocumentId} onOpenReview={() => changeView("review")} onBatchOrganize={batchOrganizeDocuments} onBatchDelete={batchDeleteDocuments} onRunLinkAudit={runLinkAudit} collections={profile.collections} /><LazyRouteHeading /></Suspense>}
           {view === "ai" && (!aiFeaturesEnabled
             ? <div className="page ai-page"><div className="empty-state ai-disabled-state"><BrainCircuit size={32} /><h2>AI features are turned off</h2><p>You chose to study without AI assistance. Reading, notes, reviews, narration, and whiteboards are unaffected. You can re-enable the AI learning studio at any time in Settings.</p><button className="button primary" onClick={() => setSettingsOpen(true)} type="button">Open settings</button></div></div>
             : <div className="page ai-page"><header className="page-title"><h1>AI learning studio</h1></header><Suspense fallback={<div className="view-loading" role="status">Opening the AI learning studio…</div>}><AiLearningStudio sources={aiSources} sourceCatalog={aiSourceCatalog} studyContext={aiStudyContext} speech={speech} loadSource={loadAiSource} retrieveLibrary={retrieveLibrarySources} initialHistory={aiHistoryRetention > 0 ? profile.aiTutorHistory || [] : []} historyTombstones={profile.aiTutorHistoryTombstones || []} onHistoryChange={aiHistoryRetention > 0 ? saveAiTutorHistory : undefined} phoneSessionHistory={phoneAiSessionHistory} onPhoneSessionHistoryChange={setPhoneAiSessionHistory} onNavigateSource={(target, metadata) => openDocument(target.documentId || target.id, { anchor: metadata?.anchor || target.anchor, section: target.section })} onSearchLibrary={searchLibraryFor} onCreateFlashcardDrafts={addAiFlashcards} onSaveMistakes={saveTutorMistakes} onSaveAnswerNote={saveAiAnswerNote} insertPrompt={aiInsert} onInsertConsumed={consumeAiInsert} onNotify={notify} /></Suspense></div>)}
-          {view === "review" && <Suspense fallback={<div className="view-loading" role="status">Opening the review center…</div>}><ReviewCenter profile={profile} documents={allDocuments} onCreate={openReviewDraft} onEdit={editReviewCard} onGrade={gradeReview} onUndo={undoReviewGrade} onBury={buryReviewItem} onOpenSource={openDocument} onToggleSuspend={toggleReviewSuspend} onToggleArchive={toggleReviewArchive} onDelete={deleteReviewItem} onSettingsChange={updateReviewSettings} onCalibrate={calibrateScheduler} mistakes={profile.mistakes || []} onEditMistake={editMistake} onDeleteMistake={deleteMistake} onRestoreMistake={restoreMistake} onScheduleCorrective={scheduleCorrectiveReview} onLogMistake={logManualMistake} onImportCards={importCardsFile} onModalChange={trackComponentModal} onAskTutor={aiFeaturesEnabled ? openTutorWith : undefined} /></Suspense>}
+          {view === "review" && <Suspense fallback={<div className="view-loading" role="status">Opening the review center…</div>}><ReviewCenter profile={profile} documents={allDocuments} onCreate={openReviewDraft} onEdit={editReviewCard} onGrade={gradeReview} onUndo={undoReviewGrade} onBury={buryReviewItem} onOpenSource={openDocument} onToggleSuspend={toggleReviewSuspend} onToggleArchive={toggleReviewArchive} onDelete={deleteReviewItem} onSettingsChange={updateReviewSettings} onCalibrate={calibrateScheduler} mistakes={profile.mistakes || []} onEditMistake={editMistake} onDeleteMistake={deleteMistake} onRestoreMistake={restoreMistake} onScheduleCorrective={scheduleCorrectiveReview} onLogMistake={logManualMistake} onImportCards={importCardsFile} onModalChange={trackComponentModal} onAskTutor={aiFeaturesEnabled ? openTutorWith : undefined} onOpenLecture={() => openEntry("reader")} /></Suspense>}
           {view === "board" && <Suspense fallback={<div className="view-loading" role="status">Restoring whiteboard…</div>}><Whiteboard documentId={currentDocument.id} documentTitle={currentDocument.title} notify={notify} /></Suspense>}
           </ErrorBoundary>
         </main>

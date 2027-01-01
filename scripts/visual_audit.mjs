@@ -374,7 +374,7 @@ const openOwnNote = async (page, markdown) => {
   await page.waitForSelector(".notebook-document-row", { timeout: 10_000 });
   await page.evaluate(() => { location.hash = "#/library"; });
   await page.waitForSelector(".filter-row button");
-  await page.$$eval(".filter-row button", (buttons) => buttons.find((button) => button.textContent.trim() === "My uploads").click());
+  await page.$$eval(".filter-row button", (buttons) => buttons.find((button) => button.textContent.trim() === "My documents").click());
   await page.waitForFunction(() => document.querySelectorAll(".library-page .document-card").length === 1, { timeout: 5_000 });
 };
 
@@ -779,7 +779,9 @@ try {
     await page.click('button[aria-label="Exit teaching mode"]');
   }
 
-  const boardClicked = await page.$$eval(".document-tools .text-button", (buttons) => {
+  await page.click('.document-tools [aria-label="Open lecture actions"]');
+  await page.waitForSelector(".reader-action-grid");
+  const boardClicked = await page.$$eval(".reader-action-grid button", (buttons) => {
     const button = buttons.find((item) => item.textContent.includes("Whiteboard"));
     button?.click();
     return Boolean(button);
@@ -792,6 +794,7 @@ try {
     assert(board.width > 0 && board.height > 0, "whiteboard canvas has no drawing surface");
   }
 
+  await openHomeWith(page, { reviewItems: [createReviewItem({ front: "What does a holdout estimate?", back: "Generalization.", documentId: "" })] });
   await page.goto(`${baseUrl}#/review`, { waitUntil: "networkidle2", timeout: 30_000 });
   await page.waitForSelector(".review-center-page");
   const review = await page.evaluate(() => ({ width: innerWidth, rootWidth: document.documentElement.scrollWidth, statCount: document.querySelectorAll(".review-stat-grid article").length }));
