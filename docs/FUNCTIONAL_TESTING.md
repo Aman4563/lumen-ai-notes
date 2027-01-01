@@ -5155,3 +5155,29 @@ memory or free storage, in that order; only an iPhone or iPad is told to update
 Safari. The card on Mac local promises only what holds in every browser. The
 cases are in `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui`
 and `src/lib/phoneLocalAi.test.mjs`.
+
+## Plain words and readable sizes, checked on 2027-01-01
+
+Opened at 320, 390 and 1440 px in the light and dark themes, and at 390 px with
+200% text.
+
+**Nothing to read is smaller than 12px.** 234 sizes in the stylesheets came to
+less, down to 7.7px, and 23 more in On-device Lite's own two.
+`src/lib/typeFloor.test.mjs` works out every size in `src/**/*.css` at the
+smallest reading size. `audit:a11y` measures the visible text of every screen
+and state it scans, in each theme, and visits them at 320 px too. The maths of a
+formula and the words in a drawing scale with the whole and are left out by name.
+
+**Names that share a row don't touch.** Three rows had no room for the larger
+size: at 320 px and with 200% text "Notebook" ran to the edge of the bottom bar,
+"Highlight" and "Clip" stood together as one word, and the icons of the tabs
+beside a lecture were squeezed to dots. `audit:navigation` measures the three
+rows on five screens. With 200% text the names of the two tutors were cut to "Mac
+lo…" and "On-de…", and in On-device Lite's Options sheet one line lay over the
+next, at 320×568 with normal text as well;
+`LUMEN_PHONE_AI_UI_CASES=chat-fit npm run audit:phone-ai-ui` checks both.
+
+**A learner's documents have one name and one count.** The notebook counted
+archived documents that its list leaves out. `audit:navigation` reads the name
+and the count in the notebook, the library and the reader, and
+`src/lib/radioKeys.test.mjs` covers the arrow keys in groups of options.
