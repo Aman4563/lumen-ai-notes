@@ -8215,6 +8215,11 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   .board-compact .board-import span { display: none; }
 }
 
+/* Without its first sign Export leaves the title room beside the buttons. */
+@media (max-width: 340px) {
+  .board-compact .board-export-toggle > svg:first-child { display: none; }
+}
+
 @media (max-width: 380px) {
   .board-page-controls button,
   .board-compact .board-pagebar .board-history button { width: 40px; height: 40px; }
