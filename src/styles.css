@@ -5080,6 +5080,7 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   color: var(--teal-text);
   background: var(--teal-soft);
   font-size: 0.67rem;
+  white-space: nowrap;
 }
 
 .reader-crumb-progress {
@@ -5329,9 +5330,10 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   box-shadow: var(--shadow-lg);
 }
 
+/* Two columns; one where large text needs the width. */
 .reader-action-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(max(8rem, 40%), 1fr));
   gap: 8px;
 }
 
@@ -6012,9 +6014,10 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 
 .editor-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   margin-bottom: 12px;
 }
 
@@ -6437,7 +6440,7 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   /* Phone crumb: "Part 1 · Chapter 1" above "45% · ~6 min left" so both fit. */
   .reader-crumb { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
   .reader-crumb > span { max-width: 100%; font-size: 0.7rem; }
-  .reader-crumb-progress { max-width: 100%; gap: 6px; }
+  .reader-crumb-progress { max-width: 100%; flex-wrap: wrap; gap: 1px 6px; }
   .reader-crumb strong { padding: 2px 6px; font-size: 0.64rem; }
   .reader-actions { gap: 0; }
   .reader-actions .icon-button { width: 37px; height: 37px; }
@@ -6448,7 +6451,6 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
      and Actions off-screen with no cue. */
   .document-tools { flex-wrap: wrap; gap: 4px 2px; }
   .document-tools .text-button { flex: 0 0 auto; }
-  .compact-more { display: none; }
 
   .markdown-body { font-size: var(--reader-text, calc(17px * var(--font-scale, 1))); }
   .markdown-body h1 { font-size: 2.05em; }

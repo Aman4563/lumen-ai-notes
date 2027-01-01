@@ -37,6 +37,12 @@
     overscroll-behavior: contain;
   }
   .modal-actions { flex-wrap: wrap; }
+  /* A dialog opens 67px below the reader's top edge and scrolls inside it. */
+  .reader-action-menu {
+    max-height: min(720px, calc(100% - 82px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   .reader-popover {
     max-height: calc(100dvh - 150px - env(safe-area-inset-top));
     overflow-y: auto;

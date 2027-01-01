@@ -32,7 +32,7 @@ const inspectControls = async (page, surface) => {
       .filter(visible)
       .map((node) => {
         const rect = node.getBoundingClientRect();
-        const coreTouchControl = node.matches(".bottom-nav button, .reader-actions button, .document-tools button, .board-page-controls button, .board-backgrounds button, .board-toolbar button, .teach-footer button, .notebook-actions button, .notebook-row-actions button, .library-view-controls button, .review-center-page button, .review-card-dialog button, .review-session-page button");
+        const coreTouchControl = node.matches(".bottom-nav button, .reader-actions button, .document-tools button, .reader-action-grid button, .selection-toolbar button, .editor-toolbar button, .board-page-controls button, .board-backgrounds button, .board-toolbar button, .teach-footer button, .notebook-actions button, .notebook-row-actions button, .library-view-controls button, .review-center-page button, .review-card-dialog button, .review-session-page button");
         return {
           surface: surfaceName,
           tag: node.tagName.toLocaleLowerCase(),
@@ -363,8 +363,8 @@ const auditThemedSelects = async () => {
       selection.addRange(range);
       document.dispatchEvent(new Event("selectionchange"));
     });
-    await page.waitForFunction(() => [...document.querySelectorAll(".document-tools button")].some((node) => node.textContent.includes("Highlight selection")), { timeout: 5_000 });
-    await clickByText(page, ".document-tools button", "Highlight selection");
+    await page.waitForSelector(".selection-toolbar", { timeout: 5_000 });
+    await clickByText(page, ".selection-toolbar button", "Highlight");
     await page.waitForSelector(".annotation-dialog");
     await check("highlight dialog", 1);
     await closeWithEscape(".annotation-dialog");
@@ -782,7 +782,8 @@ try {
     },
   });
 
-  await clickByText(page, ".document-tools button", "Whiteboard");
+  await clickByText(page, ".document-tools button", "Actions");
+  await clickByText(page, ".reader-action-grid button", "Whiteboard");
   await page.waitForSelector(".board-canvas");
   inspected += await inspectControls(page, "whiteboard");
 

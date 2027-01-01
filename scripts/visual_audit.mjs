@@ -726,7 +726,9 @@ try {
     await page.click('button[aria-label="Exit teaching mode"]');
   }
 
-  const boardClicked = await page.$$eval(".document-tools .text-button", (buttons) => {
+  await page.click('.document-tools [aria-label="Open lecture actions"]');
+  await page.waitForSelector(".reader-action-grid");
+  const boardClicked = await page.$$eval(".reader-action-grid button", (buttons) => {
     const button = buttons.find((item) => item.textContent.includes("Whiteboard"));
     button?.click();
     return Boolean(button);

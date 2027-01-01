@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MISTAKE_WALKTHROUGH_LEAD, TUTOR_BRIDGE_PROMPT_CHARS, assessmentMissesRequest, mistakeTutorRequest } from "./tutorBridge.js";
+import { MISTAKE_WALKTHROUGH_LEAD, TUTOR_BRIDGE_PROMPT_CHARS, assessmentMissesRequest, lectureTutorRequest, mistakeTutorRequest } from "./tutorBridge.js";
 
 test("a mistake opens as a Socratic walk-through with clipped fields", () => {
   const request = mistakeTutorRequest({
@@ -58,4 +58,19 @@ test("readiness-check misses open as one Explain question", () => {
   assert.equal((long.prompt.match(/^\d\. /gm) || []).length, 5, "a long check lost some of its misses");
   assert.equal((long.prompt.match(/^ {3}I answered: /gm) || []).length, 5, "a long check lost the learner's answers");
   assert.equal(assessmentMissesRequest([]), null);
+});
+
+test("a lecture opens as one Explain question that names it", () => {
+  assert.deepEqual(lectureTutorRequest({ id: "notes/part-05/lasso.md", title: "Chapter 2 —  Regularization" }), {
+    modeId: "explain",
+    prompt: "Explain the main ideas of the lecture “Chapter 2 — Regularization”.",
+    origin: "your lecture",
+    label: "Chapter 2 — Regularization",
+    documentId: "notes/part-05/lasso.md",
+    retrievalQuery: "Chapter 2 — Regularization",
+  });
+  // A document of the learner's own can have a title of any length.
+  const long = lectureTutorRequest({ id: "custom/long.md", title: "word ".repeat(600) });
+  assert.match(long.prompt, /^Explain the main ideas of the lecture “word .*…”\.$/);
+  assert.ok(long.prompt.length <= TUTOR_BRIDGE_PROMPT_CHARS && long.retrievalQuery.length <= 300, `a long title makes a prompt of ${long.prompt.length} characters`);
 });

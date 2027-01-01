@@ -791,17 +791,191 @@ const doorChecks = async (width) => {
   });
 };
 
+// A lecture: three tools above its title, every other one in Actions, and the
+// bar on a selection for its text.
+const TOOLS = ".document-tools button";
+const ACTIONS = '[aria-label="Open lecture actions"]';
+const ENTRIES = ".reader-action-grid button";
+const lectureAt = async (page, doc) => {
+  await page.evaluate((next) => { location.hash = next; }, routeOf(doc.id));
+  await page.waitForFunction((title) => document.querySelector(".reader-view .markdown-body h1")?.textContent.trim() === title, { timeout: 15_000 }, doc.title);
+};
+const wordsOf = (page, selector) => page.$$eval(selector, (nodes) => nodes.filter((node) => node.checkVisibility()).map((node) => node.innerText.replace(/\s+/g, " ").trim()).join(" | "));
+const pressEntry = async (page, name) => {
+  await press(page, ACTIONS);
+  await page.waitForSelector(ENTRIES);
+  await page.$$eval(ENTRIES, (buttons, wanted) => buttons.find((button) => button.querySelector("strong").textContent === wanted).click(), name);
+};
+const focused = (page) => page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.textContent.replace(/\s+/g, " ").trim().slice(0, 60));
+const selectionHint = "To highlight or clip, select text in the lecture.";
+
+const lectureChecks = async (width) => {
+  const phone = width < 700;
+  const lecture = chapters[0];
+  const at = `A lecture at ${width}px`;
+  await visit(at, width, null, async (page) => {
+    await lectureAt(page, lecture);
+    same(await wordsOf(page, TOOLS), "Ask AI | Teach | Actions", `${at}: the tools above the title`);
+    await press(page, ACTIONS);
+    await page.waitForSelector(ENTRIES);
+    const entries = await page.$$eval(ENTRIES, (buttons) => buttons.map((button) => ({ name: button.querySelector("strong").textContent, line: button.querySelector("small").textContent, width: button.offsetWidth, height: button.offsetHeight })));
+    same(entries.map(({ name }) => name).join(" | "), "Find in lecture | Edit copy | Whiteboard | Share | Copy link | Export Markdown | Export HTML | Print / Save PDF | Mark complete | Back to top", `${at}: what Actions offers`);
+    assert(entries.every(({ line, width: wide, height }) => line && wide >= 44 && height >= 44), `${at}: an entry of Actions has no line that explains it, or is under 44px`);
+    const hint = await page.$$eval(".reader-action-menu *", (nodes, words) => nodes.filter((node) => node.textContent.trim() === words).map((node) => Boolean(node.closest("button"))), selectionHint);
+    assert(hint.length === 1 && !hint[0], `${at}: Actions doesn't say once, and as text, how to highlight or clip (${JSON.stringify(hint)})`);
+    await noSidewaysScroll(page, `${at}, Actions`);
+    await accessible(page, `${at}, Actions`);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(ENTRIES, { hidden: true });
+
+    // Both exports hand over the lecture that is open.
+    await page.evaluate(() => {
+      window.exported = [];
+      const create = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => { window.exported.push(blob.text()); return create(blob); };
+      HTMLAnchorElement.prototype.click = function click() { window.exported.push(this.download); };
+    });
+    for (const [name, ending] of [["Export Markdown", ".md"], ["Export HTML", ".html"]]) {
+      await pressEntry(page, name);
+      await page.waitForFunction(() => window.exported.length === 2, { timeout: 5_000 }).catch(() => {});
+      const [text, file] = await page.evaluate(() => Promise.all(window.exported.splice(0)));
+      assert(file?.endsWith(ending) && text.includes(lecture.title), `${at}: ${name} made “${file}” without the lecture's text`);
+    }
+
+    // The editor: its own way out, and no second way in while it is open.
+    await pressEntry(page, "Edit copy");
+    await page.waitForSelector(".markdown-editor");
+    same(await wordsOf(page, TOOLS), "Ask AI | Teach | Actions", `${at}: the tools above the title while editing`);
+    await press(page, ACTIONS);
+    await page.waitForSelector(ENTRIES);
+    const whileEditing = await wordsOf(page, ".reader-action-menu");
+    assert(!whileEditing.includes("Edit copy") && !whileEditing.includes(selectionHint), `${at}: while editing, Actions says “${whileEditing}”`);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(ENTRIES, { hidden: true });
+    await noSidewaysScroll(page, `${at}, the editor`);
+    await pressNamed(page, ".editor-toolbar button", "Close editor");
+    await page.waitForSelector(".markdown-editor", { hidden: true });
+    await settled(page, `${at}, the editor closed`);
+    same(await focused(page), "Open lecture actions", `${at}: the focus once the editor is closed`);
+
+    await pressEntry(page, "Whiteboard");
+    await page.waitForSelector(".board-canvas", { timeout: 15_000 });
+    same(await whereNow(page), `#/board/${encodeURIComponent(lecture.id)}`, `${at}: the whiteboard Actions opens`);
+  });
+
+  await visit(`${at}, tutor off`, width, { settings: { aiFeaturesEnabled: false } }, async (page) => {
+    await lectureAt(page, lecture);
+    same(await wordsOf(page, TOOLS), "Teach | Actions", `${at}: the tools above the title with the tutor off`);
+    await selectParagraph(page);
+    same(await wordsOf(page, ".selection-toolbar button"), await page.evaluate(() => ("speechSynthesis" in window ? "Highlight | Clip | Listen" : "Highlight | Clip")), `${at}: the selection's tools with the tutor off`);
+  });
+
+  // The bar says what the card in the library says: how much is read, not
+  // where the page stands.
+  for (const [progress, says] of [[0, ""], [0.004, ""], [0.45, "45% read"], [0.954, "95% read"], [0.96, "Done"], [1, "Done"]]) {
+    const where = `${at}, read to ${progress}`;
+    await visit(where, width, { progress: { [lecture.id]: progress }, readingPositions: { [lecture.id]: progress > 0.3 ? 0.3 : 0 } }, async (page) => {
+      await openLibraryAt(page);
+      const card = await page.$$eval(".document-card", (cards, title) => cards.find((node) => node.querySelector("strong").textContent === title).querySelector(".document-card-state")?.textContent.replace(" · ", "") || "", lecture.title);
+      same(card, says, `${where}: the library card`);
+      await lectureAt(page, lecture);
+      same(await wordsOf(page, ".reader-crumb strong"), says, `${where}: the bar`);
+      if (progress > 0.3) await page.waitForSelector(".reading-time-left", { timeout: 5_000 });
+      const broken = await page.$$eval(".reader-crumb strong, .reading-time-left", (nodes) => nodes.filter((node) => {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        return words.getBoundingClientRect().width > node.getBoundingClientRect().width + 0.5 || new Set([...words.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
+      }).map((node) => node.textContent));
+      assert(!broken.length, `${where}: the bar cuts or breaks “${broken.join("”, “")}”`);
+    });
+  }
+
+  // A selection keeps its tools within one press: by mouse, finger or keyboard.
+  await visit(`${at}, a selection`, width, null, async (page) => {
+    await lectureAt(page, lecture);
+    for (const how of phone ? ["finger", "keyboard"] : ["mouse", "keyboard"]) {
+      const quote = how === "mouse" ? await dragOverParagraph(page) : await selectParagraph(page);
+      same(await wordsOf(page, ".selection-toolbar button"), await page.evaluate(() => ("speechSynthesis" in window ? "Highlight | Clip | Ask AI | Listen" : "Highlight | Clip | Ask AI")), `${at}: the selection's tools`);
+      const box = await page.$eval(".selection-toolbar", (bar) => { const edge = bar.getBoundingClientRect(); return { inside: edge.left >= 0 && edge.right <= innerWidth && edge.top >= 0 && edge.bottom <= innerHeight, low: Math.min(...[...bar.querySelectorAll("button")].map((button) => button.getBoundingClientRect().height)) }; });
+      assert(box.inside && box.low >= 44, `${at}: the selection's tools are off the screen or under 44px (${JSON.stringify(box)})`);
+      const highlight = await page.$(".selection-toolbar button");
+      if (how === "finger") await highlight.tap();
+      else if (how === "mouse") await highlight.click();
+      else await highlight.press("Enter");
+      await page.waitForSelector(".annotation-dialog blockquote", { timeout: 5_000 });
+      const shown = await page.$eval(".annotation-dialog blockquote", (node) => node.textContent.replace(/\s+/g, " ").trim());
+      assert(quote.length > 10 && shown === quote, `${at}: Highlight by ${how} took “${shown.slice(0, 60)}”, not “${quote.slice(0, 60)}”`);
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(".annotation-dialog", { hidden: true });
+      await page.evaluate(() => getSelection().removeAllRanges());
+      await page.waitForSelector(".selection-toolbar", { hidden: true });
+    }
+  });
+};
+
+// Selects the first long paragraph in view and returns its words.
+const selectParagraph = async (page) => {
+  const quote = await page.evaluate(() => {
+    const paragraph = [...document.querySelectorAll(".markdown-body p")].find((node) => node.textContent.trim().length > 60);
+    paragraph.scrollIntoView({ block: "center", behavior: "instant" });
+    getSelection().selectAllChildren(paragraph);
+    document.dispatchEvent(new Event("selectionchange"));
+    return paragraph.textContent.replace(/\s+/g, " ").trim();
+  });
+  await page.waitForSelector(".selection-toolbar", { timeout: 5_000 });
+  return quote;
+};
+const dragOverParagraph = async (page) => {
+  const line = await page.evaluate(() => {
+    const paragraph = [...document.querySelectorAll(".markdown-body p")].find((node) => node.textContent.trim().length > 60);
+    paragraph.scrollIntoView({ block: "center", behavior: "instant" });
+    const box = paragraph.getBoundingClientRect();
+    return { left: box.left + 2, right: box.left + box.width / 2, top: box.top + 12 };
+  });
+  await settled(page, "the paragraph to drag over");
+  await page.mouse.move(line.left, line.top);
+  await page.mouse.down();
+  await page.mouse.move(line.right, line.top, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForSelector(".selection-toolbar", { timeout: 5_000 });
+  return page.evaluate(() => getSelection().toString().replace(/\s+/g, " ").trim());
+};
+
+// A low window, a phone on its side or 200% text: the whole dialog can be reached.
+const lowActionsChecks = async ([width, height, text]) => {
+  const at = `Actions at ${width} x ${height}px${text ? ` with ${text} text` : ""}`;
+  await visit(at, width, null, async (page) => {
+    await page.setViewport({ width, height, deviceScaleFactor: 1, isMobile: width < 900, hasTouch: width < 900 });
+    if (text) await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, text);
+    await lectureAt(page, chapters[0]);
+    await noSidewaysScroll(page, at);
+    await press(page, ACTIONS);
+    await page.waitForSelector(ENTRIES);
+    await settled(page, at);
+    const reach = await page.$eval(".reader-action-menu", (menu) => {
+      const inside = (node) => { const box = node.getBoundingClientRect(); return box.top >= -1 && box.bottom <= innerHeight + 1 && box.left >= -1 && box.right <= innerWidth + 1; };
+      const whole = inside(menu);
+      const hidden = [...menu.querySelectorAll("button, p")].filter((node) => { node.scrollIntoView({ block: "nearest", behavior: "instant" }); return !inside(node); }).map((node) => node.textContent.trim() || node.getAttribute("aria-label"));
+      const cut = [...menu.querySelectorAll("strong, small, p")].filter((node) => node.getBoundingClientRect().right > (node.closest("button") || menu).getBoundingClientRect().right - 8).map((node) => node.textContent.trim());
+      return { whole, hidden, cut };
+    });
+    assert(reach.whole && !reach.hidden.length && !reach.cut.length, `${at}: ${JSON.stringify(reach)}`);
+  });
+};
+
 try {
   for (const width of WIDTHS) {
     await homeChecks(width);
     await libraryChecks(width);
     await doorChecks(width);
+    await lectureChecks(width);
   }
   for (const width of [390, 1440]) {
     await chipFocusChecks(width);
     await missingLessonChecks(width);
   }
   for (const screen of [[1440, 900], [768, 1024]]) await firstScreenChecks(screen);
+  for (const screen of [[1440, 420], [844, 390], [390, 844, "200%"], [320, 568, "200%"]]) await lowActionsChecks(screen);
   for (const screen of [[320, 844], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) await broadSearchChecks(screen);
 } finally {
   await browser.close();
@@ -813,4 +987,4 @@ if (failures.length) {
   console.error(`Navigation audit failed:\n${failures.map((failure) => `- ${failure}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline and after a lesson that is missing, and the menu button tells what waits behind it.`);
+console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline and after a lesson that is missing, the menu button tells what waits behind it, and a lecture has three tools above its title, the others in Actions, its editor or the selection, and a bar that says how much is read.`);

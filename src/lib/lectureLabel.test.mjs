@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { lectureLabel } from "./lectureLabel.js";
+import { lectureLabel, readLabel } from "./lectureLabel.js";
 
 const index = JSON.parse(readFileSync(new URL("../generated/content-index.json", import.meta.url), "utf8"));
 const lectures = index.filter(({ partNumber, isIndex }) => partNumber > 0 && !isIndex);
@@ -52,4 +52,10 @@ test("a title that only sounds like one has no number to show", () => {
   for (const title of ["Chapters worth reading twice", "Tracking 3 experiments", "Appendixes", "After Chapter 3", ""]) {
     assert.equal(lectureLabel({ partNumber: 4, partTitle: "Part 4", chapterNumber: 9, title }), "Part 4", title);
   }
+});
+
+test("how much of a lecture is read: nothing at the start, whole per cents, and Done near the end", () => {
+  const labels = [0, 0.004, 0.005, 0.45, 0.954, 0.9599, 0.96, 1].map(readLabel);
+  assert.deepEqual(labels, ["", "", "1% read", "45% read", "95% read", "96% read", "Done", "Done"]);
+  assert.equal(readLabel(undefined), "");
 });

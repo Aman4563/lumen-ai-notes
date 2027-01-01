@@ -179,11 +179,11 @@ also responsive on iPad and desktop.
 
 - Open **Notebook → Upload** to import one or several Markdown/text files.
 - Open **Notebook → New note** to create a blank editable lecture.
-- Open any lecture and choose **Edit copy** to change it without touching the
-  repository's original source.
+- Open any lecture and choose **Actions → Edit copy** to change it without
+  touching the repository's original source.
 - Use **Notes** in the reader toolbar for short private annotations tied to the
   current lecture.
-- Select an important passage and choose **Clip selection** to collect it in the
+- Select an important passage and choose **Clip** to collect it in the
   Notebook's Clippings section.
 
 Markdown and text uploads work offline from the first launch, and so does

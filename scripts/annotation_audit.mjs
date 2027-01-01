@@ -70,7 +70,8 @@ const openHighlightsPanel = async (page) => {
 };
 
 const editSourceCopy = async (page, mutate, argument) => {
-  await clickByText(page, ".document-tools button", "Edit copy");
+  await clickByText(page, ".document-tools button", "Actions");
+  await clickByText(page, ".reader-action-grid button", "Edit copy");
   await page.waitForSelector(".markdown-editor");
   const applied = await page.$eval(".markdown-editor", (textarea, mutatorSource, payload) => {
     const next = new Function(`return (${mutatorSource});`)()(textarea.value, payload);
@@ -98,7 +99,14 @@ try {
 
   // READER-1: mid-lecture on a phone, a selection gets Highlight/Clip/Ask AI
   // right above the bottom navigation instead of only in the top tool row.
-  await page.$eval(".reader-scroll", (node) => { node.scrollTop = (node.scrollHeight - node.clientHeight) * 0.5; node.dispatchEvent(new Event("scroll")); });
+  await page.$eval(".reader-scroll", (node) => {
+    node.scrollTop = (node.scrollHeight - node.clientHeight) * 0.5;
+    // The first paragraph from there on that leaves room for the tools.
+    const { top } = node.getBoundingClientRect();
+    const paragraph = [...node.querySelectorAll(".markdown-body p")].find((item) => { const box = item.getBoundingClientRect(); return box.top > top && box.height < 300 && item.textContent.trim().length > 40; });
+    node.scrollTop += paragraph.getBoundingClientRect().top - top - 120;
+    node.dispatchEvent(new Event("scroll"));
+  });
   // Pick the passage once the reader chrome has reacted to the scroll (#138).
   await settled(page, "the reader after scrolling to mid-lecture");
   const midQuote = await page.evaluate(() => {
@@ -141,8 +149,8 @@ try {
     return range.toString();
   });
   assert.ok(quote.trim().length > 30);
-  await page.waitForFunction(() => [...document.querySelectorAll(".document-tools button")].some((button) => button.textContent.includes("Highlight selection")));
-  await clickByText(page, ".document-tools button", "Highlight selection");
+  await page.waitForSelector(".selection-toolbar");
+  await clickByText(page, ".selection-toolbar button", "Highlight");
   await page.waitForSelector(".annotation-dialog");
   await page.click(".annotation-color-options .coral");
   await page.select(".annotation-dialog select", "interview");
