@@ -18,6 +18,35 @@ latex_patterns = {
 paired_tags = %w[details math semantics mrow mfrac msub msup mover].freeze
 diagram_start = /^\s*(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|erDiagram)\b/
 
+# A quoted formula line that begins with "+ ", "- " or "* " turns into a list
+# item and loses its sign, on GitHub and in the app. A list in a quote is fine:
+# nothing, a sentence or another item stands before it, not a formula.
+formula_signs = /[=≈≠≤≥∝√Σ∑∏∫·×−²]|\s\+\s|<su[bp]>/
+lost_signs = lambda do |lines|
+  block = nil
+  lines.each_index.select do |index|
+    text = lines[index][/\A {0,3}>(.*)/, 1].to_s.strip
+    if text.empty?
+      block = nil
+    elsif text.match?(/\A[-*+]\s/)
+      block ||= :list
+    elsif block != :list
+      block = text.match?(formula_signs) && !text.end_with?(":") ? :formula : nil
+    end
+    block == :formula && text.match?(/\A[-*+]\s/)
+  end
+end
+{
+  ["> y = a", "> + b", "> + c"] => [1, 2],
+  ["> Σ<sub>i</sub> a<sub>i</sub>  ", "> - b"] => [1],
+  ["> a + b", "> + c"] => [1],
+  ["> y = a", "", "> + b"] => [],
+  ["> If x ≥ 0:", "> - y = a", ">   and z = b", "> - y = −a"] => []
+}.each do |example, expected|
+  found = lost_signs.call(example)
+  errors << "The lost-sign rule finds lines #{found} in #{example}, not #{expected}" unless found == expected
+end
+
 files.each do |file|
   relative = file.delete_prefix("#{root}/")
   source = File.read(file)
@@ -33,6 +62,23 @@ files.each do |file|
     next unless line.match?(diagram_start)
     previous = index.zero? ? "" : lines[index - 1].strip
     errors << "#{relative}:#{index + 1}: diagram is not inside a Mermaid fence" unless previous == "```mermaid"
+  end
+
+  # Same lines, with fenced code left empty.
+  unfenced = source.gsub(/^```.*?^```/m) { |block| block.gsub(/[^\n]+/, "") }
+  lost_signs.call(unfenced.lines).each do |index|
+    errors << "#{relative}:#{index + 1}: a quoted formula line begins with a list mark and loses its sign; end the line before with the sign"
+  end
+
+  unfenced.lines.each_with_index do |line, index|
+    prose = line.gsub(/`[^`]*`/, "")
+    errors << "#{relative}:#{index + 1}: GitHub removes MathML; write the formula in Unicode with <sub> and <sup>" if prose.match?(/<math[\s>]/i)
+
+    open_tags = []
+    crossed = prose.scan(%r{<(/?)(su[bp])\b[^>]*>}i).any? do |closing, tag|
+      closing.empty? ? !open_tags.push(tag) : open_tags.pop != tag
+    end
+    errors << "#{relative}:#{index + 1}: unbalanced <sub> or <sup>" if crossed || open_tags.any?
   end
 
   latex_patterns.each do |name, pattern|

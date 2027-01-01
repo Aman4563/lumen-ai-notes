@@ -25,10 +25,10 @@ interviews often expose gaps in definitions, assumptions, and measurement.
 
 ## Portable formula format
 
-Equations use native MathML or readable Unicode formula panels rather than
-extension-dependent math delimiters. Modern browser-based Markdown previews
-render MathML directly. Each formula is followed by a verbal interpretation
-and, where useful, a numerical example.
+Equations are written in Unicode, with raised and lowered signs where they are
+needed, rather than in extension-dependent math delimiters. They read the same
+on GitHub, in ordinary Markdown previews and in the app. Each formula is
+followed by a verbal interpretation and, where useful, a numerical example.
 
 ## Learning objectives
 
@@ -102,24 +102,25 @@ engineering background.
 
 | Symbol | Meaning |
 |----|----|
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi></semantics></math> | one input/example, usually a vector of features |
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>x</mi><mi>j</mi></msub></semantics></math> | the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi></semantics></math>-th feature of an example |
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>y</mi></semantics></math> | true target/label |
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mover><mi>y</mi><mo accent="true">̂</mo></mover></semantics></math> | model prediction, read “y-hat” |
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>f</mi><mi>θ</mi></msub></semantics></math> | model/function controlled by parameters <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>θ</mi></semantics></math> |
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi></semantics></math> | number of examples |
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi></semantics></math> | number of features/dimensions |
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi mathvariant="script">𝒟</mi></semantics></math> | dataset or data-generating distribution, depending on context |
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi></semantics></math> or <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ℓ</mi></semantics></math> | loss function |
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi mathvariant="double-struck">𝔼</mi></semantics></math> | expectation, a probability-weighted average |
-| <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>∑</mo></semantics></math> | summation |
+| x | one input/example, usually a vector of features |
+| x<sub>j</sub> | the j-th feature of an example |
+| y | true target/label |
+| ŷ | model prediction, read “y-hat” |
+| f<sub>θ</sub> | model/function controlled by parameters θ |
+| n | number of examples |
+| d | number of features/dimensions |
+| 𝒟 | dataset or data-generating distribution, depending on context |
+| L or ℓ | loss function |
+| E | expectation, a probability-weighted average |
+| Σ | summation |
 
-For a supervised dataset with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi></semantics></math> examples and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi></semantics></math> features:
+For a supervised dataset with n examples and d features:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">𝒟</mi><mo>=</mo><mo stretchy="false" form="prefix">{</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>,</mo><msub><mi>y</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo><msubsup><mo stretchy="false" form="postfix">}</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></msubsup><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>x</mi><mi>i</mi></msub><mo>∈</mo><msup><mi mathvariant="double-struck">ℝ</mi><mi>d</mi></msup><mi>.</mi></mrow></semantics></math>
+> 𝒟 = {(x<sub>i</sub>, y<sub>i</sub>)}<sub>i=1</sub><sup>n</sup>,  
+> x<sub>i</sub> ∈ ℝᵈ.
 
-Read this as: “the dataset contains pairs <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>,</mo><msub><mi>y</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> indexed from 1 through
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi></semantics></math>; each input <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>x</mi><mi>i</mi></msub></semantics></math> is a <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi></semantics></math>-dimensional real-valued vector.” Categorical or
+Read this as: “the dataset contains pairs (x<sub>i</sub>, y<sub>i</sub>) indexed from 1 through
+n; each input x<sub>i</sub> is a d-dimensional real-valued vector.” Categorical or
 text features need not literally begin as real numbers; the mathematical model
 eventually represents them numerically.
 

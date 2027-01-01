@@ -163,7 +163,7 @@ Reading all notes is not proof of readiness. Build these artifacts:
 The current repository contains 23 indexed Parts, topic-level references, explicit
 prerequisites, Mermaid diagrams, Markdown-safe formula panels, hands-on labs,
 failure injection, interview prompts, capstones, and a machine audit for broken
-local links, unbalanced fences/MathML, and non-rendering TeX delimiters. Git,
+local links, unbalanced fences, MathML, and non-rendering TeX delimiters. Git,
 Linux/Docker/Kubernetes/Slurm, RL, distributed training, post-training, inference,
 evaluation, safety, and technology selection now have dedicated numbered Parts.
 

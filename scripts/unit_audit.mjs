@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { applyPronunciations, chunkSpeechText, normalizePronunciations } from "../src/lib/speech.js";
 import { normalizeBoardDocument, normalizeBoardStrokes, normalizeProfile, PROFILE_VERSION } from "../src/lib/db.js";
 import { contentCapabilities, foldPluralTerm, pruneRecentSearches, pushRecentSearch, searchDocuments, spellingAlternates, tokenizeExclusions, tokenizeFieldFilters, tokenizeQuery, withinOneEdit } from "../src/lib/search.js";
@@ -195,6 +196,11 @@ assert.equal(renderClozePrompt("Escaped {single} braces stay"), "Escaped {single
   assert.equal(contentCapabilities("> f′(x) = lim<sub>h→0</sub> [f(x + h) − f(x)] / h").hasFormula, true, "the curriculum's blockquote/sub formula style counts");
   assert.equal(contentCapabilities("```mermaid\nflowchart LR\n```").hasCode, false, "a mermaid diagram alone is not code");
   assert.equal(contentCapabilities("> a plain quotation without math").hasFormula, false);
+  assert.equal(contentCapabilities('The mean <math display="inline"><mi>μ</mi></math> of a sample').hasFormula, true, "MathML in a learner's own note counts");
+  const partOne = new URL("../notes/part-01-foundations/", import.meta.url);
+  const partOneFiles = readdirSync(partOne).filter((name) => name.endsWith(".md"));
+  const unfound = partOneFiles.filter((name) => !contentCapabilities(readFileSync(new URL(name, partOne), "utf8")).hasFormula);
+  assert.deepEqual([partOneFiles.length, unfound], [9, []], "has:formula finds all nine files of Part 1");
 }
 
 // Issue #52: exclusion-only queries, exact part numbers, word-bounded short

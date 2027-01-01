@@ -17,33 +17,41 @@ answer includes purpose, mechanism, trade-offs, failure modes, and an example.
 
 ### Learning objective
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>θ</mi><mo>*</mo></msup><mo>=</mo><mrow><mi mathvariant="normal">arg</mi><mo>&#8289;</mo></mrow><munder><mi mathvariant="normal">min</mi><mi>θ</mi></munder><mrow><mo stretchy="true" form="prefix">[</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>,</mo><msub><mi>f</mi><mi>θ</mi></msub><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mi>λ</mi><mi mathvariant="normal">Ω</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow></semantics></math>
+> θ* = arg min<sub>θ</sub> [(1/n) Σ<sub>i=1</sub><sup>n</sup> ℓ(y<sub>i</sub>, f<sub>θ</sub>(x<sub>i</sub>)) + λΩ(θ)].
 
 ### Binary cross-entropy
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><mi>y</mi><mo>,</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>−</mi><mo stretchy="false" form="prefix">[</mo><mi>y</mi><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mi>p</mi><mo>+</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>y</mi><mo stretchy="false" form="postfix">)</mo><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">]</mo><mi>.</mi></mrow></semantics></math>
+> ℓ(y, p) = −[y log p + (1 − y) log(1 − p)].
 
 ### Confusion metrics
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mtext mathvariant="normal">Accuracy</mtext></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mfrac><mrow><mi>T</mi><mi>P</mi><mo>+</mo><mi>T</mi><mi>N</mi></mrow><mrow><mi>T</mi><mi>P</mi><mo>+</mo><mi>T</mi><mi>N</mi><mo>+</mo><mi>F</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi></mrow></mfrac><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mtext mathvariant="normal">Precision</mtext></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mfrac><mrow><mi>T</mi><mi>P</mi></mrow><mrow><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>P</mi></mrow></mfrac><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mtext mathvariant="normal">Recall/TPR</mtext></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mfrac><mrow><mi>T</mi><mi>P</mi></mrow><mrow><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi></mrow></mfrac><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mtext mathvariant="normal">Specificity/TNR</mtext></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mfrac><mrow><mi>T</mi><mi>N</mi></mrow><mrow><mi>T</mi><mi>N</mi><mo>+</mo><mi>F</mi><mi>P</mi></mrow></mfrac><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mtext mathvariant="normal">FPR</mtext></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mfrac><mrow><mi>F</mi><mi>P</mi></mrow><mrow><mi>F</mi><mi>P</mi><mo>+</mo><mi>T</mi><mi>N</mi></mrow></mfrac><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>F</mi><mn>1</mn></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mfrac><mrow><mn>2</mn><mi>T</mi><mi>P</mi></mrow><mrow><mn>2</mn><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi></mrow></mfrac><mi>.</mi></mtd></mtr></mtable></semantics></math>
+> Accuracy = (TP + TN) / (TP + TN + FP + FN),  
+> Precision = TP / (TP + FP),  
+> Recall/TPR = TP / (TP + FN),  
+> Specificity/TNR = TN / (TN + FP),  
+> FPR = FP / (FP + TN),  
+> F<sub>1</sub> = 2TP / (2TP + FP + FN).
 
 ### Regression metrics
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">MAE</mtext><mo>=</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munder><mo>∑</mo><mi>i</mi></munder><mo stretchy="false" form="prefix">|</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><msub><mover><mi>y</mi><mo accent="true">̂</mo></mover><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo><mo>,</mo><mspace width="2.0em"></mspace><mtext mathvariant="normal">RMSE</mtext><mo>=</mo><msqrt><mrow><mfrac><mn>1</mn><mi>n</mi></mfrac><munder><mo>∑</mo><mi>i</mi></munder><mo stretchy="false" form="prefix">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><msub><mover><mi>y</mi><mo accent="true">̂</mo></mover><mi>i</mi></msub><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow></msqrt><mo>,</mo></mrow></semantics></math>
+> MAE = (1/n) Σ<sub>i</sub> |y<sub>i</sub> − ŷ<sub>i</sub>|,  
+> RMSE = √[(1/n) Σ<sub>i</sub> (y<sub>i</sub> − ŷ<sub>i</sub>)²],
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mn>2</mn></msup><mo>=</mo><mn>1</mn><mo>−</mo><mfrac><mrow><munder><mo>∑</mo><mi>i</mi></munder><mo stretchy="false" form="prefix">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><msub><mover><mi>y</mi><mo accent="true">̂</mo></mover><mi>i</mi></msub><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow><mrow><munder><mo>∑</mo><mi>i</mi></munder><mo stretchy="false" form="prefix">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><mover><mi>y</mi><mo accent="true">‾</mo></mover><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> R² = 1 − [Σ<sub>i</sub> (y<sub>i</sub> − ŷ<sub>i</sub>)²] / [Σ<sub>i</sub> (y<sub>i</sub> − ȳ)²].
 
 ### Ranking metrics
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Precision@K</mtext><mo>=</mo><mfrac><mrow><mi>#</mi><mtext mathvariant="normal">relevant in top K</mtext></mrow><mi>K</mi></mfrac><mo>,</mo><mspace width="2.0em"></mspace><mtext mathvariant="normal">Recall@K</mtext><mo>=</mo><mfrac><mrow><mi>#</mi><mtext mathvariant="normal">relevant in top K</mtext></mrow><mrow><mi>#</mi><mtext mathvariant="normal">relevant available</mtext></mrow></mfrac><mo>,</mo></mrow></semantics></math>
+> Precision@K = (# relevant in top K) / K,  
+> Recall@K = (# relevant in top K) / (# relevant available),
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">NDCG@K</mtext><mo>=</mo><mfrac><mrow><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover><mo stretchy="false" form="prefix">(</mo><msup><mn>2</mn><mrow><mi>r</mi><mi>e</mi><msub><mi>l</mi><mi>i</mi></msub></mrow></msup><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>/</mi><msub><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>i</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><mtext mathvariant="normal">ideal DCG@K</mtext></mfrac><mi>.</mi></mrow></semantics></math>
+> DCG@K = Σ<sub>i=1</sub><sup>K</sup> [(2<sup>rel<sub>i</sub></sup> − 1) / log<sub>2</sub>(i + 1)],  
+> NDCG@K = DCG@K / (ideal DCG@K).
 
 ### Simplified two-action cost threshold
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>&gt;</mo><mfrac><msub><mi>C</mi><mrow><mi>F</mi><mi>P</mi></mrow></msub><mrow><msub><mi>C</mi><mrow><mi>F</mi><mi>P</mi></mrow></msub><mo>+</mo><msub><mi>C</mi><mrow><mi>F</mi><mi>N</mi></mrow></msub></mrow></mfrac></mrow></semantics></math>
+> p > C<sub>FP</sub> / (C<sub>FP</sub> + C<sub>FN</sub>)
 
-when <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi></semantics></math> is calibrated and these are the only two conditional costs.
+when p is calibrated and these are the only two conditional costs.
 
 ## 3. Level 1 — Rapid foundation questions
 
@@ -59,8 +67,8 @@ can mix learned models with rules, search, optimization, tools, and humans.
 
 ### Q2. What is supervised learning?
 
-**Answer guide:** Given input–target pairs <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>,</mo><msub><mi>y</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>, learn a function
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>f</mi><mi>θ</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> whose outputs generalize to unseen examples. Classification,
+**Answer guide:** Given input–target pairs (x<sub>i</sub>, y<sub>i</sub>), learn a function
+f<sub>θ</sub>(x) whose outputs generalize to unseen examples. Classification,
 regression, and ranking are common tasks. Training typically minimizes empirical
 loss plus regularization; evaluation uses held-out data that represents deployment.
 
@@ -142,7 +150,7 @@ underfit.
 ### Q14. Precision versus recall?
 
 **Answer guide:** Precision asks how many predicted positives are true
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mi>P</mi><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>P</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>; recall asks how many actual positives are detected <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mi>P</mi><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>.
+TP/(TP + FP); recall asks how many actual positives are detected TP/(TP + FN).
 Choose/constraint them based on false-positive and false-negative consequences,
 prevalence, threshold, and action.
 
@@ -167,8 +175,8 @@ a model can rank well but be poorly calibrated. Evaluate by time and segment.
 
 ### Q18. Covariate shift versus concept drift?
 
-**Answer guide:** Covariate shift changes <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> while assuming <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>
-stable. Concept drift changes <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> itself. Feature drift need not harm
+**Answer guide:** Covariate shift changes P(X) while assuming P(Y ∣ X)
+stable. Concept drift changes P(Y ∣ X) itself. Feature drift need not harm
 quality; concept drift can harm it without large marginal feature changes.
 
 ### Q19. Shadow versus canary versus A/B test?
@@ -328,15 +336,17 @@ Calculate TP, FN, FP, TN, precision, recall, FPR, specificity, accuracy, and F1.
 <details>
 <summary>Solution</summary>
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mi>P</mi><mo>=</mo><mn>80</mn><mo>,</mo><mspace width="0.222em"></mspace><mi>F</mi><mi>N</mi><mo>=</mo><mn>20</mn><mo>,</mo><mspace width="0.222em"></mspace><mi>F</mi><mi>P</mi><mo>=</mo><mn>38</mn><mo>,</mo><mspace width="0.222em"></mspace><mi>T</mi><mi>N</mi><mo>=</mo><mn>1862</mn><mi>.</mi></mrow></semantics></math>
+> TP = 80, FN = 20, FP = 38, TN = 1862.
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Precision</mtext><mo>=</mo><mfrac><mn>80</mn><mn>118</mn></mfrac><mo>≈</mo><mn>67.80</mn><mi>%</mi><mo>,</mo><mspace width="2.0em"></mspace><mtext mathvariant="normal">Recall</mtext><mo>=</mo><mfrac><mn>80</mn><mn>100</mn></mfrac><mo>=</mo><mn>80</mn><mi>%</mi><mi>.</mi></mrow></semantics></math>
+> Precision = 80 / 118 ≈ 67.80%,  
+> Recall = 80 / 100 = 80%.
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">FPR</mtext><mo>=</mo><mfrac><mn>38</mn><mn>1900</mn></mfrac><mo>=</mo><mn>2</mn><mi>%</mi><mo>,</mo><mspace width="2.0em"></mspace><mtext mathvariant="normal">Specificity</mtext><mo>=</mo><mn>98</mn><mi>%</mi><mi>.</mi></mrow></semantics></math>
+> FPR = 38 / 1900 = 2%,  
+> Specificity = 98%.
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Accuracy</mtext><mo>=</mo><mfrac><mrow><mn>80</mn><mo>+</mo><mn>1862</mn></mrow><mn>2000</mn></mfrac><mo>=</mo><mn>97.1</mn><mi>%</mi><mi>.</mi></mrow></semantics></math>
+> Accuracy = (80 + 1862) / 2000 = 97.1%.
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mn>1</mn></msub><mo>=</mo><mfrac><mn>160</mn><mrow><mn>160</mn><mo>+</mo><mn>38</mn><mo>+</mo><mn>20</mn></mrow></mfrac><mo>=</mo><mfrac><mn>160</mn><mn>218</mn></mfrac><mo>≈</mo><mn>73.39</mn><mi>%</mi><mi>.</mi></mrow></semantics></math>
+> F<sub>1</sub> = 160 / (160 + 38 + 20) = 160 / 218 ≈ 73.39%.
 
 The high accuracy hides that nearly one third of alerts are false positives.
 
@@ -351,25 +361,25 @@ threshold.
 <details>
 <summary>Solution</summary>
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mfrac><msub><mi>C</mi><mrow><mi>F</mi><mi>P</mi></mrow></msub><mrow><msub><mi>C</mi><mrow><mi>F</mi><mi>P</mi></mrow></msub><mo>+</mo><msub><mi>C</mi><mrow><mi>F</mi><mi>N</mi></mrow></msub></mrow></mfrac><mo>=</mo><mfrac><mn>8</mn><mrow><mn>8</mn><mo>+</mo><mn>192</mn></mrow></mfrac><mo>=</mo><mn>0.04</mn><mi>.</mi></mrow></semantics></math>
+> t = C<sub>FP</sub> / (C<sub>FP</sub> + C<sub>FN</sub>) = 8 / (8 + 192) = 0.04.
 
-Block when <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>&gt;</mo><mn>4</mn><mi>%</mi></mrow></semantics></math>. In reality, cost depends on amount/customer/action and extra
+Block when p > 4%. In reality, cost depends on amount/customer/action and extra
 authentication creates a third action, so this is only the foundational model.
 
 </details>
 
 ### Drill 3: regression comparison
 
-Targets are <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>2</mn><mo>,</mo><mn>4</mn><mo>,</mo><mn>9</mn><mo stretchy="false" form="postfix">]</mo></mrow></semantics></math> and predictions <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>3</mn><mo>,</mo><mn>4</mn><mo>,</mo><mn>5</mn><mo stretchy="false" form="postfix">]</mo></mrow></semantics></math>. Calculate MAE and RMSE.
+Targets are [2, 4, 9] and predictions [3, 4, 5]. Calculate MAE and RMSE.
 
 <details>
 <summary>Solution</summary>
 
-Residual magnitudes are <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo>,</mo><mn>4</mn><mo stretchy="false" form="postfix">]</mo></mrow></semantics></math>.
+Residual magnitudes are [1, 0, 4].
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">MAE</mtext><mo>=</mo><mfrac><mrow><mn>1</mn><mo>+</mo><mn>0</mn><mo>+</mo><mn>4</mn></mrow><mn>3</mn></mfrac><mo>=</mo><mfrac><mn>5</mn><mn>3</mn></mfrac><mo>≈</mo><mn>1.667</mn><mi>.</mi></mrow></semantics></math>
+> MAE = (1 + 0 + 4) / 3 = 5/3 ≈ 1.667.
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">RMSE</mtext><mo>=</mo><msqrt><mfrac><mrow><msup><mn>1</mn><mn>2</mn></msup><mo>+</mo><msup><mn>0</mn><mn>2</mn></msup><mo>+</mo><msup><mn>4</mn><mn>2</mn></msup></mrow><mn>3</mn></mfrac></msqrt><mo>=</mo><msqrt><mfrac><mn>17</mn><mn>3</mn></mfrac></msqrt><mo>≈</mo><mn>2.380</mn><mi>.</mi></mrow></semantics></math>
+> RMSE = √[(1² + 0² + 4²) / 3] = √(17/3) ≈ 2.380.
 
 The error of 4 contributes 16 to squared error, showing RMSE's emphasis on large
 errors.
@@ -386,15 +396,15 @@ then when prevalence is 1%.
 
 Using Bayes/counts:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Precision</mtext><mo>=</mo><mfrac><mrow><mi>T</mi><mi>P</mi><mi>R</mi><mo>⋅</mo><mi>π</mi></mrow><mrow><mi>T</mi><mi>P</mi><mi>R</mi><mo>⋅</mo><mi>π</mi><mo>+</mo><mi>F</mi><mi>P</mi><mi>R</mi><mo>⋅</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>π</mi><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> Precision = (TPR · π) / [TPR · π + FPR · (1 − π)].
 
-At <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>π</mi><mo>=</mo><mn>0.10</mn></mrow></semantics></math>:
+At π = 0.10:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mn>0.9</mn><mo>⋅</mo><mn>0.1</mn></mrow><mrow><mn>0.9</mn><mo>⋅</mo><mn>0.1</mn><mo>+</mo><mn>0.01</mn><mo>⋅</mo><mn>0.9</mn></mrow></mfrac><mo>=</mo><mfrac><mn>0.09</mn><mn>0.099</mn></mfrac><mo>≈</mo><mn>90.91</mn><mi>%</mi><mi>.</mi></mrow></semantics></math>
+> (0.9 · 0.1) / (0.9 · 0.1 + 0.01 · 0.9) = 0.09 / 0.099 ≈ 90.91%.
 
-At <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>π</mi><mo>=</mo><mn>0.01</mn></mrow></semantics></math>:
+At π = 0.01:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mn>0.9</mn><mo>⋅</mo><mn>0.01</mn></mrow><mrow><mn>0.9</mn><mo>⋅</mo><mn>0.01</mn><mo>+</mo><mn>0.01</mn><mo>⋅</mo><mn>0.99</mn></mrow></mfrac><mo>=</mo><mfrac><mn>0.009</mn><mn>0.0189</mn></mfrac><mo>≈</mo><mn>47.62</mn><mi>%</mi><mi>.</mi></mrow></semantics></math>
+> (0.9 · 0.01) / (0.9 · 0.01 + 0.01 · 0.99) = 0.009 / 0.0189 ≈ 47.62%.
 
 Even with unchanged TPR/FPR, precision drops sharply as positives become rarer.
 This is why test prevalence and production prevalence matter.
@@ -403,7 +413,7 @@ This is why test prevalence and production prevalence matter.
 
 ### Drill 5: ranking
 
-For one query, top five relevance labels are <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo stretchy="false" form="postfix">]</mo></mrow></semantics></math> and there are six
+For one query, top five relevance labels are [1, 0, 1, 0, 1] and there are six
 relevant items overall. Calculate Precision@5 and Recall@5.
 
 <details>
@@ -411,7 +421,8 @@ relevant items overall. Calculate Precision@5 and Recall@5.
 
 There are three relevant results in the top five:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mi>@</mi><mn>5</mn><mo>=</mo><mfrac><mn>3</mn><mn>5</mn></mfrac><mo>=</mo><mn>0.6</mn><mo>,</mo><mspace width="2.0em"></mspace><mi>R</mi><mi>@</mi><mn>5</mn><mo>=</mo><mfrac><mn>3</mn><mn>6</mn></mfrac><mo>=</mo><mn>0.5</mn><mi>.</mi></mrow></semantics></math>
+> P@5 = 3/5 = 0.6,  
+> R@5 = 3/6 = 0.5.
 
 </details>
 

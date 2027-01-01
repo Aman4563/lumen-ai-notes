@@ -76,6 +76,7 @@ test("standalone HTML export is self-contained and escapes the title", () => {
   assert.match(html, /Part 5 — Classical Supervised Learning/);
   assert.doesNotMatch(html, /https?:\/\//, "no external asset references");
   assert.match(html, /footer\.export-provenance \{[^}]*font-size: 12px;/, "the line under an export is smaller than 12px");
+  assert.match(html, /^ *h6 \{ font-size: max\(12px, 0\.67em\); \}$/m, "the lowest heading of an export is smaller than 12px");
   // KaTeX emits an HTML copy and a MathML copy of each formula; without
   // KaTeX's stylesheet the export must show only the MathML one.
   assert.match(html, /\.katex-html\s*\{\s*display:\s*none;?\s*\}/, "TeX would render twice in the export");

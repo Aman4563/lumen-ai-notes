@@ -20,6 +20,7 @@ export const documentToStandaloneHtml = ({ title, renderedHtml, sourceLabel = ""
 <style>
   body { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; color: #1c2536; background: #fffdf8; font: 17px/1.7 Georgia, "Times New Roman", serif; }
   h1, h2, h3, h4 { font-family: "Helvetica Neue", Arial, sans-serif; line-height: 1.25; letter-spacing: -0.01em; }
+  h6 { font-size: max(12px, 0.67em); }
   pre { overflow-x: auto; padding: 14px; border: 1px solid #e2ddd2; border-radius: 8px; background: #f7f4ec; font-size: 0.85em; }
   code { font-family: ui-monospace, Menlo, monospace; }
   img { max-width: 100%; }

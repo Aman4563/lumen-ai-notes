@@ -47,8 +47,9 @@ export const contentCapabilities = (text) => {
     hasCode: /```|~~~/.test(value),
     // Formulas in this corpus are TeX-style ($$, \( \[, inline $…$) or the
     // curriculum's house style: <sub>/<sup> markup and blockquote lines
-    // carrying =/≈/≤/≥ math (e.g. "> f′(x) = lim …").
-    hasFormula: /\$\$|\\\(|\\\[|<su[bp]>|(?:^|[^$\\])\$[^\s$][^$\n]{0,200}\$/.test(value)
+    // carrying =/≈/≤/≥ math (e.g. "> f′(x) = lim …"). A learner's own note
+    // may also hold MathML.
+    hasFormula: /\$\$|\\\(|\\\[|<su[bp]>|<math[\s>]|(?:^|[^$\\])\$[^\s$][^$\n]{0,200}\$/.test(value)
       || /^>\s[^\n]*[=≈≤≥][^\n]*$/m.test(value),
   };
 };

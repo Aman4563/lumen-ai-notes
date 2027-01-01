@@ -60,15 +60,15 @@ network, and AI systems commonly combine boxes from multiple branches.
 
 Traditional software encodes the mapping explicitly:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">rules</mtext><mo>+</mo><mtext mathvariant="normal">input</mtext><mo>→</mo><mtext mathvariant="normal">output</mtext><mi>.</mi></mrow></semantics></math>
+> rules + input → output.
 
 Supervised ML uses examples to infer a useful mapping:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">inputs</mtext><mo>+</mo><mtext mathvariant="normal">desired outputs</mtext><mo>+</mo><mtext mathvariant="normal">learning algorithm</mtext><mo>→</mo><mtext mathvariant="normal">model</mtext><mi>.</mi></mrow></semantics></math>
+> inputs + desired outputs + learning algorithm → model.
 
 At inference time:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">model</mtext><mo>+</mo><mtext mathvariant="normal">new input</mtext><mo>→</mo><mtext mathvariant="normal">prediction</mtext><mi>.</mi></mrow></semantics></math>
+> model + new input → prediction.
 
 Example: a manual spam filter can flag a message containing a fixed phrase. A
 learned classifier can combine thousands of weak signals. Rules are transparent
@@ -93,22 +93,22 @@ Suppose we predict whether an email is spam.
 | Object | Meaning | Spam example |
 |----|----|----|
 | Example/instance | one unit about which a prediction is made | one email at its arrival time |
-| Feature <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>x</mi><mi>j</mi></msub></semantics></math> | a measured input available to the model | sender age, token counts |
-| Feature vector <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi></semantics></math> | all input features for one example | numeric representation of the email |
-| Label/target <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>y</mi></semantics></math> | desired truth | spam = 1, legitimate = 0 |
-| Model <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>f</mi><mi>θ</mi></msub></semantics></math> | parameterized mapping | classifier producing spam probability |
-| Prediction <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mover><mi>y</mi><mo accent="true">̂</mo></mover></semantics></math> | output for an example | <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>y</mi><mo>=</mo><mn>1</mn><mo>∣</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>0.92</mn></mrow></semantics></math> |
-| Loss <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><mi>y</mi><mo>,</mo><mover><mi>y</mi><mo accent="true">̂</mo></mover><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> | training-time error for one example | log loss |
+| Feature x<sub>j</sub> | a measured input available to the model | sender age, token counts |
+| Feature vector x | all input features for one example | numeric representation of the email |
+| Label/target y | desired truth | spam = 1, legitimate = 0 |
+| Model f<sub>θ</sub> | parameterized mapping | classifier producing spam probability |
+| Prediction ŷ | output for an example | P(y = 1 ∣ x) = 0.92 |
+| Loss ℓ(y, ŷ) | training-time error for one example | log loss |
 | Metric | evaluation summary | recall at 99.9% legitimate-mail precision |
 
 A model can be written:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover><mi>y</mi><mo accent="true">̂</mo></mover><mo>=</mo><msub><mi>f</mi><mi>θ</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> ŷ = f<sub>θ</sub>(x).
 
-- <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>f</mi></semantics></math> is a family of functions, such as linear models or decision trees.
-- <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>θ</mi></semantics></math> contains **parameters** learned from data, such as weights.
-- <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi></semantics></math> contains information available at prediction time.
-- <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mover><mi>y</mi><mo accent="true">̂</mo></mover></semantics></math> may be a value, probability, score, ranking, sequence, or action.
+- f is a family of functions, such as linear models or decision trees.
+- θ contains **parameters** learned from data, such as weights.
+- x contains information available at prediction time.
+- ŷ may be a value, probability, score, ranking, sequence, or action.
 
 ### Parameter versus hyperparameter
 
@@ -132,22 +132,22 @@ conclusions about an unknown population. Clarify the context.
 ## 4. Learning as objective optimization
 
 For supervised learning, the ideal goal is small error on future data from the
-real environment. Let <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> be a random future example drawn from distribution
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi></semantics></math>. The **population risk** is:
+real environment. Let (X, Y) be a random future example drawn from distribution
+P. The **population risk** is:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msub><mi mathvariant="double-struck">𝔼</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo><mo>∼</mo><mi>P</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">[</mo><mi>ℓ</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>Y</mi><mo>,</mo><msub><mi>f</mi><mi>θ</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="true" form="postfix">)</mo></mrow><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow></semantics></math>
+> R(θ) = E<sub>(X,Y)∼P</sub>[ℓ(Y, f<sub>θ</sub>(X))].
 
 We do not know the full population distribution, so we minimize an estimate on
 the training sample, called **empirical risk**:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>R</mi><mo accent="true">̂</mo></mover><mi>n</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mi>ℓ</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>,</mo><msub><mi>f</mi><mi>θ</mi></msub><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow></semantics></math>
+> R̂<sub>n</sub>(θ) = (1/n) Σ<sub>i=1</sub><sup>n</sup> ℓ(y<sub>i</sub>, f<sub>θ</sub>(x<sub>i</sub>)).
 
-Often we add regularization <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Ω</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>:
+Often we add regularization Ω(θ):
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>θ</mi><mo>*</mo></msup><mo>=</mo><mrow><mi mathvariant="normal">arg</mi><mo>&#8289;</mo></mrow><munder><mi mathvariant="normal">min</mi><mi>θ</mi></munder><mrow><mo stretchy="true" form="prefix">[</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mi>ℓ</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>,</mo><msub><mi>f</mi><mi>θ</mi></msub><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo><mo stretchy="true" form="postfix">)</mo></mrow><mo>+</mo><mi>λ</mi><mi mathvariant="normal">Ω</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow></semantics></math>
+> θ* = arg min<sub>θ</sub> [(1/n) Σ<sub>i=1</sub><sup>n</sup> ℓ(y<sub>i</sub>, f<sub>θ</sub>(x<sub>i</sub>)) + λΩ(θ)].
 
-Read <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">arg</mi><mo>&#8289;</mo></mrow><mi mathvariant="normal">min</mi></mrow></semantics></math> as “the parameter value that makes the expression smallest.”
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>λ</mi></semantics></math> controls how much the learning process prefers simpler or otherwise
+Read arg min as “the parameter value that makes the expression smallest.”
+λ controls how much the learning process prefers simpler or otherwise
 constrained parameters. Training loss is a proxy; the real goal is useful,
 safe performance on future product outcomes.
 
@@ -155,8 +155,8 @@ safe performance on future product outcomes.
 
 ### 5.1 Supervised learning
 
-Training data contains input–target pairs <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>,</mo><mi>y</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>. Learn to predict <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>y</mi></semantics></math> for new
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi></semantics></math>.
+Training data contains input–target pairs (x, y). Learn to predict y for new
+x.
 
 - Classification: choose a discrete category.
 - Regression: predict a continuous quantity.
@@ -191,11 +191,15 @@ fine-tuning or prompting.
 
 ### 5.5 Reinforcement learning (RL)
 
-An agent interacts with an environment. At state <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>s</mi><mi>t</mi></msub></semantics></math>, it chooses action <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mi>t</mi></msub></semantics></math>,
-receives reward <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>r</mi><mi>t</mi></msub></semantics></math>, and moves to a new state. It learns a **policy** that aims
+An agent interacts with an environment. At state s<sub>t</sub>, it chooses action a<sub>t</sub>,
+receives reward r<sub>t+1</sub>, and moves to a new state. It learns a **policy** that aims
 to maximize expected cumulative reward, often discounted:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>G</mi><mi>t</mi></msub><mo>=</mo><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mo accent="false">∞</mo></munderover><msup><mi>γ</mi><mi>k</mi></msup><msub><mi>r</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>,</mo><mspace width="2.0em"></mspace><mn>0</mn><mo>≤</mo><mi>γ</mi><mo>≤</mo><mn>1</mn><mi>.</mi></mrow></semantics></math>
+> G<sub>t</sub> = Σ<sub>k=0</sub><sup>∞</sup> γᵏ r<sub>t+k+1</sub>,  
+> 0 ≤ γ ≤ 1.
+
+With γ = 1 nothing is discounted. That needs episodes that end; otherwise the sum
+may grow without limit.
 
 RL differs from ordinary supervised learning because actions affect future data,
 rewards may be delayed, and exploration can be costly or unsafe.
@@ -221,7 +225,7 @@ predictions instantly while its model is retrained only weekly.
 | Task | Output | Example | Typical metric family |
 |----|----|----|----|
 | Binary classification | one of two classes or a score | fraud/not fraud | precision, recall, PR-AUC, log loss |
-| Multiclass classification | one of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi></semantics></math> classes | document topic | accuracy, macro-F1, cross-entropy |
+| Multiclass classification | one of K classes | document topic | accuracy, macro-F1, cross-entropy |
 | Multilabel classification | any subset of labels | image tags | per-label/micro/macro F1 |
 | Regression | continuous value | delivery minutes | MAE, RMSE, quantile loss |
 | Ranking | ordered candidates | search results | NDCG, MRR, recall@K |
@@ -242,21 +246,21 @@ safety before display.
 
 A discriminative model learns a boundary or conditional relationship such as:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> P(Y ∣ X).
 
 A generative probabilistic model learns how observed data could be produced,
-such as <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> or <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>, enabling sampling or conditional generation.
+such as P(X, Y) or P(X), enabling sampling or conditional generation.
 
 Via Bayes' theorem:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mfrac><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>∣</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo></mrow><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> P(Y ∣ X) = [P(X ∣ Y) P(Y)] / P(X).
 
-Naive Bayes is a classic generative classifier because it models <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>∣</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>
-and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>. Logistic regression directly models <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> and is
+Naive Bayes is a classic generative classifier because it models P(X ∣ Y)
+and P(Y). Logistic regression directly models P(Y ∣ X) and is
 discriminative. Modern language models learn a factorization of sequence
 probability:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><mi>…</mi><mo>,</mo><msub><mi>x</mi><mi>T</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>=</mo><munderover><mo>∏</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mi>T</mi></munderover><mi>P</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>t</mi></msub><mo>∣</mo><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><mi>…</mi><mo>,</mo><msub><mi>x</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> P(x<sub>1</sub>, …, x<sub>T</sub>) = ∏<sub>t=1</sub><sup>T</sup> P(x<sub>t</sub> ∣ x<sub>1</sub>, …, x<sub>t−1</sub>).
 
 This equation says the probability of a sequence can be decomposed into a
 product of next-token probabilities conditioned on previous tokens.
@@ -265,11 +269,11 @@ product of next-token probabilities conditioned on previous tokens.
 
 A model may estimate risk:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>=</mo><mn>1</mn><mo>∣</mo><mi>X</mi><mo>=</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> s(x) = P(Y = 1 ∣ X = x).
 
 A product then chooses an action using that score, costs, constraints, and rules:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>=</mo><mi>π</mi><mo stretchy="false" form="prefix">(</mo><mi>s</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mtext mathvariant="normal">context</mtext><mo>,</mo><mtext mathvariant="normal">constraints</mtext><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> a = π(s(x), context, constraints).
 
 For fraud, the same score may lead to:
 
@@ -331,7 +335,7 @@ When asked “What is machine learning?” a strong answer has three layers:
 
 1.  **Definition:** ML learns useful behavior or structure from data rather than
     explicitly programming every case.
-2.  **Mathematical view:** select a function <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>f</mi><mi>θ</mi></msub></semantics></math> and learn parameters by
+2.  **Mathematical view:** select a function f<sub>θ</sub> and learn parameters by
     minimizing an empirical objective that should generalize to future data.
 3.  **Engineering qualification:** the model is one component; problem framing,
     data validity, decision policy, evaluation, deployment, monitoring, and safety
@@ -341,7 +345,7 @@ When asked “What is machine learning?” a strong answer has three layers:
 
 1.  Is a shortest-path algorithm ML? Why or why not?
 2.  Give a product that combines rules, optimization, and ML.
-3.  In a credit-risk system, identify <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi></semantics></math>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>y</mi></semantics></math>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>f</mi><mi>θ</mi></msub></semantics></math>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mover><mi>y</mi><mo accent="true">̂</mo></mover></semantics></math>, a parameter,
+3.  In a credit-risk system, identify x, y, f<sub>θ</sub>, ŷ, a parameter,
     a hyperparameter, and the final decision policy.
 4.  Why can low training loss coexist with a bad product?
 5.  Explain self-supervision without saying “the data labels itself.”

@@ -5233,6 +5233,20 @@ Safari. The card on Mac local promises only what holds in every browser. The
 cases are in `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui`
 and `src/lib/phoneLocalAi.test.mjs`.
 
+## Bugs reproduced on 2027-01-01: formulas that GitHub takes apart
+
+- GitHub removes MathML, so the 250 formulas of Part 1 arrived there as plain
+  letters, without their fraction bars. They are now written in Unicode with
+  `<sub>` and `<sup>`, as in most of Parts 2 to 23. `audit:notes` rejects MathML in the
+  notes and a `<sub>` or `<sup>` that is not closed in its line. `audit:visual`
+  reads one formula of chapter 1 at 402 px and one of chapter 4 at 320 px, and
+  checks that MathML in a learner's own or edited text is still drawn.
+- Eight lines of quoted formulas, in six Parts, began with "+ ". Each became a
+  list item and lost its sign, on GitHub and in the app. `audit:notes` rejects
+  such a line after a formula; a list in a quote stays allowed.
+- `has:formula` found two of the nine files of Part 1, and no note of your own
+  with MathML. `audit:unit` checks both.
+
 ## Plain words and readable sizes, checked on 2027-01-01
 
 Opened at 320, 390 and 1440 px in the light and dark themes, and at 390 px with

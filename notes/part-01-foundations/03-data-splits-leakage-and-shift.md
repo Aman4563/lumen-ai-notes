@@ -27,7 +27,7 @@ The **population** is the set or distribution of cases about which we care. A
 **sample** is the finite observed dataset. We train on the sample but want
 performance on new population cases.
 
-Let <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo><mo>∼</mo><msub><mi>P</mi><mrow><mi>t</mi><mi>a</mi><mi>r</mi><mi>g</mi><mi>e</mi><mi>t</mi></mrow></msub></mrow></semantics></math> denote an example from the target environment. Ideally,
+Let (X, Y) ∼ P<sub>target</sub> denote an example from the target environment. Ideally,
 training examples are representative of this distribution, subject to known
 time and policy changes.
 
@@ -53,9 +53,9 @@ must reflect dependencies and the real deployment scenario.
 
 For supervised learning:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">𝒟</mi><mo>=</mo><mo stretchy="false" form="prefix">{</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>,</mo><msub><mi>y</mi><mi>i</mi></msub><mo>,</mo><msub><mi>m</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo><msubsup><mo stretchy="false" form="postfix">}</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></msubsup><mo>,</mo></mrow></semantics></math>
+> 𝒟 = {(x<sub>i</sub>, y<sub>i</sub>, m<sub>i</sub>)}<sub>i=1</sub><sup>n</sup>,
 
-where <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>m</mi><mi>i</mi></msub></semantics></math> can include metadata not given to the model—entity ID, timestamp,
+where m<sub>i</sub> can include metadata not given to the model—entity ID, timestamp,
 geography, source, or evaluation slice. Retaining metadata makes leakage-safe
 splits and error analysis possible.
 
@@ -157,10 +157,10 @@ These are different claims.
 
 ## 6. Cross-validation
 
-In <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi></semantics></math>-fold cross-validation, divide development data into <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi></semantics></math> folds. Train on
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>−</mo><mn>1</mn></mrow></semantics></math> and evaluate on the remaining fold, rotating the held-out fold.
+In K-fold cross-validation, divide development data into K folds. Train on
+K − 1 and evaluate on the remaining fold, rotating the held-out fold.
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">CV score</mtext><mo>=</mo><mfrac><mn>1</mn><mi>K</mi></mfrac><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover><msub><mi>M</mi><mi>k</mi></msub><mi>.</mi></mrow></semantics></math>
+> CV score = (1/K) Σ<sub>k=1</sub><sup>K</sup> M<sub>k</sub>.
 
 Benefits:
 
@@ -170,7 +170,7 @@ Benefits:
 
 Costs and caveats:
 
-- roughly <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi></semantics></math> times the training cost;
+- roughly K times the training cost;
 - preprocessing must be fitted separately within every fold;
 - ordinary K-fold is wrong for temporal or grouped dependencies;
 - use GroupKFold, blocked/time-series validation, or other structure-aware schemes;
@@ -208,7 +208,7 @@ Features use future information or an incorrect time window.
 
 For every feature, enforce:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mrow><mi>e</mi><mi>v</mi><mi>e</mi><mi>n</mi><mi>t</mi></mrow></msub><mo>≤</mo><msub><mi>t</mi><mrow><mi>a</mi><mi>v</mi><mi>a</mi><mi>i</mi><mi>l</mi><mi>a</mi><mi>b</mi><mi>l</mi><mi>e</mi></mrow></msub><mo>≤</mo><msub><mi>t</mi><mrow><mi>p</mi><mi>r</mi><mi>e</mi><mi>d</mi><mi>i</mi><mi>c</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><mi>.</mi></mrow></semantics></math>
+> t<sub>event</sub> ≤ t<sub>available</sub> ≤ t<sub>prediction</sub>.
 
 Event time is when reality occurred; availability time is when the feature store
 could actually serve the information. Both matter.
@@ -297,14 +297,15 @@ An unexpectedly spectacular score should trigger an audit, not a celebration.
 Training assumes historical relationships transfer to deployment. **Distribution
 shift** means some relevant distribution changes.
 
-Let training and production distributions be <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi>t</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> and
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi>p</mi><mi>r</mi><mi>o</mi><mi>d</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>.
+Let training and production distributions be P<sub>train</sub>(X, Y) and
+P<sub>prod</sub>(X, Y).
 
 ### 9.1 Covariate shift
 
 Input distribution changes but conditional target relationship is assumed stable:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi>t</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mo>≠</mo><msub><mi>P</mi><mrow><mi>p</mi><mi>r</mi><mi>o</mi><mi>d</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>P</mi><mrow><mi>t</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msub><mi>P</mi><mrow><mi>p</mi><mi>r</mi><mi>o</mi><mi>d</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> P<sub>train</sub>(X) ≠ P<sub>prod</sub>(X),  
+> P<sub>train</sub>(Y ∣ X) = P<sub>prod</sub>(Y ∣ X).
 
 Example: more mobile traffic but risk at a given feature vector remains similar.
 
@@ -312,7 +313,8 @@ Example: more mobile traffic but risk at a given feature vector remains similar.
 
 Label prevalence changes while class-conditional features are assumed stable:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi>t</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo><mo>≠</mo><msub><mi>P</mi><mrow><mi>p</mi><mi>r</mi><mi>o</mi><mi>d</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>P</mi><mrow><mi>t</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>∣</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msub><mi>P</mi><mrow><mi>p</mi><mi>r</mi><mi>o</mi><mi>d</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>∣</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> P<sub>train</sub>(Y) ≠ P<sub>prod</sub>(Y),  
+> P<sub>train</sub>(X ∣ Y) = P<sub>prod</sub>(X ∣ Y).
 
 Example: disease prevalence changes between populations. Thresholds and
 probability calibration may need adjustment.
@@ -321,7 +323,7 @@ probability calibration may need adjustment.
 
 The relationship between inputs and target changes:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi>t</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mo>≠</mo><msub><mi>P</mi><mrow><mi>p</mi><mi>r</mi><mi>o</mi><mi>d</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> P<sub>train</sub>(Y ∣ X) ≠ P<sub>prod</sub>(Y ∣ X).
 
 Example: attackers change tactics; a phrase changes cultural meaning; a pricing
 policy changes purchase behavior. This is usually more damaging than simple
@@ -335,8 +337,8 @@ input-frequency change.
 - **Feature staleness:** values technically exist but no longer refresh.
 - **Cold start:** new users/items have little history.
 
-“Data drift” is often used loosely. Detecting <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> change does not prove model
-quality declined; stable inputs do not prove <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> is stable. Measure
+“Data drift” is often used loosely. Detecting P(X) change does not prove model
+quality declined; stable inputs do not prove P(Y ∣ X) is stable. Measure
 outcomes when mature labels become available.
 
 ## 10. Sampling and selection bias
@@ -380,7 +382,7 @@ may look negative only because outcomes have not matured. Define a maturity cuto
 
 ### Label noise
 
-Observed label <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mover><mi>Y</mi><mo accent="true">̃</mo></mover></semantics></math> can differ from true target <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>Y</mi></semantics></math>. Noise may be:
+Observed label Ỹ can differ from true target Y. Noise may be:
 
 - random;
 - class-dependent;

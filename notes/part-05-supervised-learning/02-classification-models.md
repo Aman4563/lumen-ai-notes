@@ -31,8 +31,8 @@ threshold.
 
 Negative log likelihood / binary cross-entropy:
 
-> L = −Σ[y<sub>i</sub>log p<sub>i</sub>
-> + (1 − y<sub>i</sub>)log(1 − p<sub>i</sub>)]
+> L = −Σ[y<sub>i</sub>log p<sub>i</sub> +
+> (1 − y<sub>i</sub>)log(1 − p<sub>i</sub>)]
 
 Gradient:
 

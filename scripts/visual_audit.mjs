@@ -626,6 +626,56 @@ const ownNoteChecks = async () => {
   }
 };
 
+// A formula is a quoted line of text with low and high signs.
+const readFormula = (page, start) => page.evaluate((text) => {
+  const quote = [...document.querySelectorAll(".markdown-body blockquote")].find((node) => node.textContent.trim().startsWith(text));
+  if (!quote) return { marks: "no such formula" };
+  const box = quote.getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(quote);
+  return {
+    marks: [...quote.querySelectorAll("sub, sup")].map((node) => `${node.localName} ${node.textContent}`).join(", "),
+    whole: box.left >= 0 && box.right <= innerWidth + 1 && quote.scrollWidth <= quote.clientWidth + 1
+      && [...range.getClientRects()].every((rect) => rect.left >= box.left - 1 && rect.right <= box.right + 1 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1),
+  };
+}, start);
+const smallestMark = (page) => page.$$eval(".markdown-body :is(sub, sup)", (nodes) => Math.min(...nodes.map((node) => Number.parseFloat(getComputedStyle(node).fontSize))));
+
+// The chapter with the widest formulas and a low sign within a high one, on
+// the narrowest phone; and MathML, which a learner's own text may still hold.
+const formulaChecks = async () => {
+  const { context, page } = await openPage(320);
+  const open = async (id, title) => {
+    await page.evaluate((value) => { location.hash = `#/read/${encodeURIComponent(value)}`; }, id);
+    await page.waitForFunction((text) => document.querySelector(".reader-view .markdown-body h1")?.textContent.includes(text), { timeout: 15_000 }, title);
+  };
+  try {
+    await open("notes/part-01-foundations/04-evaluation-and-metrics.md", "Evaluation and Metrics");
+    const gain = await readFormula(page, "DCG@K");
+    assert(gain.marks === "sub i=1, sup K, sup reli, sub i, sub 2" && gain.whole, `the formula of DCG@K at 320px is not whole: ${JSON.stringify(gain)}`);
+    const smallest = await smallestMark(page);
+    assert(smallest >= 12, `a low or high sign of chapter 4 has ${smallest}px at 320px`);
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert(sideways <= 1, `chapter 4 scrolls sideways by ${sideways}px at 320px`);
+
+    const note = (title) => `# ${title}\n\n<math display="block"><mi>m</mi><mo>=</mo><mfrac><mi>a</mi><mi>b</mi></mfrac></math>\n`;
+    const edited = "notes/part-01-foundations/01-ai-ml-mental-model.md";
+    await openHomeWith(page, { customDocuments: [{ id: "custom/mathml.md", title: "My MathML", raw: note("My MathML") }], edits: { [edited]: note("My edited lesson") } });
+    for (const [id, title] of [["custom/mathml.md", "My MathML"], [edited, "My edited lesson"]]) {
+      await open(id, title);
+      const drawn = await page.evaluate(() => {
+        const [above, below] = [...document.querySelectorAll(".markdown-body math mfrac > mi")].map((node) => node.getBoundingClientRect());
+        return Boolean(above?.width && below?.width) && above.bottom <= below.top + 1;
+      });
+      assert(drawn, `“${title}” does not draw its MathML fraction`);
+    }
+  } catch (error) {
+    assert(false, `formulas at 320px broke: ${error.message}`);
+  } finally {
+    await context.close();
+  }
+};
+
 const browser = await puppeteer.launch({
   executablePath: chromePath,
   headless: true,
@@ -668,18 +718,21 @@ try {
 
   const readerId = encodeURIComponent("notes/part-01-foundations/01-ai-ml-mental-model.md");
   await page.goto(`${baseUrl}#/read/${readerId}`, { waitUntil: "networkidle2", timeout: 30_000 });
-  await page.waitForSelector(".markdown-body math", { timeout: 10_000 });
+  await page.waitForSelector(".markdown-body blockquote sub", { timeout: 10_000 });
   await page.waitForFunction(() => document.querySelectorAll(".diagram-shell svg").length > 0, { timeout: 15_000 }).catch(() => {});
   const reader = await page.evaluate(() => ({
     title: document.querySelector(".markdown-body h1")?.textContent || "",
-    math: document.querySelectorAll(".markdown-body math").length,
+    formulas: [...document.querySelectorAll(".markdown-body blockquote")].filter((node) => node.querySelector("sub, sup")).length,
     diagrams: document.querySelectorAll(".diagram-shell svg").length,
     diagramNodes: [...document.querySelectorAll(".diagram-shell")].map((node) => node.outerHTML.slice(0, 500)),
     width: window.innerWidth,
     rootWidth: document.documentElement.scrollWidth,
   }));
   assert(reader.title.length > 0, "reader heading did not render");
-  assert(reader.math > 0, "native MathML formulas did not render into the reader DOM");
+  const discounted = await readFormula(page, "Gt =");
+  assert(discounted.marks === "sub t, sub k=0, sup ∞, sub t+k+1" && discounted.whole, `chapter 1's formula of the discounted return is not whole: ${JSON.stringify(discounted)}`);
+  const smallest = await smallestMark(page);
+  assert(smallest >= 12, `a low or high sign of chapter 1 has ${smallest}px`);
   assert(reader.diagrams > 0, "Mermaid diagram did not render to SVG");
   assert(reader.rootWidth <= reader.width + 1, `reader has horizontal overflow: ${reader.rootWidth}px in a ${reader.width}px viewport`);
 
@@ -800,6 +853,7 @@ try {
   await page.$eval(".settings-close", (button) => button.click());
 
   await ownNoteChecks();
+  await formulaChecks();
   await homeChecks();
   await titleChecks();
 
@@ -819,7 +873,7 @@ try {
     process.exitCode = 1;
   } else {
     console.log("Visual audit passed.");
-    console.log(`Viewport: ${home.width}px; formulas: ${reader.math}; diagrams: ${reader.diagrams}; cached requests: ${cachedCount}`);
+    console.log(`Viewport: ${home.width}px; formulas: ${reader.formulas}; diagrams: ${reader.diagrams}; cached requests: ${cachedCount}`);
     console.log(`Server stopped: ${offlineChecks}`);
   }
 } finally {
