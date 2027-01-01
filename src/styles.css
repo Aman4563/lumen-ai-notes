@@ -8552,8 +8552,9 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 .mastery-row-actions { display: grid; flex: 0 0 auto; justify-items: end; gap: 5px; }
 .mastery-check { font-size: 0.75rem; white-space: nowrap; }
 .mastery-check-hint { max-width: 12em; color: var(--ink-soft); font-size: 0.75rem; font-weight: 650; line-height: 1.35; text-align: right; }
-.goal-editor { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
-.goal-editor label { display: grid; gap: 6px; color: var(--ink-soft); font-size: 0.75rem; font-weight: 750; }
+/* A field takes the width of its column. By itself it asks for 20 letters, which is wider than a phone with large text. */
+.goal-editor { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
+.goal-editor label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; color: var(--ink-soft); font-size: 0.75rem; font-weight: 750; }
 .goal-editor small { color: var(--ink-faint); font-size: 0.75rem; font-weight: 600; }
 .goal-editor .goal-parts-note { color: var(--ink-soft); font-weight: 650; line-height: 1.45; }
 @media (max-width: 740px) {
@@ -8587,7 +8588,7 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 .assessment-rubric { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .assessment-rubric button { padding: 11px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--paper); color: var(--ink); font-size: 0.75rem; font-weight: 750; }
 @media (max-width: 740px) {
-  .goal-editor { grid-template-columns: 1fr; }
+  .goal-editor { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Issue 10: interview tracks, worksheet labs */

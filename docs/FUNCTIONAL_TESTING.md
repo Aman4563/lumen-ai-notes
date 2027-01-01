@@ -5290,3 +5290,7 @@ lecture and about an excerpt after it.
 **Markdown's two lowest headings are 12px at least.** In a card, and in a
 document at the smallest text size, they went down to 8px. `audit:navigation`
 opens both with such headings.
+
+**The two fields of the study goal stay on the screen.** At 360 px with 200% text
+they ran 8 px past the edge where the letters are wider than on a Mac, as on
+GitHub's machines. `audit:responsive` found it there.
