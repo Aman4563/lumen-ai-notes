@@ -7,15 +7,15 @@ examples. This transfer is **generalization**.
 
 Training risk:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>R</mi><mo accent="true">̂</mo></mover><mrow><mi>t</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mfrac><mn>1</mn><msub><mi>n</mi><mrow><mi>t</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub></mfrac><munder><mo>∑</mo><mrow><mi>i</mi><mo>∈</mo><mi>t</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></munder><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>,</mo><msub><mi>f</mi><mi>θ</mi></msub><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> R̂<sub>train</sub>(θ) = (1/n<sub>train</sub>) Σ<sub>i∈train</sub> ℓ(y<sub>i</sub>, f<sub>θ</sub>(x<sub>i</sub>)).
 
 Population risk:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msub><mi mathvariant="double-struck">𝔼</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo><mo>∼</mo><msub><mi>P</mi><mrow><mi>t</mi><mi>a</mi><mi>r</mi><mi>g</mi><mi>e</mi><mi>t</mi></mrow></msub></mrow></msub><mo stretchy="false" form="prefix">[</mo><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>,</mo><msub><mi>f</mi><mi>θ</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">]</mo><mi>.</mi></mrow></semantics></math>
+> R(θ) = E[ℓ(Y, f<sub>θ</sub>(X))], where (X, Y) ∼ P<sub>target</sub>.
 
 Generalization gap, estimated using a held-out set:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">gap</mtext><mo>=</mo><msub><mover><mi>R</mi><mo accent="true">̂</mo></mover><mrow><mi>v</mi><mi>a</mi><mi>l</mi><mi>i</mi><mi>d</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><msub><mover><mi>R</mi><mo accent="true">̂</mo></mover><mrow><mi>t</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> gap = R̂<sub>validation</sub>(θ) − R̂<sub>train</sub>(θ).
 
 For losses where lower is better, a large positive gap suggests that performance
 on fitted examples transfers poorly. But a small gap does **not** guarantee a good
@@ -84,16 +84,18 @@ Use measured learning behavior rather than a slogan.
 
 For regression with squared loss, assume:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>=</mo><msup><mi>f</mi><mo>*</mo></msup><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mi>ε</mi><mo>,</mo><mspace width="2.0em"></mspace><mi mathvariant="double-struck">𝔼</mi><mo stretchy="false" form="prefix">[</mo><mi>ε</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">]</mo><mo>=</mo><mn>0</mn><mo>,</mo><mspace width="2.0em"></mspace><mrow><mi mathvariant="normal">Var</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>ε</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><mi>.</mi></mrow></semantics></math>
+> Y = f*(X) + ε,  
+> E[ε ∣ X] = 0,  
+> Var(ε ∣ X) = σ².
 
-Imagine repeatedly sampling a training dataset <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>D</mi></semantics></math> and fitting
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>f</mi><mo accent="true">̂</mo></mover><mi>D</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>. At a fixed input <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi></semantics></math>, expected prediction error decomposes as:
+Imagine repeatedly sampling a training dataset D and fitting
+f̂<sub>D</sub>(x). At a fixed input x, expected prediction error decomposes as:
 
 > **Bias–variance decomposition for squared error**  
 > E<sub>D,ε</sub>[(Y − f̂<sub>D</sub>(x))²]
-> = (f*(x) − E<sub>D</sub>[f̂<sub>D</sub>(x)])²
-> + E<sub>D</sub>[(f̂<sub>D</sub>(x) − E<sub>D</sub>[f̂<sub>D</sub>(x)])²]
-> + σ²  
+> = (f*(x) − E<sub>D</sub>[f̂<sub>D</sub>(x)])² +
+> E<sub>D</sub>[(f̂<sub>D</sub>(x) − E<sub>D</sub>[f̂<sub>D</sub>(x)])²] +
+> σ²  
 > = bias² + variance + irreducible noise
 
 ### Intuition
@@ -155,18 +157,18 @@ satisfy desired structure.
 
 L2 regularization:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mover><mi>R</mi><mo accent="true">̂</mo></mover><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mi>λ</mi><munder><mo>∑</mo><mi>j</mi></munder><msubsup><mi>θ</mi><mi>j</mi><mn>2</mn></msubsup><mi>.</mi></mrow></semantics></math>
+> J(θ) = R̂(θ) + λ Σ<sub>j</sub> θ<sub>j</sub>².
 
 It discourages large weights and usually shrinks them smoothly.
 
 L1 regularization:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mover><mi>R</mi><mo accent="true">̂</mo></mover><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mi>λ</mi><munder><mo>∑</mo><mi>j</mi></munder><mo stretchy="false" form="prefix">|</mo><msub><mi>θ</mi><mi>j</mi></msub><mo stretchy="false" form="prefix">|</mo><mi>.</mi></mrow></semantics></math>
+> J(θ) = R̂(θ) + λ Σ<sub>j</sub> |θ<sub>j</sub>|.
 
 It can produce exact zero weights under common settings, supporting sparse models.
 Correlated features can make selected features unstable.
 
-Larger <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>λ</mi></semantics></math> means stronger penalty:
+Larger λ means stronger penalty:
 
 - too small: possible high variance/overfitting;
 - too large: possible high bias/underfitting.
@@ -207,7 +209,7 @@ implicit regularization effects.
 
 Averaging diverse model predictions often reduces variance:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>f</mi><mo accent="true">̂</mo></mover><mrow><mi>e</mi><mi>n</mi><mi>s</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mfrac><mn>1</mn><mi>M</mi></mfrac><munderover><mo>∑</mo><mrow><mi>m</mi><mo>=</mo><mn>1</mn></mrow><mi>M</mi></munderover><msub><mover><mi>f</mi><mo accent="true">̂</mo></mover><mi>m</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow></semantics></math>
+> f̂<sub>ens</sub>(x) = (1/M) Σ<sub>m=1</sub><sup>M</sup> f̂<sub>m</sub>(x).
 
 If model errors are highly correlated, the benefit is limited. Ensembles increase
 serving cost, latency, memory, and operational complexity.

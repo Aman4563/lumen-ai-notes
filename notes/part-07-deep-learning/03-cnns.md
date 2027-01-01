@@ -23,8 +23,8 @@ bias.
 
 Parameter count:
 
-> C<sub>out</sub> · C<sub>in</sub> · K<sub>h</sub> · K<sub>w</sub>
-> + C<sub>out</sub> biases
+> C<sub>out</sub> · C<sub>in</sub> · K<sub>h</sub> · K<sub>w</sub> +
+> C<sub>out</sub> biases
 
 Independent of image H/W.
 

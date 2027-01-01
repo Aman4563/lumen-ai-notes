@@ -9,7 +9,7 @@ assumptions, formulas, examples, and limitations.
 contribution.
 
 **Accuracy:** fraction of all classifications that are correct,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>T</mi><mi>P</mi><mo>+</mo><mi>T</mi><mi>N</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mi>T</mi><mi>P</mi><mo>+</mo><mi>T</mi><mi>N</mi><mo>+</mo><mi>F</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>.
+(TP + TN)/(TP + TN + FP + FN).
 
 **Active learning:** a process in which the learner selects examples for labeling
 to use annotation effort efficiently.
@@ -40,7 +40,7 @@ than synchronously per request.
 prediction and the true relationship; distinct from social/dataset/estimator bias.
 
 **Brier score:** mean squared error of predicted probabilities for binary outcomes,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>n</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msub><mo>∑</mo><mi>i</mi></msub><mo stretchy="false" form="prefix">(</mo><msub><mi>p</mi><mi>i</mi></msub><mo>−</mo><msub><mi>y</mi><mi>i</mi></msub><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow></semantics></math>.
+(1/n) Σ<sub>i</sub> (p<sub>i</sub> − y<sub>i</sub>)².
 
 **Calibration:** agreement between predicted probabilities and observed outcome
 frequencies.
@@ -59,7 +59,7 @@ accuracy and naïve training/evaluation misleading.
 
 **Classification:** prediction of a discrete class, label set, or associated score.
 
-**Concept drift:** change in the conditional relationship <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>.
+**Concept drift:** change in the conditional relationship P(Y ∣ X).
 
 **Confusion matrix:** counts of actual versus predicted classes; in binary
 classification these are TP, FP, FN, and TN.
@@ -67,8 +67,8 @@ classification these are TP, FP, FN, and TN.
 **Constraint:** a condition the solution must satisfy, such as p99 latency, cost,
 safety rate, or memory.
 
-**Covariate shift:** change in input distribution <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> while the relationship
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo>∣</mo><mi>X</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> is assumed stable.
+**Covariate shift:** change in input distribution P(X) while the relationship
+P(Y ∣ X) is assumed stable.
 
 **Cross-validation:** repeated fitting/evaluation across folds to use limited
 development data efficiently and measure variation.
@@ -96,7 +96,7 @@ probabilities.
 capture useful relationships.
 
 **Empirical risk:** average training-sample loss,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>R</mi><mo accent="true">̂</mo></mover><mi>n</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msup><mi>n</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msub><mo>∑</mo><mi>i</mi></msub><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>,</mo><msub><mi>f</mi><mi>θ</mi></msub><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>.
+R̂<sub>n</sub>(θ) = (1/n) Σ<sub>i</sub> ℓ(y<sub>i</sub>, f<sub>θ</sub>(x<sub>i</sub>)).
 
 **Ensemble:** a combination of multiple model predictions, often used to improve
 quality or reduce variance.
@@ -129,7 +129,7 @@ serving reusable features with freshness and point-in-time semantics.
 labels, user behavior, or environment.
 
 **F1 score:** harmonic mean of precision and recall,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>T</mi><mi>P</mi><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>.
+2TP/(2TP + FP + FN).
 
 **Generative AI:** systems that produce content such as text, images, code, audio,
 or structured data from learned distributions/representations.
@@ -158,7 +158,7 @@ can also mean reasoning about an unknown population.
 
 **Label:** an observed training/evaluation encoding of the desired target.
 
-**Label shift:** change in <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> while <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>∣</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> is assumed stable.
+**Label shift:** change in P(Y) while P(X ∣ Y) is assumed stable.
 
 **Latency:** time required for an operation/request; tail percentiles are often
 more operationally useful than the mean.
@@ -210,7 +210,7 @@ inference is intended.
 **Population risk:** expected loss over the target data-generating distribution.
 
 **Precision:** fraction of predicted positives that are actually positive,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mi>P</mi><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>P</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>.
+TP/(TP + FP).
 
 **Prediction horizon:** the future interval or time point the output concerns.
 
@@ -225,7 +225,7 @@ subjective, or unobservable.
 ## Q–Z
 
 **Recall/sensitivity/TPR:** fraction of actual positives detected,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mi>P</mi><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>.
+TP/(TP + FN).
 
 **Regression:** prediction of a continuous numeric target or distribution over it.
 
@@ -238,7 +238,7 @@ optimize expected cumulative return.
 **Reproducibility:** ability to regenerate an artifact/result from versioned data,
 code, configuration, environment, and randomness controls.
 
-**Residual:** observed target minus prediction, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>e</mi><mo>=</mo><mi>y</mi><mo>−</mo><mover><mi>y</mi><mo accent="true">̂</mo></mover></mrow></semantics></math> (some tools may use
+**Residual:** observed target minus prediction, e = y − ŷ (some tools may use
 the opposite sign; state the convention).
 
 **Risk score:** a continuous score, often a probability, estimating undesirable or

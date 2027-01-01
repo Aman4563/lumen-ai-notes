@@ -6,7 +6,7 @@
 
 - metric and exact definition;
 - dataset, time range, split, sampling, and prevalence;
-- decision threshold or top-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi></semantics></math>;
+- decision threshold or top-K;
 - baseline and uncertainty;
 - important segment/slice results;
 - operational constraints such as latency and cost;
@@ -17,12 +17,13 @@ a threshold, launch, ramp, or roll back.
 
 ## 2. From score to decision
 
-A binary classifier often emits a continuous score <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> or probability <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math>.
-A threshold <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi></semantics></math> creates a hard decision:
+A binary classifier often emits a continuous score s(x) or probability p(x).
+A threshold t creates a hard decision:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover><mi>y</mi><mo accent="true">̂</mo></mover><mo>=</mo><mrow><mo stretchy="true" form="prefix">{</mo><mtable><mtr><mtd columnalign="left" style="text-align: left"><mn>1</mn><mo>,</mo></mtd><mtd columnalign="left" style="text-align: left"><mi>s</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>≥</mo><mi>t</mi><mo>,</mo></mtd></mtr><mtr><mtd columnalign="left" style="text-align: left"><mn>0</mn><mo>,</mo></mtd><mtd columnalign="left" style="text-align: left"><mi>s</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>&lt;</mo><mi>t</mi><mi>.</mi></mtd></mtr></mtable></mrow></mrow></semantics></math>
+> ŷ = 1 if s(x) ≥ t;  
+> ŷ = 0 if s(x) &lt; t.
 
-Changing <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi></semantics></math> changes the errors without retraining the model. A model, a threshold,
+Changing t changes the errors without retraining the model. A model, a threshold,
 and an action policy are distinct artifacts.
 
 ```mermaid
@@ -52,9 +53,9 @@ spam filtering, spam may be positive. The positive class need not be “good.”
 
 ### 3.1 Accuracy and error rate
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Accuracy</mtext><mo>=</mo><mfrac><mrow><mi>T</mi><mi>P</mi><mo>+</mo><mi>T</mi><mi>N</mi></mrow><mrow><mi>T</mi><mi>P</mi><mo>+</mo><mi>T</mi><mi>N</mi><mo>+</mo><mi>F</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi></mrow></mfrac><mo>,</mo></mrow></semantics></math>
+> Accuracy = (TP + TN) / (TP + TN + FP + FN),
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Error rate</mtext><mo>=</mo><mn>1</mn><mo>−</mo><mtext mathvariant="normal">Accuracy</mtext><mo>=</mo><mfrac><mrow><mi>F</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi></mrow><mi>N</mi></mfrac><mi>.</mi></mrow></semantics></math>
+> Error rate = 1 − Accuracy = (FP + FN) / N.
 
 Accuracy treats all examples and mistakes equally. It is interpretable when
 classes and error costs are reasonably balanced. It is misleading with rare
@@ -62,38 +63,38 @@ events or asymmetric harm.
 
 ### 3.2 Precision / positive predictive value
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Precision</mtext><mo>=</mo><mfrac><mrow><mi>T</mi><mi>P</mi></mrow><mrow><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>P</mi></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> Precision = TP / (TP + FP).
 
 Of predicted positives, how many truly are positive? Use when false alarms are
 costly—for example, automatic content removal or legitimate-email quarantine.
 
 ### 3.3 Recall / sensitivity / true positive rate
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Recall</mtext><mo>=</mo><mtext mathvariant="normal">TPR</mtext><mo>=</mo><mfrac><mrow><mi>T</mi><mi>P</mi></mrow><mrow><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> Recall = TPR = TP / (TP + FN).
 
 Of actual positives, how many were detected? Use when missed positives are costly,
 as in serious-disease screening or fraud detection.
 
 ### 3.4 Specificity / true negative rate
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Specificity</mtext><mo>=</mo><mtext mathvariant="normal">TNR</mtext><mo>=</mo><mfrac><mrow><mi>T</mi><mi>N</mi></mrow><mrow><mi>T</mi><mi>N</mi><mo>+</mo><mi>F</mi><mi>P</mi></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> Specificity = TNR = TN / (TN + FP).
 
 Of actual negatives, how many were correctly rejected?
 
 ### 3.5 False positive and false negative rates
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">FPR</mtext><mo>=</mo><mfrac><mrow><mi>F</mi><mi>P</mi></mrow><mrow><mi>F</mi><mi>P</mi><mo>+</mo><mi>T</mi><mi>N</mi></mrow></mfrac><mo>=</mo><mn>1</mn><mo>−</mo><mtext mathvariant="normal">specificity</mtext><mo>,</mo></mrow></semantics></math>
+> FPR = FP / (FP + TN) = 1 − specificity,
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">FNR</mtext><mo>=</mo><mfrac><mrow><mi>F</mi><mi>N</mi></mrow><mrow><mi>F</mi><mi>N</mi><mo>+</mo><mi>T</mi><mi>P</mi></mrow></mfrac><mo>=</mo><mn>1</mn><mo>−</mo><mtext mathvariant="normal">recall</mtext><mi>.</mi></mrow></semantics></math>
+> FNR = FN / (FN + TP) = 1 − recall.
 
-Do not confuse FPR with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><mtext mathvariant="normal">precision</mtext></mrow></semantics></math>. The denominators differ:
+Do not confuse FPR with 1 − precision. The denominators differ:
 
 - FPR is among actual negatives.
-- false discovery proportion <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi><mi>P</mi><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>P</mi><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> is among predicted positives.
+- false discovery proportion FP/(TP + FP) is among predicted positives.
 
 ### 3.6 Negative predictive value
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">NPV</mtext><mo>=</mo><mfrac><mrow><mi>T</mi><mi>N</mi></mrow><mrow><mi>T</mi><mi>N</mi><mo>+</mo><mi>F</mi><mi>N</mi></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> NPV = TN / (TN + FN).
 
 Of predicted negatives, how many truly are negative?
 
@@ -101,19 +102,19 @@ Of predicted negatives, how many truly are negative?
 
 The F1 score is the harmonic mean of precision and recall:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mn>1</mn></msub><mo>=</mo><mn>2</mn><mfrac><mrow><mtext mathvariant="normal">precision</mtext><mo>⋅</mo><mtext mathvariant="normal">recall</mtext></mrow><mrow><mtext mathvariant="normal">precision</mtext><mo>+</mo><mtext mathvariant="normal">recall</mtext></mrow></mfrac><mo>=</mo><mfrac><mrow><mn>2</mn><mi>T</mi><mi>P</mi></mrow><mrow><mn>2</mn><mi>T</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>P</mi><mo>+</mo><mi>F</mi><mi>N</mi></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> F<sub>1</sub> = 2(precision · recall) / (precision + recall) = 2TP / (2TP + FP + FN).
 
-The harmonic mean becomes low if either component is low. Generalized <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>F</mi><mi>β</mi></msub></semantics></math>:
+The harmonic mean becomes low if either component is low. Generalized F<sub>β</sub>:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mi>β</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><msup><mi>β</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo><mfrac><mrow><mtext mathvariant="normal">precision</mtext><mo>⋅</mo><mtext mathvariant="normal">recall</mtext></mrow><mrow><msup><mi>β</mi><mn>2</mn></msup><mo>⋅</mo><mtext mathvariant="normal">precision</mtext><mo>+</mo><mtext mathvariant="normal">recall</mtext></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> F<sub>β</sub> = (1 + β²)(precision · recall) / (β² · precision + recall).
 
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>β</mi><mo>&gt;</mo><mn>1</mn></mrow></semantics></math> emphasizes recall; <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>β</mi><mo>&lt;</mo><mn>1</mn></mrow></semantics></math> emphasizes precision. F-scores ignore TN
+β > 1 emphasizes recall; β &lt; 1 emphasizes precision. F-scores ignore TN
 and do not encode real monetary or safety costs. They are summaries, not universal
 utility functions.
 
 ### 3.8 Balanced accuracy
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Balanced accuracy</mtext><mo>=</mo><mfrac><mrow><mtext mathvariant="normal">TPR</mtext><mo>+</mo><mtext mathvariant="normal">TNR</mtext></mrow><mn>2</mn></mfrac><mi>.</mi></mrow></semantics></math>
+> Balanced accuracy = (TPR + TNR) / 2.
 
 This gives the two classes equal weight despite prevalence, but a product's actual
 cost structure may still differ.
@@ -129,13 +130,13 @@ Suppose 10,000 messages contain 200 spam messages. At one threshold:
 
 Then:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Accuracy</mtext><mo>=</mo><mfrac><mrow><mn>180</mn><mo>+</mo><mn>9702</mn></mrow><mn>10000</mn></mfrac><mo>=</mo><mn>98.82</mn><mi>%</mi><mo>,</mo></mrow></semantics></math>
+> Accuracy = (180 + 9702) / 10000 = 98.82%,
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Precision</mtext><mo>=</mo><mfrac><mn>180</mn><mrow><mn>180</mn><mo>+</mo><mn>98</mn></mrow></mfrac><mo>≈</mo><mn>64.75</mn><mi>%</mi><mo>,</mo></mrow></semantics></math>
+> Precision = 180 / (180 + 98) ≈ 64.75%,
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Recall</mtext><mo>=</mo><mfrac><mn>180</mn><mn>200</mn></mfrac><mo>=</mo><mn>90</mn><mi>%</mi><mo>,</mo></mrow></semantics></math>
+> Recall = 180 / 200 = 90%,
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">FPR</mtext><mo>=</mo><mfrac><mn>98</mn><mn>9800</mn></mfrac><mo>=</mo><mn>1</mn><mi>%</mi><mi>.</mi></mrow></semantics></math>
+> FPR = 98 / 9800 = 1%.
 
 Despite 98.82% accuracy, more than one third of quarantined messages are
 legitimate. Whether that is acceptable depends on the action. A warning label may
@@ -157,7 +158,7 @@ The exact behavior depends on tied scores and data, but the trade-off is central
 
 The receiver operating characteristic curve plots:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi><mo>=</mo><mtext mathvariant="normal">TPR</mtext><mo>,</mo><mspace width="2.0em"></mspace><mi>x</mi><mo>=</mo><mtext mathvariant="normal">FPR</mtext></mrow></semantics></math>
+> y = TPR, x = FPR
 
 over thresholds. ROC-AUC has a ranking interpretation: the probability that a
 random positive receives a higher score than a random negative, with handling
@@ -189,7 +190,7 @@ average precision differently. Record the implementation.
 ### Partial and operating-point metrics
 
 A product may care only about a narrow region, such as recall subject to
-precision <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≥</mo><mn>99.9</mn><mi>%</mi></mrow></semantics></math>, or TPR when FPR <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mn>0.1</mn><mi>%</mi></mrow></semantics></math>. Report that constraint directly
+precision ≥ 99.9%, or TPR when FPR ≤ 0.1%. Report that constraint directly
 rather than choosing by global AUC.
 
 ## 6. Probabilistic evaluation and calibration
@@ -207,14 +208,14 @@ formulas require probabilities that are reasonably calibrated.
 
 For binary labels:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">LogLoss</mtext><mo>=</mo><mi>−</mi><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mrow><mo stretchy="true" form="prefix">[</mo><msub><mi>y</mi><mi>i</mi></msub><mi mathvariant="normal">log</mi><msub><mi>p</mi><mi>i</mi></msub><mo>+</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msub><mi>y</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo><mi mathvariant="normal">log</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msub><mi>p</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow></semantics></math>
+> LogLoss = −(1/n) Σ<sub>i=1</sub><sup>n</sup> [y<sub>i</sub> log p<sub>i</sub> + (1 − y<sub>i</sub>) log(1 − p<sub>i</sub>)].
 
 It is a **proper scoring rule**: in expectation, honest probabilities minimize
 the score. It strongly punishes confident mistakes.
 
 ### Brier score
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Brier</mtext><mo>=</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mo stretchy="false" form="prefix">(</mo><msub><mi>p</mi><mi>i</mi></msub><mo>−</mo><msub><mi>y</mi><mi>i</mi></msub><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup><mi>.</mi></mrow></semantics></math>
+> Brier = (1/n) Σ<sub>i=1</sub><sup>n</sup> (p<sub>i</sub> − y<sub>i</sub>)².
 
 Lower is better. It measures probability error and has useful calibration/
 refinement decompositions, though scale depends on prevalence.
@@ -236,15 +237,15 @@ or relationships change.
 
 ### Multiclass
 
-Exactly one of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi></semantics></math> classes is correct. A confusion matrix is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>×</mo><mi>K</mi></mrow></semantics></math>.
+Exactly one of K classes is correct. A confusion matrix is K × K.
 
 - top-1 accuracy: highest-scored class is correct;
-- top-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi></semantics></math> accuracy: true class appears among <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi></semantics></math> highest scores;
+- top-k accuracy: true class appears among k highest scores;
 - multiclass cross-entropy:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">CE</mtext><mo>=</mo><mi>−</mi><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover><msub><mi>y</mi><mrow><mi>i</mi><mi>k</mi></mrow></msub><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><msub><mi>p</mi><mrow><mi>i</mi><mi>k</mi></mrow></msub><mo>,</mo></mrow></semantics></math>
+> CE = −(1/n) Σ<sub>i=1</sub><sup>n</sup> Σ<sub>k=1</sub><sup>K</sup> y<sub>ik</sub> log p<sub>ik</sub>,
 
-where <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>y</mi><mrow><mi>i</mi><mi>k</mi></mrow></msub></semantics></math> is 1 only for the true class.
+where y<sub>ik</sub> is 1 only for the true class.
 
 ### Multilabel
 
@@ -265,11 +266,11 @@ one average.
 
 ## 8. Regression metrics
 
-Let residual/error be <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>e</mi><mi>i</mi></msub><mo>=</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><msub><mover><mi>y</mi><mo accent="true">̂</mo></mover><mi>i</mi></msub></mrow></semantics></math>.
+Let residual/error be e<sub>i</sub> = y<sub>i</sub> − ŷ<sub>i</sub>.
 
 ### Mean absolute error (MAE)
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">MAE</mtext><mo>=</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mo stretchy="false" form="prefix">|</mo><msub><mi>e</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo><mi>.</mi></mrow></semantics></math>
+> MAE = (1/n) Σ<sub>i=1</sub><sup>n</sup> |e<sub>i</sub>|.
 
 - same units as the target;
 - each unit of error contributes linearly;
@@ -278,7 +279,8 @@ Let residual/error be <math display="inline" xmlns="http://www.w3.org/1998/Math/
 
 ### Mean squared error (MSE) and root MSE
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">MSE</mtext><mo>=</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msubsup><mi>e</mi><mi>i</mi><mn>2</mn></msubsup><mo>,</mo><mspace width="2.0em"></mspace><mtext mathvariant="normal">RMSE</mtext><mo>=</mo><msqrt><mtext mathvariant="normal">MSE</mtext></msqrt><mi>.</mi></mrow></semantics></math>
+> MSE = (1/n) Σ<sub>i=1</sub><sup>n</sup> e<sub>i</sub>²,  
+> RMSE = √(MSE).
 
 - RMSE returns to target units;
 - large errors are penalized strongly;
@@ -290,37 +292,38 @@ values across arbitrary units. Its squared objective changes relative weighting.
 
 ### Mean absolute percentage error (MAPE)
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">MAPE</mtext><mo>=</mo><mfrac><mrow><mn>100</mn><mi>%</mi></mrow><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mrow><mo stretchy="true" form="prefix">|</mo><mfrac><mrow><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><msub><mover><mi>y</mi><mo accent="true">̂</mo></mover><mi>i</mi></msub></mrow><msub><mi>y</mi><mi>i</mi></msub></mfrac><mo stretchy="true" form="postfix">|</mo></mrow><mi>.</mi></mrow></semantics></math>
+> MAPE = (100% / n) Σ<sub>i=1</sub><sup>n</sup> |(y<sub>i</sub> − ŷ<sub>i</sub>) / y<sub>i</sub>|.
 
-MAPE is undefined at <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>y</mi><mi>i</mi></msub><mo>=</mo><mn>0</mn></mrow></semantics></math>, explodes near zero, and is asymmetric. It can bias
+MAPE is undefined at y<sub>i</sub> = 0, explodes near zero, and is asymmetric. It can bias
 forecasts downward. Do not use it mechanically.
 
 ### Symmetric MAPE (sMAPE)
 
 A common version is:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">sMAPE</mtext><mo>=</mo><mfrac><mrow><mn>100</mn><mi>%</mi></mrow><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mfrac><mrow><mn>2</mn><mo stretchy="false" form="prefix">|</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><msub><mover><mi>y</mi><mo accent="true">̂</mo></mover><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo></mrow><mrow><mo stretchy="false" form="prefix">|</mo><msub><mi>y</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo><mi>+</mi><mo stretchy="false" form="prefix">|</mo><msub><mover><mi>y</mi><mo accent="true">̂</mo></mover><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> sMAPE = (100% / n) Σ<sub>i=1</sub><sup>n</sup> [2|y<sub>i</sub> − ŷ<sub>i</sub>| / (|y<sub>i</sub>| + |ŷ<sub>i</sub>|)].
 
 Definitions vary, and zero/near-zero behavior remains awkward. State the formula.
 
-### <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>R</mi><mn>2</mn></msup></semantics></math> / coefficient of determination
+### R<sup>2</sup> / coefficient of determination
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mn>2</mn></msup><mo>=</mo><mn>1</mn><mo>−</mo><mfrac><mrow><munder><mo>∑</mo><mi>i</mi></munder><mo stretchy="false" form="prefix">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><msub><mover><mi>y</mi><mo accent="true">̂</mo></mover><mi>i</mi></msub><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow><mrow><munder><mo>∑</mo><mi>i</mi></munder><mo stretchy="false" form="prefix">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><mover><mi>y</mi><mo accent="true">‾</mo></mover><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> R² = 1 − [Σ<sub>i</sub> (y<sub>i</sub> − ŷ<sub>i</sub>)²] / [Σ<sub>i</sub> (y<sub>i</sub> − ȳ)²].
 
-It compares squared error with predicting the evaluation-set mean <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mover><mi>y</mi><mo accent="true">‾</mo></mover></semantics></math>.
+It compares squared error with predicting the evaluation-set mean ȳ.
 
-- <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mn>2</mn></msup><mo>=</mo><mn>1</mn></mrow></semantics></math>: perfect predictions;
-- <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mn>2</mn></msup><mo>=</mo><mn>0</mn></mrow></semantics></math>: equal to that mean baseline on the evaluated data;
-- <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>R</mi><mn>2</mn></msup><mo>&lt;</mo><mn>0</mn></mrow></semantics></math>: worse than the baseline.
+- R² = 1: perfect predictions;
+- R² = 0: equal to that mean baseline on the evaluated data;
+- R² &lt; 0: worse than the baseline.
 
-It is not “percentage of each prediction explained,” and out-of-sample <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>R</mi><mn>2</mn></msup></semantics></math> can
+It is not “percentage of each prediction explained,” and out-of-sample R² can
 be negative.
 
 ### Quantile/pinball loss
 
-For quantile level <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>τ</mi><mo>∈</mo><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow></semantics></math> and residual <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mi>y</mi><mo>−</mo><mover><mi>y</mi><mo accent="true">̂</mo></mover></mrow></semantics></math>:
+For quantile level τ ∈ (0, 1) and residual u = y − ŷ:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ρ</mi><mi>τ</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>u</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mrow><mo stretchy="true" form="prefix">{</mo><mtable><mtr><mtd columnalign="left" style="text-align: left"><mi>τ</mi><mi>u</mi><mo>,</mo></mtd><mtd columnalign="left" style="text-align: left"><mi>u</mi><mo>≥</mo><mn>0</mn><mo>,</mo></mtd></mtr><mtr><mtd columnalign="left" style="text-align: left"><mo stretchy="false" form="prefix">(</mo><mi>τ</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>u</mi><mo>,</mo></mtd><mtd columnalign="left" style="text-align: left"><mi>u</mi><mo>&lt;</mo><mn>0</mn><mi>.</mi></mtd></mtr></mtable></mrow></mrow></semantics></math>
+> ρ<sub>τ</sub>(u) = τu if u ≥ 0;  
+> ρ<sub>τ</sub>(u) = (τ − 1)u if u &lt; 0.
 
 This supports asymmetric costs and prediction intervals. A 0.9-quantile demand
 forecast can support inventory decisions where understocking is expensive.
@@ -335,30 +338,30 @@ systematic underprediction of high-impact cases.
 
 ### Precision@K
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Precision@K</mtext><mo>=</mo><mfrac><mrow><mi>#</mi><mrow><mspace width="0.333em"></mspace><mtext mathvariant="normal"> relevant items in top K</mtext></mrow></mrow><mi>K</mi></mfrac><mi>.</mi></mrow></semantics></math>
+> Precision@K = (# relevant items in top K) / K.
 
 ### Recall@K
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Recall@K</mtext><mo>=</mo><mfrac><mrow><mi>#</mi><mrow><mspace width="0.333em"></mspace><mtext mathvariant="normal"> relevant items in top K</mtext></mrow></mrow><mrow><mi>#</mi><mrow><mspace width="0.333em"></mspace><mtext mathvariant="normal"> relevant items available</mtext></mrow></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> Recall@K = (# relevant items in top K) / (# relevant items available).
 
 ### Reciprocal rank and MRR
 
-For query <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi></semantics></math>, reciprocal rank is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><mi>r</mi><mi>a</mi><mi>n</mi><msub><mi>k</mi><mi>q</mi></msub></mrow></semantics></math> of the first relevant result. Mean
+For query q, reciprocal rank is 1/rank<sub>q</sub> of the first relevant result. Mean
 reciprocal rank:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">MRR</mtext><mo>=</mo><mfrac><mn>1</mn><mi>Q</mi></mfrac><munderover><mo>∑</mo><mrow><mi>q</mi><mo>=</mo><mn>1</mn></mrow><mi>Q</mi></munderover><mfrac><mn>1</mn><mrow><mi>r</mi><mi>a</mi><mi>n</mi><msub><mi>k</mi><mi>q</mi></msub></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> MRR = (1/Q) Σ<sub>q=1</sub><sup>Q</sup> (1/rank<sub>q</sub>).
 
 It focuses on the first relevant result.
 
 ### DCG and NDCG
 
-For graded relevance <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mi>e</mi><msub><mi>l</mi><mi>i</mi></msub></mrow></semantics></math> at position <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi></semantics></math>:
+For graded relevance rel<sub>i</sub> at position i:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">DCG@K</mtext><mo>=</mo><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover><mfrac><mrow><msup><mn>2</mn><mrow><mi>r</mi><mi>e</mi><msub><mi>l</mi><mi>i</mi></msub></mrow></msup><mo>−</mo><mn>1</mn></mrow><mrow><msub><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>i</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><mi>.</mi></mrow></semantics></math>
+> DCG@K = Σ<sub>i=1</sub><sup>K</sup> [(2<sup>rel<sub>i</sub></sup> − 1) / log<sub>2</sub>(i + 1)].
 
 Normalize by ideal ordering:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">NDCG@K</mtext><mo>=</mo><mfrac><mtext mathvariant="normal">DCG@K</mtext><mtext mathvariant="normal">IDCG@K</mtext></mfrac><mi>.</mi></mrow></semantics></math>
+> NDCG@K = DCG@K / IDCG@K.
 
 NDCG rewards highly relevant items near the top. Its result depends on relevance
 labels, candidate set, cutoff, and discount convention.
@@ -385,7 +388,7 @@ last value and seasonal last value. A random split is generally invalid.
 
 Weighted absolute percentage error is often used at aggregate level:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">WAPE</mtext><mo>=</mo><mfrac><mrow><munder><mo>∑</mo><mi>i</mi></munder><mo stretchy="false" form="prefix">|</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><msub><mover><mi>y</mi><mo accent="true">̂</mo></mover><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo></mrow><mrow><munder><mo>∑</mo><mi>i</mi></munder><mo stretchy="false" form="prefix">|</mo><msub><mi>y</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo></mrow></mfrac><mo>,</mo></mrow></semantics></math>
+> WAPE = [Σ<sub>i</sub> |y<sub>i</sub> − ŷ<sub>i</sub>|] / [Σ<sub>i</sub> |y<sub>i</sub>|],
 
 but it can still hide item-level problems and is undefined when total actual is
 zero.
@@ -460,12 +463,12 @@ valid experiment.
 A sample metric is an estimate. Report uncertainty, especially for rare events
 and small slices.
 
-For a simple sample proportion <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mover><mi>p</mi><mo accent="true">̂</mo></mover></semantics></math> under independent Bernoulli assumptions,
+For a simple sample proportion p̂ under independent Bernoulli assumptions,
 an approximate standard error is:
 
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mi>E</mi><mo stretchy="false" form="prefix">(</mo><mover><mi>p</mi><mo accent="true">̂</mo></mover><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msqrt><mfrac><mrow><mover><mi>p</mi><mo accent="true">̂</mo></mover><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mover><mi>p</mi><mo accent="true">̂</mo></mover><mo stretchy="false" form="postfix">)</mo></mrow><mi>n</mi></mfrac></msqrt><mi>.</mi></mrow></semantics></math>
+> SE(p̂) = √[p̂(1 − p̂) / n].
 
-A rough 95% interval is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover><mi>p</mi><mo accent="true">̂</mo></mover><mo>±</mo><mn>1.96</mn><mi>S</mi><mi>E</mi></mrow></semantics></math>, but Wilson or exact intervals behave
+A rough 95% interval is p̂ ± 1.96 SE, but Wilson or exact intervals behave
 better for small counts/extreme proportions. Dependencies require grouped or
 cluster-aware methods.
 
