@@ -1,8 +1,8 @@
 # Calculates the numbers of the backpropagation lesson that its own programs don't print.
 # audit_lesson_code.mjs runs this and compares the lesson with what it prints.
 # It is written differently from the lesson's programs on purpose: the slopes of sections 5,
-# 7, 11 and 12 come from nudging here, and only learn() uses the chain rule.
-from math import exp, log
+# 7, 13 and 14 come from nudging here, and only learn() uses the chain rule.
+from math import exp, log, prod
 
 CASES = [([0, 0], 0), ([0, 1], 1), ([1, 0], 1), ([1, 1], 0)]
 
@@ -54,10 +54,13 @@ def moved(hidden, output, slopes, rate):
     rows = [[number - rate * slope for number, slope in zip(*pair)] for pair in zip([*hidden, output], slopes)]
     return rows[:-1], rows[-1]
 
+def show_loss(label, hidden, output, bend=True):
+    answers = [forward(hidden, output, x, bend)[2] for x, y in CASES]
+    show(label, [-sum(log(p if y else 1 - p) for p, (x, y) in zip(answers, CASES)) / len(CASES)])
+    return answers
+
 def show_learned(label, *start, bend=True):
-    answers = [forward(*learn(*start, bend=bend), x, bend)[2] for x, y in CASES]
-    show(label, answers)
-    show("average loss", [-sum(log(p if y else 1 - p) for p, (x, y) in zip(answers, CASES)) / len(CASES)])
+    show(label, show_loss("average loss", *learn(*start, bend=bend), bend=bend))
 
 START = [[1, 1, 1], [2, 1, -0.5]], [0.5, -1, 0]
 
@@ -110,8 +113,20 @@ after = moved(*START, nudged_slopes(*START, [1, 0], 1), 0.5)
 for x, y in CASES:
     show("switches, before, after", [*x, forward(*START, x)[2], forward(*after, x)[2]])
 
-# Section 8: the learned network, if ReLU were left out afterwards, with both switches down.
+# Section 7: the average loss after 50 rounds with other learning rates.
+for rate in 0.01, 0.1, 1:
+    show_loss(f"rate {rate}", *learn(*START, 50, rate))
+for rounds in 0, 1, 2:
+    show_loss(f"rate 2, rounds {rounds}", *learn(*START, rounds, 2))
+
+# Section 8: the learned network with no switch, one switch and both switches up.
 hidden, output = learn(*START, 2000, 0.5)
+for x in [0, 0], [1, 0], [1, 1]:
+    sums, results, p = forward(hidden, output, x)
+    show("h1, h2, z, p", [*results, log(p / (1 - p)), p])
+show("z from rounded numbers", [3.988 * 6.121 - 6.607 * 4.025 - 5.187])
+
+# Section 8: the same network, if ReLU were left out afterwards, with both switches down.
 p = forward(hidden, output, [0, 0], bend=False)[2]
 print(f"about {log(p / (1 - p)):.0f}")
 
@@ -124,32 +139,40 @@ show_learned("large rate", *START, 2000, 3)
 # Section 8: the gap at w21 if its slope is calculated with v1 and not with v2.
 show("gap", [abs((sigmoid(-0.5) - 1) * 0.5 - nudged_slopes(*START, [1, 0], 1)[1][0])])
 
-# Section 10: two equal hidden neurons.
-hidden, output = learn([[0.5, 0.5, 0], [0.5, 0.5, 0]], [0.5, 0.5, 0], 2000, 0.5)
+# Section 10: nine equal start numbers.
+equal = [0.5] * 9
+hidden, output = learn([equal[:3], equal[3:6]], equal[6:], 2000, 0.5)
 assert hidden[0] == hidden[1]
 show("equal neurons", [forward(hidden, output, x)[2] for x, y in CASES])
 
-# Section 10: the part of a slope that is left after ten layers of one neuron each. The factor
-# of each layer comes from nudging its input.
-def left(layer, layers, x=1, size=1e-6):
-    part = 1
-    for _ in range(layers):
-        part *= (layer(x + size) - layer(x - size)) / (2 * size)
-        x = layer(x)
-    return part
+# Section 11: the cost of the best answer that ignores the inputs, if 10% of the cases are "yes".
+def cost_of_ignoring(share):
+    return share * -log(share) + (1 - share) * -log(1 - share)
+show("always 0.5", [cost_of_ignoring(0.5)], digits=2)
+show("10% yes", [-0.1, 0.1, 0.9, cost_of_ignoring(0.1)])
+show("rounded", [cost_of_ignoring(0.1)], digits=2)
 
-LAYERS = {
-    "sigmoid": (sigmoid, (3, 6, 8)),
-    "ReLU, weight 1": (lambda x: max(0, x), (0, 0, 0)),
-    "ReLU, weight 0.5": (lambda x: max(0, 0.5 * x), (1, 3, 5)),
-    "ReLU, weight 2": (lambda x: max(0, 2 * x), (0, 0, 0)),
-}
-for layer, digits in LAYERS.values():
-    print(*(f"{left(layer, layers):,.{places}f}" for layers, places in zip((1, 5, 10), digits)))
-show("sigmoid with a residual connection", [left(lambda x: x + sigmoid(x), 10)])
+# Section 12: the part of a slope that is left after some layers of one neuron each. The factor
+# of each layer comes from nudging its input.
+def factors(layer, layers, x=1, size=1e-6):
+    for _ in range(layers):
+        yield x, (layer(x + size) - layer(x - size)) / (2 * size)
+        x = layer(x)
+
+show("sigmoid, input and factor", [cell for pair in factors(sigmoid, 3) for cell in pair])
+for name, layer, digits in [
+    ("sigmoid", sigmoid, (3, 3, 8)),
+    ("ReLU, weight 1", lambda x: max(0, x), (0, 0, 0)),
+    ("ReLU, weight 0.5", lambda x: max(0, 0.5 * x), (1, 2, 5)),
+    ("ReLU, weight 2", lambda x: max(0, 2 * x), (0, 0, 0)),
+]:
+    print(*(f"{prod(factor for x, factor in factors(layer, layers)):,.{places}f}" for layers, places in zip((1, 2, 10), digits)))
+residual = [factor for x, factor in factors(lambda x: x + sigmoid(x), 10)]
+assert residual == sorted(residual, reverse=True) and residual[-1] > 1
+show("with a residual connection", [residual[0], prod(residual)])
 show("largest slope of sigmoid", [sigmoid(0) * (1 - sigmoid(0))], digits=2)
 
-# Section 11: the hidden layer for the cases [1, 0] and [1, 1], the slopes of its sums, and the
+# Section 13: the hidden layer for the cases [1, 0] and [1, 1], the slopes of its sums, and the
 # sums of the slopes of its numbers.
 batch = [([1, 0], 1), ([1, 1], 0)]
 for row in START[0]:
@@ -159,13 +182,13 @@ for x, y in batch:
     show("row of S", forward(*START, x)[0])
 each = [nudged_slopes(*START, x, y) for x, y in batch]
 for slopes in each:
-    show("row of G", [slopes[0][2], slopes[1][2]])
+    show("row of G", [slopes[0][2], slopes[1][2]], digits=5)
 total = [[a + b for a, b in zip(each[0][row], each[1][row])] for row in (0, 1)]
 for row in total:
     show("row of the slopes of W", row[:2])
 show("slopes of b", [row[2] for row in total])
 
-# Section 11: softmax with cross-entropy, for the logits [2, 1, 0] and the second class.
+# Section 13: softmax with cross-entropy, for the logits [2, 1, 0] and the second class.
 def class_loss(logits):
     return -log(exp(logits[1]) / sum(exp(logit) for logit in logits))
 logits, wanted, size = [2, 1, 0], [0, 1, 0], 1e-6
@@ -177,11 +200,13 @@ slopes = [(class_loss([v + size * (i == k) for k, v in enumerate(logits)])
 show("slopes", slopes)
 assert all(abs(slope - (p - y)) < 1e-6 for slope, p, y in zip(slopes, chances, wanted))
 
-# Section 12: the questions.
+# Section 14: the questions.
 for label, slopes in zip(("hidden one", "hidden two", "output"), nudged_slopes(*START, [0, 0], 0)):
     show(label, slopes)
 show("sure and wrong", [0.9, 1 - 0.9, -log(1 - 0.9)])
 show("one number in two places", [0.3, 0.1, 0.5 * 0.3 + -2 * 0.1], digits=2)
-show("always 0.5", [-log(0.5)], digits=2)
+show("25% yes", [-0.25, 0.25, 0.75], digits=2)
+show("cost of ignoring the inputs", [cost_of_ignoring(0.25)])
+show("rounded", [cost_of_ignoring(0.25)], digits=2)
 for shape in (32, 10), (4, 10), (32, 4):
     print("shape", shape)

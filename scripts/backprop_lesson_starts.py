@@ -1,7 +1,6 @@
 # Counts how many random starts learn the lamp of the backpropagation lesson (section 10), and
 # at which loss the others end. audit_lesson_code.mjs runs this and compares the lesson with
 # what it prints. It takes a few seconds.
-from collections import Counter
 from math import exp, log
 from random import Random
 
@@ -53,6 +52,10 @@ for neurons in 1, 2, 4, 8:
     if neurons == 2:
         stuck = [network for network in networks if not learned(network)]
         print("stuck", len(stuck), "with a silent neuron", sum(silent(network) for network in stuck))
-        for loss, count in sorted(Counter(f"{average_loss(network):.2f}" for network in stuck).items(), reverse=True):
-            print(loss, count)
-        print("learned after 8,000 more rounds", sum(learned(learn(*network, 8000)) for network in stuck))
+        levels = {}  # how many starts end at each loss, and the answers of the first one
+        for network in stuck:
+            levels.setdefault(f"{average_loss(network):.2f}", []).append(network)
+        for loss, group in sorted(levels.items(), reverse=True):
+            print(loss, len(group), *(f"{answer(*group[0], x1, x2):.3f}" for x1, x2, y in CASES))
+        assert not any(learned(learn(*network, 8000)) for network in stuck)
+        print("none learned in 8,000 more rounds")

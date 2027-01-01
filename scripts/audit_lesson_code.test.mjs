@@ -199,17 +199,23 @@ test("other start numbers in backprop_lesson_numbers.py no longer fit the backpr
   assert.match(numbers(other), /One step of learning.*0, 1, 0\.622, 0\.933/u);
 });
 
+/** What a program prints after the given changes, each of which must find its text once. */
+const printed = (source, ...changes) => {
+  const input = changes.reduce((program, [from, to]) => {
+    assert.equal(program.split(from).length, 2, `“${from}” stands once in the program`);
+    return program.replace(from, to);
+  }, source);
+  const { status, stdout, stderr } = spawnSync("python3", ["-I", "-"], { input, encoding: "utf8" });
+  assert.equal(status, 0, stderr);
+  return stdout;
+};
+
 test("the changes that the backpropagation lesson suggests do to lamp.py what it says", () => {
   const source = readFileSync(new URL("../notes/part-07-deep-learning/01-neural-networks-and-backprop.md", import.meta.url), "utf8");
   const [, lamp] = source.match(/^```python\n(# lamp\.py[\s\S]*?)^```$/mu);
   /** What the program prints after the given changes: the cells of each line, by its first word. */
   const lines = (...changes) => {
-    const input = changes.reduce((program, [from, to]) => {
-      assert.equal(program.split(from).length, 2, `“${from}” stands once in lamp.py`);
-      return program.replace(from, to);
-    }, lamp);
-    const { status, stdout, stderr } = spawnSync("python3", ["-I", "-"], { input, encoding: "utf8" });
-    assert.equal(status, 0, stderr);
+    const stdout = printed(lamp, ...changes);
     return new Map(stdout.trimEnd().split("\n").map((line) => [line.slice(0, 12).trim(), line.slice(12).trim().split(/\s+/u)]));
   };
   const rate = (number) => ["- 0.5 * sum", `- ${number} * sum`];
@@ -222,7 +228,10 @@ test("the changes that the backpropagation lesson suggests do to lamp.py what it
   const large = lines(rate(3));
   assert.deepEqual([large.get("0"), large.get("1")].map((cells) => cells.at(-1)), ["0.684", "0.944"]);
   assert.deepEqual(large.get("2000"), [...same("0.500"), "0.693"]);
-  const equal = lines(["[1, 1, 1] + [2, 1, -0.5] + [0.5, -1, 0]", "[0.5, 0.5, 0] * 3"]);
+  assert.equal(large.get("v1 v2 c").at(-1), "0.000");
+  const [, start] = source.match(/Set `START` in `lamp\.py` to\s+`([^`]+)`/u);
+  const equal = lines(["[1, 1, 1] + [2, 1, -0.5] + [0.5, -1, 0]", start]);
+  assert.deepEqual(equal.get("largest gap"), ["0.000"]);
   assert.deepEqual(equal.get("2000"), [...same("0.500"), "0.693"]);
   assert.deepEqual(equal.get("w11 w12 b1"), equal.get("w21 w22 b2"));
   const mistake = lines(["numbers[7] if", "numbers[6] if"]);
@@ -230,4 +239,21 @@ test("the changes that the backpropagation lesson suggests do to lamp.py what it
   assert.deepEqual(wrong, ["w21", "b2"]);
   assert.deepEqual(mistake.get("largest gap"), ["0.934"]);
   assert.ok(mistake.get("2000").slice(0, 4).every((p) => Math.abs(p - 0.5) < 0.01));
+});
+
+test("the arrows of the way back in the backpropagation lesson carry the slopes that lamp.py prints", () => {
+  const source = readFileSync(new URL("../notes/part-07-deep-learning/01-neural-networks-and-backprop.md", import.meta.url), "utf8");
+  const [, lamp] = source.match(/^```python\n(# lamp\.py[\s\S]*?)^```$/mu);
+  const arrows = [...source.matchAll(/-->\|"(\S+): (−?)([\d.]+)"\|/gu)].map(([, name, minus, size]) => [name, Number(size) * (minus ? -1 : 1)]);
+  const slope = (name) => Number(printed(lamp).match(new RegExp(`^${name} +\\S+ +(\\S+)`, "mu"))[1]);
+  // ReLU changes nothing here, so h₁ and h₂ have the slopes of the biases behind them, and z has that of c.
+  assert.deepEqual(new Map(arrows), new Map([["z", slope("c")], ["h₁", slope("b1")], ["h₂", slope("b2")],
+    ["w₁₁", slope("w11")], ["w₁₂", slope("w12")], ["w₂₁", slope("w21")], ["w₂₂", slope("w22")]]));
+});
+
+test("the change that the backpropagation lesson suggests for ledger.py gives the slopes of another case", () => {
+  const source = readFileSync(new URL("../notes/part-07-deep-learning/01-neural-networks-and-backprop.md", import.meta.url), "utf8");
+  const [, ledger] = source.match(/^```python\n(# ledger\.py[\s\S]*?)^```$/mu);
+  const [, from, to] = source.match(/change\s+`(loss\(.*?\))`\s+to\s+`(loss\(.*?\))`/u);
+  assert.match(printed(ledger, [from, to]), /^0\.000 -0\.189 -0\.189 0\.000 0\.378 0\.378 -0\.755 -0\.189 -0\.378$/mu);
 });
