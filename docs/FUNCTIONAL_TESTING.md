@@ -3837,7 +3837,7 @@ with `storage-blocked`, all on the first attempt with no retries.
 Against main (d4a69cd), under the default Classic scheduler:
 
 - A card with a 10-day interval, last reviewed a day ago and due in nine
-  days, was graded Good in three Extra practice ("Crunch weak cards") passes
+  days, was graded Good in three Extra practice passes
   a minute apart. Its interval went to 25, 62.5 and 156.25 days, its
   repetitions to 5, 6 and 7, and it counted as Mastered. An early Hard gave
   12 days with ease 2.35, and an early Easy 32.5 days with ease 2.65.
@@ -3906,8 +3906,8 @@ How each is now checked:
   round trip, and an older one restores without one. Main drops both.
 - `audit:review` runs Extra practice by keyboard only on a fresh 393×852
   profile. It holds a 10-day card reviewed yesterday and a 30-day Mastered
-  card, both on a Part 05 lecture; the audit presses Enter on Crunch weak
-  cards, then Space, then 3. It checks that:
+  card, both on a Part 05 lecture; the audit presses Enter on Extra
+  practice, then Space, then 3. It checks that:
   - the notice reads the new text, here under Classic and in the main flow
     under FSRS, and fits the 393 px layout viewport;
   - the buttons read "10 days" for the 10-day card and "1 mo" for the 30-day
@@ -5255,6 +5255,24 @@ next, at 320×568 with normal text as well;
 `LUMEN_PHONE_AI_UI_CASES=chat-fit npm run audit:phone-ai-ui` checks both.
 
 **A learner's documents have one name and one count.** The notebook counted
-archived documents that its list leaves out. `audit:navigation` reads the name
-and the count in the notebook, the library and the reader, and
-`src/lib/radioKeys.test.mjs` covers the arrow keys in groups of options.
+archived documents that its list leaves out, and the library without a filter
+listed them as well. Now they leave the lists and the counts of documents on
+Home, in the notebook and in the library, until a search or the archive shows
+them. `audit:navigation` reads the name and the count on these screens and in
+the reader, and `src/lib/radioKeys.test.mjs` covers the arrow keys in groups of
+options.
+
+**The editor closes where you were reading.** After closing it half-way down a
+lecture, the next Tab went back to the top of the page, and its preview had no
+button to close it. `audit:navigation` closes both by keyboard.
+
+**What is done or gone stays so.** A finished lecture still named the minutes
+left, a reset one was "Done" again with the next scroll, and a deck that started
+over kept the search and the archive of the old one, which hid its first card.
+`audit:navigation` goes through all three. An unchanged question about a lecture
+was kept as if the learner had written it; `audit:ai-ui` asks about a second
+lecture and about an excerpt after it.
+
+**Markdown's two lowest headings are 12px at least.** In a card, and in a
+document at the smallest text size, they went down to 8px. `audit:navigation`
+opens both with such headings.

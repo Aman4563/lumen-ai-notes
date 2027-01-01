@@ -27,7 +27,7 @@ const kindsIn = (documents) => {
     [overviews, "part overview"],
     [builtin.length - inParts.length, "guide"],
   ].filter(([count]) => count > 0).map(([count, one]) => plural(count, one));
-  if (documents.length > builtin.length) kinds.push(`${documents.length - builtin.length} of your own`);
+  if (documents.length > builtin.length) kinds.push(`${documents.length - builtin.length} in ${SCOPES.uploads}`);
   return [kinds.slice(0, -1).join(", "), kinds.at(-1)].filter(Boolean).join(" and ");
 };
 

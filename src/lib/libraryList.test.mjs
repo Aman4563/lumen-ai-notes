@@ -20,9 +20,9 @@ test("the count of the whole library says what is in it", () => {
   assert.equal(count(builtins), "143 documents: 116 chapters, 23 part overviews and 4 guides");
 });
 
-test("a learner's own documents are counted apart, also the archived ones", () => {
-  assert.equal(count([...builtins, own("one"), own("two", { archived: true })]), "145 documents: 116 chapters, 23 part overviews, 4 guides and 2 of your own");
-  assert.equal(count([...builtins, own("one")]), "144 documents: 116 chapters, 23 part overviews, 4 guides and 1 of your own");
+test("a learner's own documents are counted apart, under their one name", () => {
+  assert.equal(count([...builtins, own("one"), own("two")]), "145 documents: 116 chapters, 23 part overviews, 4 guides and 2 in My documents");
+  assert.equal(count([...builtins, own("one")]), "144 documents: 116 chapters, 23 part overviews, 4 guides and 1 in My documents");
 });
 
 test("a filter is named beside the number it leaves", () => {

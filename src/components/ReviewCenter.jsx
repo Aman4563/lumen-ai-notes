@@ -906,10 +906,15 @@ export default function ReviewCenter({
   };
 
   // Without a card, archived ones included, one start stands in place of the
-  // queue and its figures. The button that made the first card goes with it.
+  // queue and its figures. The button that made the first card goes with it,
+  // and what was looked for in the old deck would hide that card.
   const noCards = profile.reviewItems.length === 0;
   const hadNoCardsRef = useRef(noCards);
   useEffect(() => {
+    if (noCards) {
+      setShowArchived(false);
+      setDeckQuery("");
+    }
     const first = hadNoCardsRef.current && !noCards;
     hadNoCardsRef.current = noCards;
     if (!first) return undefined;

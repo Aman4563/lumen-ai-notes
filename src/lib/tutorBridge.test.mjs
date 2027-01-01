@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MISTAKE_WALKTHROUGH_LEAD, TUTOR_BRIDGE_PROMPT_CHARS, assessmentMissesRequest, lectureTutorRequest, mistakeTutorRequest } from "./tutorBridge.js";
+import { MISTAKE_WALKTHROUGH_LEAD, TUTOR_BRIDGE_PROMPT_CHARS, assessmentMissesRequest, isLectureQuestion, lectureTutorRequest, mistakeTutorRequest } from "./tutorBridge.js";
 
 test("a mistake opens as a Socratic walk-through with clipped fields", () => {
   const request = mistakeTutorRequest({
@@ -73,4 +73,14 @@ test("a lecture opens as one Explain question that names it", () => {
   const long = lectureTutorRequest({ id: "custom/long.md", title: "word ".repeat(600) });
   assert.match(long.prompt, /^Explain the main ideas of the lecture “word .*…”\.$/);
   assert.ok(long.prompt.length <= TUTOR_BRIDGE_PROMPT_CHARS && long.retrievalQuery.length <= 300, `a long title makes a prompt of ${long.prompt.length} characters`);
+});
+
+test("a lecture's question counts as prepared only while nobody has changed it", () => {
+  for (const title of ["Chapter 2 — Regularization", "word ".repeat(600), "Notes [draft] (1)"]) {
+    assert.equal(isLectureQuestion(lectureTutorRequest({ id: "one", title }).prompt), true, title.slice(0, 40));
+  }
+  const { prompt } = lectureTutorRequest({ id: "one", title: "Regularization" });
+  for (const own of ["", "What is a prior?", `${prompt} Keep it short.`, `Please: ${prompt}`, `${prompt}\n\nAnd “dropout”.`, `${prompt.slice(0, -1)} and of “Dropout”.`, prompt.replace("Explain", "Compare")]) {
+    assert.equal(isLectureQuestion(own), false, own);
+  }
 });

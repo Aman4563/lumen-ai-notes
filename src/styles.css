@@ -255,8 +255,13 @@ textarea {
 /* As small as a browser makes them, but never under 12px. */
 small,
 sub,
-sup {
+sup,
+h5 {
   font-size: max(0.75rem, 0.83em);
+}
+
+h6 {
+  font-size: max(0.75rem, 0.67em);
 }
 
 button,
@@ -6109,7 +6114,7 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   font-size: 0.75rem;
 }
 
-.preview-banner > div { display: flex; gap: 7px; }
+.preview-banner > div { display: flex; flex-wrap: wrap; gap: 7px; }
 
 /* Teaching mode */
 
@@ -6499,7 +6504,7 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   .board-view { height: calc(100dvh - 58px - env(safe-area-inset-top)); }
 
   .reader-toolbar { padding: 5px 8px 5px 13px; }
-  /* Phone crumb: "Part 1 · Chapter 1" above "45% · ~6 min left" so both fit. */
+  /* Phone crumb: "Part 1 · Chapter 1" above "45% read · ~6 min left" so both fit. */
   .reader-crumb { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
   .reader-crumb > span { max-width: 100%; font-size: 0.75rem; text-wrap: balance; }
   .reader-crumb-progress { max-width: 100%; flex-wrap: wrap; gap: 1px 6px; }
@@ -6509,8 +6514,8 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   .desktop-action { display: none; }
 
   .reader-layout { --reader-text: calc(1.0625rem * var(--font-scale, 1)); --reader-end-space: calc(115px + env(safe-area-inset-bottom)); padding: 32px 17px var(--reader-end-space); }
-  /* Every tool stays visible: the row wraps instead of scrolling Whiteboard
-     and Actions off-screen with no cue. */
+  /* Every tool stays visible: the row wraps instead of scrolling Actions
+     off-screen with no cue. */
   .document-tools { flex-wrap: wrap; gap: 4px 2px; }
   .document-tools .text-button { flex: 0 0 auto; }
 

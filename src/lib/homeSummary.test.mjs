@@ -53,6 +53,8 @@ test("index pages and guides are not lectures to complete", () => {
 test("a note or a bookmark alone brings the pulse back", () => {
   assert.deepEqual(studyPulse({ personalNotes: { "one-a": "Mean of the squares", "one-b": "  \n" } }, documents), { completed: 0, percent: 0, notes: 1, bookmarks: 0, any: true });
   assert.deepEqual(studyPulse({ bookmarks: ["one-a", "guide"] }, documents), { completed: 0, percent: 0, notes: 0, bookmarks: 2, any: true });
+  // An archived document leaves this count too, as it leaves every list.
+  assert.deepEqual(studyPulse({ bookmarks: ["one-a", "put-away"] }, [...documents, { id: "put-away", source: "custom", archived: true }]), { completed: 0, percent: 0, notes: 0, bookmarks: 1, any: true });
 });
 
 test("review work is any card or mistake, archived and corrected ones too", () => {

@@ -4399,9 +4399,12 @@ try {
     // whole lecture, through the same bridge: its name and its text, no send.
     const sentBeforeLecture = calls.respond.length;
     await setComposerPrompt(page, "");
-    const askAboutLecture = async () => {
-      await page.evaluate((route) => { location.hash = route; }, `#/read/${encodeURIComponent(starterChapter.id)}`);
-      await page.waitForSelector(".reader-view .markdown-body h1", { timeout: 10_000 });
+    const openLectureToAsk = async (lecture = starterChapter) => {
+      await page.evaluate((route) => { location.hash = route; }, `#/read/${encodeURIComponent(lecture.id)}`);
+      await page.waitForFunction((title) => document.querySelector(".reader-view .markdown-body h1")?.textContent.trim() === title, { timeout: 10_000 }, lecture.title);
+    };
+    const askAboutLecture = async (lecture = starterChapter) => {
+      await openLectureToAsk(lecture);
       await clickByText(page, ".document-tools button", "Ask AI");
       await page.waitForSelector(".ai-tutor__connection--ready", { timeout: 10_000 });
     };
@@ -4422,6 +4425,29 @@ try {
     await page.waitForSelector(".ai-tutor__prefill-confirm", { timeout: 5_000 });
     await clickByText(page, ".ai-tutor__prefill-confirm button", "Replace draft");
     assert.equal((await composerState()).value, lectureQuestion, "Replace draft did not apply the lecture's question");
+    // Nobody has changed that question, so another lecture's takes its place,
+    // and so does an excerpt: neither is called the learner's own.
+    const nextChapter = documents.find((document) => document.partNumber === 1 && !document.isIndex && document.id !== starterChapter.id);
+    await askAboutLecture(nextChapter);
+    await page.waitForFunction((title) => document.querySelector(".ai-tutor__composer textarea")?.value === `Explain the main ideas of the lecture “${title}”.`, { timeout: 5_000 }, nextChapter.title)
+      .catch(() => assert.fail("an unchanged question about another lecture was kept as the learner's own"));
+    assert.equal(await page.$(".ai-tutor__prefill-confirm"), null, "an unchanged question about another lecture asked to be replaced");
+    await openLectureToAsk();
+    await page.evaluate(() => {
+      const paragraph = [...document.querySelectorAll(".reader-view .markdown-body p")].find((node) => node.textContent.trim().length > 80);
+      paragraph.scrollIntoView({ block: "center", behavior: "instant" });
+      getSelection().selectAllChildren(paragraph);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    await page.waitForSelector(".selection-toolbar", { timeout: 5_000 });
+    await clickByText(page, ".selection-toolbar button", "Ask AI");
+    await page.waitForFunction(() => document.querySelector(".ai-tutor__composer textarea")?.value.includes("Explain this excerpt"), { timeout: 10_000 });
+    const excerptState = await composerState();
+    assert.match(excerptState.value, /^Explain this excerpt from my lecture/, "an excerpt went below an unchanged question about a lecture");
+    assert.doesNotMatch(excerptState.notice, /Your unsent question was kept/, "an unchanged question about a lecture was called the learner's own");
+    await setComposerPrompt(page, "");
+    await askAboutLecture();
+    await page.waitForFunction((text) => document.querySelector(".ai-tutor__composer textarea")?.value === text, { timeout: 10_000 }, lectureQuestion);
     assert.equal(calls.respond.length, sentBeforeLecture, "Ask AI without a selection sent a request");
     await page.$eval(sendSelector, (button) => button.click());
     await page.waitForFunction(() => !document.querySelector(".ai-tutor__message--streaming") && document.querySelector(".ai-tutor__composer textarea")?.value === "", { timeout: 15_000 });

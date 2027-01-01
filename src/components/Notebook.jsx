@@ -41,6 +41,7 @@ export default function NotebookView({ profile, allDocuments, customDocuments, o
   const annotated = Object.entries(profile.personalNotes).filter(([, note]) => note.trim()).map(([id, note]) => ({ doc: allDocuments.find((item) => item.id === id), note })).filter((item) => item.doc);
   const edited = Object.keys(profile.edits).map((id) => allDocuments.find((item) => item.id === id)).filter(Boolean);
   const bookmarked = profile.bookmarks.map((id) => allDocuments.find((item) => item.id === id)).filter(Boolean);
+  const bookmarkedInUse = bookmarked.filter((doc) => !doc.archived);
   const normalizedQuery = notebookQuery.trim().toLocaleLowerCase();
   const matches = (...values) => !normalizedQuery || values.some((value) => String(value || "").toLocaleLowerCase().includes(normalizedQuery));
   const [collectionFilter, setCollectionFilter] = useState("all");
@@ -75,7 +76,7 @@ export default function NotebookView({ profile, allDocuments, customDocuments, o
   const visibleAnnotated = annotated.filter(({ doc, note }) => matches(doc.title, doc.partTitle, note));
   const visibleClippings = profile.clippings.filter((clip) => { const doc = allDocuments.find((item) => item.id === clip.documentId); return matches(doc?.title, clip.text, clip.note); });
   const visibleAnnotations = profile.annotations.filter((annotation) => { const doc = allDocuments.find((item) => item.id === annotation.documentId); return (annotationPurpose === "all" || annotation.purpose === annotationPurpose) && matches(doc?.title, annotation.quote, annotation.comment, annotation.tags?.join(" "), annotation.purpose); });
-  const visibleBookmarked = bookmarked.filter((doc) => matches(doc.title, doc.partTitle, doc.description));
+  const visibleBookmarked = (normalizedQuery ? bookmarked : bookmarkedInUse).filter((doc) => matches(doc.title, doc.partTitle, doc.description));
   const visibleMistakes = normalizedQuery ? (profile.mistakes || []).filter((mistake) => matches(mistake.prompt, mistake.expected, mistake.correction, (mistake.tags || []).join(" "))) : [];
   const visibleCount = visibleCustom.length + visibleAnnotated.length + visibleClippings.length + visibleAnnotations.length + visibleBookmarked.length + visibleMistakes.length;
   const uploadRef = useRef(null);
@@ -91,7 +92,7 @@ export default function NotebookView({ profile, allDocuments, customDocuments, o
       </header>
 
       <div className="notebook-summary">
-        <div><Bookmark size={20} /><strong>{bookmarked.length}</strong><span>Bookmarks</span></div>
+        <div><Bookmark size={20} /><strong>{bookmarkedInUse.length}</strong><span>Bookmarks</span></div>
         <div><NotebookPen size={20} /><strong>{annotated.length}</strong><span>Personal notes</span></div>
         <div><FileEdit size={20} /><strong>{edited.length}</strong><span>Edited copies</span></div>
         <div><Upload size={20} /><strong>{countFor("all")}</strong><span>My documents</span></div>

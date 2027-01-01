@@ -7,7 +7,7 @@ like an ordinary app. No account or server-side database is required.
 ## What is included
 
 - all 23 curriculum parts and every built-in Markdown lecture;
-- ranked full-text search plus Part, bookmark, in-progress, guide, and upload filters;
+- ranked full-text search plus Part, bookmark, in-progress, guide, and My documents filters;
 - a responsive long-form reader with native MathML formulas, Mermaid diagrams,
   copyable code blocks, tables, external images, in-lecture find, reading progress,
   chapter navigation, sharing, link copy, completion, and Markdown export. A link
@@ -55,7 +55,7 @@ like an ordinary app. No account or server-side database is required.
 - paper, dark, and system themes plus reader width, type-size, and line-height
   controls;
 - maximum progress, exact reading position, recent history, personal notes,
-  clippings, uploads, edits, and whiteboards stored locally;
+  clippings, your documents, edits, and whiteboards stored locally;
 - optional screen wake lock while reading or drawing, persistent-storage request,
   unsaved-editor navigation protection, and automatic update notification;
 - full JSON backup/import so study data can be moved to another device; and
@@ -384,7 +384,7 @@ plus exact-query live search remain to be verified on a trusted-HTTPS physical i
 ## Back up private work
 
 Open **Settings → Export backup**. The JSON file includes progress and reading
-positions, bookmarks, clippings, annotations, edited copies, uploads,
+positions, bookmarks, clippings, annotations, edited copies, your documents,
 preferences, and complete versioned whiteboard pages/objects. Save it to Files or another location you
 control. Use **Import backup** on another Lumen installation to restore it.
 

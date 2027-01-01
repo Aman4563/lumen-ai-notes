@@ -29,7 +29,7 @@ export const documentToStandaloneHtml = ({ title, renderedHtml, sourceLabel = ""
   .code-label, .code-copy, [data-diagram-status] > .mermaid { display: none; }
   .diagram-shell::before { content: "— diagram omitted in the exported copy —"; color: #8a8272; font-style: italic; }
   .katex-html { display: none; }
-  footer.export-provenance { margin-top: 48px; padding-top: 12px; border-top: 1px solid #e2ddd2; color: #8a8272; font-size: 0.72em; }
+  footer.export-provenance { margin-top: 48px; padding-top: 12px; border-top: 1px solid #e2ddd2; color: #8a8272; font-size: 12px; }
   @media print { body { padding: 0; } }
 </style>
 </head>

@@ -91,6 +91,9 @@ export const lectureTutorRequest = ({ id, title }) => ({
   retrievalQuery: clip(title, 300),
 });
 
+/** Whether a question is that one, word for word: nobody has made it their own. */
+export const isLectureQuestion = (text) => /^Explain the main ideas of the lecture “[^“”\n]*”\.$/u.test(text);
+
 /**
  * The misses of a finished readiness check, explained: up to five, each
  * with its expected answer and the learner's own, clipped so the question

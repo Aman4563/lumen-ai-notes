@@ -519,7 +519,7 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
   const dailySession = useMemo(() => buildDailySession(sessionMinutes, { profile, documents: allDocuments }), [allDocuments, profile, sessionMinutes]);
   const mastery = useMemo(() => masteryByPart(allDocuments, profile), [allDocuments, profile]);
   const masteryLabel = (state) => PART_MASTERY_STATES.find((entry) => entry.id === state)?.label || state;
-  const recent = profile.recent.map((id) => allDocuments.find((doc) => doc.id === id)).filter(Boolean);
+  const recent = profile.recent.map((id) => allDocuments.find((doc) => doc.id === id)).filter((doc) => doc && !doc.archived);
   // One Continue target for the hero, the Continue card, the Today tile, and the plan.
   const resume = resumeTarget({ profile, documents: allDocuments });
   const resuming = resume?.action === "continue";
@@ -804,22 +804,24 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
     for (const id of removeIds) seen.delete(id);
     if (upsert.length || removeIds.length) client.updateCustom(upsert, removeIds);
   }, [customDocuments, searchIndex]);
-  // A search finds archived documents too, so "My documents" shows those as well
-  // while there is one.
+  // Archived documents stay in the Notebook: only a search finds them here, and
+  // then they are in its lists and its counts too.
+  const inUse = useMemo(() => allDocuments.filter((doc) => !doc.archived), [allDocuments]);
   const searching = Boolean(normalized);
+  const listed = searching ? allDocuments : inUse;
   const candidates = useMemo(() => selectedPart === "uploads"
-    ? customDocuments.filter((doc) => searching || !doc.archived)
+    ? listed.filter((doc) => doc.source === "custom")
     : selectedPart === "guides"
       ? guides
       : selectedPart === "bookmarks"
-        ? allDocuments.filter((doc) => profile.bookmarks.includes(doc.id))
+        ? listed.filter((doc) => profile.bookmarks.includes(doc.id))
         : selectedPart === "progress"
-          ? allDocuments.filter((doc) => (profile.progress[doc.id] || 0) > 0 && (profile.progress[doc.id] || 0) < 0.96)
+          ? listed.filter((doc) => (profile.progress[doc.id] || 0) > 0 && (profile.progress[doc.id] || 0) < 0.96)
           : selectedPart === "recent"
-            ? profile.recent.map((id) => allDocuments.find((doc) => doc.id === id)).filter(Boolean)
+            ? profile.recent.map((id) => listed.find((doc) => doc.id === id)).filter(Boolean)
           : selectedPart
-            ? allDocuments.filter((doc) => doc.partNumber === Number(selectedPart))
-            : allDocuments, [allDocuments, customDocuments, profile.bookmarks, profile.progress, profile.recent, searching, selectedPart]);
+            ? listed.filter((doc) => doc.partNumber === Number(selectedPart))
+            : listed, [listed, profile.bookmarks, profile.progress, profile.recent, selectedPart]);
   useEffect(() => {
     if (!normalized || !searchIndex || !searchClientRef.current) {
       setWorkerResults(null);
@@ -951,7 +953,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
     <div className="page library-page">
       <header className="page-title">
         <div><span className="eyebrow">All chapters and guides</span><h1>Your library</h1><p>Search every lecture, formula, method, technology, exercise, and interview prompt.</p></div>
-        <div className="library-count"><strong>{allDocuments.length}</strong><span>documents</span></div>
+        <div className="library-count"><strong>{inUse.length}</strong><span>documents</span></div>
       </header>
       <div className="library-search"><Search size={20} aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && normalized && visible.length) commitSearch(normalized); }} onBlur={(event) => { if (normalized && visible.length && !event.relatedTarget?.closest?.(".search-clear")) commitSearch(normalized); }} placeholder="Search lectures, formulas, code…" aria-label="Search library" aria-describedby="library-search-tips" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} />{normalized && !searchIndex && !searchIndexError && <span className="search-index-loading" role="status"><span className="search-index-spinner" aria-hidden="true" /><span className="visually-hidden">Loading full lecture text…</span></span>}{normalized && <button className={savedSearches.includes(normalized) ? "search-save is-active" : "search-save"} onClick={() => onSettingsChange?.({ savedSearches: savedSearches.includes(normalized) ? savedSearches.filter((entry) => entry !== normalized) : [normalized, ...savedSearches].slice(0, 20) })} aria-label={savedSearches.includes(normalized) ? "Remove this saved search" : "Save this search"} aria-pressed={savedSearches.includes(normalized)} type="button"><Star size={16} /></button>}{query && <button className="search-clear" onMouseDown={(event) => event.preventDefault()} onClick={() => setQuery("")} aria-label="Clear search" type="button"><X size={17} /></button>}</div>
       <p className={normalized ? "library-search-tips is-searching" : "library-search-tips"} id="library-search-tips">Try <code>"exact phrase"</code> <code>-word</code> to exclude, <code>title:</code> <code>part:5</code> <code>has:code</code> <code>has:formula</code>, or <code>tag:</code> for your own documents.</p>
@@ -3422,7 +3424,7 @@ export default function App() {
   };
 
   const resetApplication = async () => {
-    if (!window.confirm("Reset every local note, clipping, edit, upload, progress record, preference, and whiteboard?")) return;
+    if (!window.confirm("Reset every local note, document, clipping, edit, progress record, preference, and whiteboard?")) return;
     if (!window.confirm("This cannot be undone without an exported backup. Continue with the complete reset?")) return;
     try {
       await replaceProfileData({ profile: initialProfile }, "reset");

@@ -21,7 +21,8 @@ export const studyPulse = (profile, documents) => {
   const chapters = documents.filter(isChapter);
   const completed = chapters.filter((document) => profile?.progress?.[document.id] >= COMPLETED).length;
   const notes = Object.values(profile?.personalNotes || {}).filter((note) => String(note || "").trim()).length;
-  const bookmarks = listOf(profile?.bookmarks).length;
+  const archived = new Set(documents.filter((document) => document.archived).map((document) => document.id));
+  const bookmarks = listOf(profile?.bookmarks).filter((id) => !archived.has(id)).length;
   return {
     completed,
     percent: chapters.length ? Math.round((completed / chapters.length) * 100) : 0,

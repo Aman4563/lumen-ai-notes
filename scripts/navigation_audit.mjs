@@ -436,11 +436,11 @@ const libraryChecks = async (width) => {
   });
 
   // Archived ones are found by a search, so its count and its chip hold them;
-  // without one, "My documents" hides them.
+  // without one, no list and no count does.
   const documents = ["one", "two", "three"].map((name) => ({ id: `custom/${name}.md`, title: `My note ${name}`, raw: `# My note ${name}\n\nReinforcement learning in my own words.`, archived: name === "three" }));
   await visit(`${at}, own documents`, width, { customDocuments: documents }, async (page) => {
     await openLibraryAt(page);
-    await countSays(page, `${contentIndex.length + 3} documents: ${chapters.length} chapters, ${partPages.length} part overviews, 4 guides and 3 of your own`, `${at}: the count with own documents`);
+    await countSays(page, `${contentIndex.length + 2} documents: ${chapters.length} chapters, ${partPages.length} part overviews, 4 guides and 2 in My documents`, `${at}: the count with own documents`);
     await search(page, QUERY);
     await countSays(page, results(found(QUERY).length + 3), `${at}: the count of a search that finds own documents`);
     await pressNamed(page, ".library-facets button", "My documents 3 results");
@@ -807,6 +807,11 @@ const pressEntry = async (page, name) => {
   await page.waitForSelector(ENTRIES);
   await page.$$eval(ENTRIES, (buttons, wanted) => buttons.find((button) => button.querySelector("strong").textContent === wanted).click(), name);
 };
+// By the keyboard: the button has the focus when it goes away with its bar.
+const keyNamed = async (page, selector, name) => {
+  await page.$$eval(selector, (nodes, wanted) => nodes.find((node) => node.textContent.trim() === wanted).focus(), name);
+  await page.keyboard.press("Enter");
+};
 const focused = (page) => page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.textContent.replace(/\s+/g, " ").trim().slice(0, 60));
 const selectionHint = "To highlight or clip, select text in the lecture.";
 
@@ -854,7 +859,7 @@ const lectureChecks = async (width) => {
     await page.keyboard.press("Escape");
     await page.waitForSelector(ENTRIES, { hidden: true });
     await noSidewaysScroll(page, `${at}, the editor`);
-    await pressNamed(page, ".editor-toolbar button", "Close editor");
+    await keyNamed(page, ".editor-toolbar button", "Close editor");
     await page.waitForSelector(".markdown-editor", { hidden: true });
     await settled(page, `${at}, the editor closed`);
     same(await focused(page), "Open lecture actions", `${at}: the focus once the editor is closed`);
@@ -881,15 +886,67 @@ const lectureChecks = async (width) => {
       same(card, says, `${where}: the library card`);
       await lectureAt(page, lecture);
       same(await wordsOf(page, ".reader-crumb strong"), says, `${where}: the bar`);
-      if (progress > 0.3) await page.waitForSelector(".reading-time-left", { timeout: 5_000 });
+      const done = progress >= 0.96;
+      if (progress > 0.3 && !done) await page.waitForSelector(".reading-time-left", { timeout: 5_000 });
+      await settled(page, where);
+      same((await page.$$(".reading-time-left")).length, progress > 0.3 && !done ? 1 : 0, `${where}: how often the bar names the minutes that are left`);
       const broken = await page.$$eval(".reader-crumb strong, .reading-time-left", (nodes) => nodes.filter((node) => {
         const words = document.createRange();
         words.selectNodeContents(node);
         return words.getBoundingClientRect().width > node.getBoundingClientRect().width + 0.5 || new Set([...words.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
       }).map((node) => node.textContent));
       assert(!broken.length, `${where}: the bar cuts or breaks “${broken.join("”, “")}”`);
+      if (progress < 1) return;
+      // After a reset the bar counts from the place the page is scrolled to.
+      await pressEntry(page, "Reset progress");
+      await page.waitForFunction(() => !document.querySelector(".reader-crumb strong"), { timeout: 5_000 });
+      const read = await page.$eval(".reader-scroll", (box) => { box.scrollTop += 40; return Math.round(box.scrollTop / (box.scrollHeight - box.clientHeight) * 100); });
+      await page.waitForSelector(".reader-crumb strong", { timeout: 5_000 });
+      same(await wordsOf(page, ".reader-crumb strong"), `${read}% read`, `${where}: the bar after a reset and a scroll`);
     });
   }
+
+  // Half-way through a lecture the editor closes at the reading place, and the
+  // keyboard goes on from there, not from the top of the page.
+  await visit(`${at}, edited half-way`, width, { progress: { [lecture.id]: 0.5 }, readingPositions: { [lecture.id]: 0.5 } }, async (page) => {
+    await lectureAt(page, lecture);
+    await pressEntry(page, "Edit copy");
+    await page.waitForSelector(".markdown-editor");
+    await keyNamed(page, ".editor-toolbar button", "Close editor");
+    await page.waitForSelector(".markdown-editor", { hidden: true });
+    await settled(page, `${at}, the editor closed half-way`);
+    const place = await page.evaluate(() => {
+      const box = document.querySelector(".reader-scroll");
+      const [view, held] = [box.getBoundingClientRect(), document.activeElement.getBoundingClientRect()];
+      window.placeLeft = document.activeElement;
+      return { inText: Boolean(document.activeElement.closest(".markdown-body")), inView: held.bottom > view.top && held.top < view.bottom, far: box.scrollTop > view.height, top: box.scrollTop };
+    });
+    assert(place.inText && place.inView && place.far, `${at}: with the editor closed the focus is on ${JSON.stringify(place)}, not at the reading place`);
+    await page.keyboard.press("Tab");
+    const next = await page.evaluate(() => ({ follows: Boolean(window.placeLeft.compareDocumentPosition(document.activeElement) & Node.DOCUMENT_POSITION_FOLLOWING), top: document.querySelector(".reader-scroll").scrollTop, on: document.activeElement.textContent.trim().slice(0, 40) }));
+    assert(next.follows && next.top >= place.top - 1, `${at}: with the editor closed the next Tab goes back to “${next.on}”`);
+
+    // The preview has its own way out. Its bar stands above the lecture, so
+    // closing it leaves the reader there.
+    await pressEntry(page, "Edit copy");
+    await page.waitForSelector(".markdown-editor");
+    await page.type(".markdown-editor", "Unsaved words. ");
+    await pressNamed(page, ".editor-toolbar button", "Preview");
+    await page.waitForSelector(".preview-banner");
+    same(await wordsOf(page, ".preview-banner button"), "Back to edit | Close editor | Save", `${at}: the ways out of the preview`);
+    await noSidewaysScroll(page, `${at}, the preview`);
+    const outside = await page.$eval(".preview-banner", (bar) => [...bar.querySelectorAll("button")].filter((button) => button.scrollWidth > button.clientWidth || button.getBoundingClientRect().right > bar.getBoundingClientRect().right - 3).map((button) => button.textContent.trim()));
+    same(outside.join(" | "), "", `${at}: buttons that leave the preview's bar`);
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await keyNamed(page, ".preview-banner button", "Close editor");
+    assert(await page.$(".preview-banner"), `${at}: the preview closed although its words were to be kept`);
+    page.once("dialog", (dialog) => dialog.accept());
+    await keyNamed(page, ".preview-banner button", "Close editor");
+    await page.waitForSelector(".preview-banner", { hidden: true });
+    await settled(page, `${at}, the preview closed`);
+    same(await focused(page), "Open lecture actions", `${at}: the focus once the preview is closed`);
+    assert(!(await textOf(page, ".markdown-body")).includes("Unsaved words."), `${at}: the lecture keeps words that were discarded`);
+  });
 
   // A selection keeps its tools within one press: by mouse, finger or keyboard.
   await visit(`${at}, a selection`, width, null, async (page) => {
@@ -1053,6 +1110,26 @@ const reviewChecks = async (width) => {
   await visit(put, width, { reviewItems: [laterCard("Put away", { archived: true })] }, async (page) => {
     await openReview(page);
     same((await shown(page, [...REVIEW_TILES, ".review-start"])).join(" | "), REVIEW_TILES.join(" | "), `${put}: the figures`);
+
+    // The deck that starts over shows its first card, whatever was looked for
+    // in the one before.
+    page.on("dialog", (dialog) => dialog.accept());
+    await pressNamed(page, ".review-deck-tools button", "Archived (1)");
+    await page.type('[aria-label="Search review cards"]', "Put");
+    await page.waitForSelector(".review-deck-card");
+    await press(page, '[aria-label="Delete review card"]');
+    await page.waitForSelector(".review-start");
+    await pressNamed(page, ".review-start button", "New card");
+    await page.waitForSelector(".review-card-dialog");
+    const [front, back] = await page.$$(".review-card-dialog textarea");
+    await front.type("What is a prior?");
+    await back.type("A belief before the data.");
+    await pressNamed(page, ".review-card-dialog button", "Add to review");
+    await page.waitForSelector(".review-hero");
+    await settled(page, put);
+    same(await textOf(page, ".review-deck-heading h2"), "1 active card", `${put}, then a new one: the deck`);
+    same(await page.$eval('[aria-label="Search review cards"]', (input) => input.value), "", `${put}, then a new one: the deck's search`);
+    same((await page.$$(".review-deck-card")).length, 1, `${put}, then a new one: the cards it lists`);
   });
 
   // A small deck that Adaptive plans, one card of it not seeded yet.
@@ -1134,11 +1211,19 @@ const optionKeys = async (page, group, where) => {
 const ownDocumentChecks = async (width) => {
   const at = `The learner's own documents at ${width}px`;
   const mine = [["one", { collectionId: "k1" }], ["two", {}], ["three", { archived: true }]].map(([name, more]) => ({ id: `custom/${name}.md`, title: `Notes ${name}`, raw: `# Notes ${name}\n\nA gradient in my own words.`, ...more }));
-  await visit(at, width, { customDocuments: mine, collections: [{ id: "k1", name: "Transformers" }] }, async (page) => {
+  const [, two, three] = mine.map(({ id }) => id);
+  const study = { customDocuments: mine, collections: [{ id: "k1", name: "Transformers" }], bookmarks: [two, three], progress: { [two]: 0.4, [three]: 0.4 }, recent: [three, two] };
+  await visit(at, width, study, async (page) => {
+    // An archived one leaves each list and each count: Home's, the notebook's
+    // and the library's.
+    const home = await textOf(page, ".dashboard-page");
+    assert(home.includes("Notes two") && !home.includes("Notes three"), `${at}: Home's recent lectures don't hold the one in use, or hold the archived one`);
+    assert(/Bookmarks\s*1(?!\d)/.test(home), `${at}: Home counts an archived bookmark`);
     await page.evaluate(() => { location.hash = "#/notebook"; });
     await page.waitForSelector(".notebook-document-row");
     const tiles = await page.$$eval(".notebook-summary > div", (nodes) => nodes.map((node) => `${node.querySelector("span").textContent} ${node.querySelector("strong").textContent}`));
     assert(tiles.includes("My documents 2"), `${at}: the notebook counts ${tiles.join(", ")}, its list holds 2`);
+    assert(tiles.includes("Bookmarks 1"), `${at}: the notebook counts ${tiles.join(", ")}, with one bookmark archived`);
     assert((await page.$$eval(".notebook-section h2", (nodes) => nodes.map((node) => node.textContent))).includes("My documents"), `${at}: their list in the notebook has another name`);
     const field = await page.$eval(".notebook-search input", (input) => ({ shows: input.placeholder, name: input.getAttribute("aria-label"), whole: input.scrollWidth <= input.clientWidth }));
     same(`${field.shows} | ${field.name} | ${field.whole}`, "Search the notebook… | Search notebook | true", `${at}: the notebook's search field`);
@@ -1151,12 +1236,38 @@ const ownDocumentChecks = async (width) => {
     await noSidewaysScroll(page, at);
 
     await openLibraryAt(page);
-    await pressNamed(page, ".filter-row button", "My documents");
-    await countSays(page, "2 documents in My documents", `${at}: the library's count`);
+    same(await textOf(page, ".library-count strong"), String(contentIndex.length + 2), `${at}: the number above the library`);
+    for (const [filter, says] of [["Bookmarks", "1 document in your bookmarks"], ["In progress", "1 document in your lectures in progress"], ["Recent", "1 document in your recent lectures"], ["My documents", "2 documents in My documents"]]) {
+      await pressNamed(page, ".filter-row button", filter);
+      await countSays(page, says, `${at}: the library's count under ${filter}`);
+    }
     await page.evaluate((hash) => { location.hash = hash; }, routeOf("custom/two.md"));
     await page.waitForFunction(() => document.querySelector(".markdown-body h1")?.textContent.includes("Notes two"));
     same(await wordsOf(page, ".part-pill"), "My document", `${at}: what the reader calls one`);
     same(await wordsOf(page, ".reader-crumb > span"), "My documents", `${at}: the reader's bar`);
+  });
+};
+
+// Markdown's two lowest headings, in a learner's own card and document, at the
+// smallest text size.
+const lowHeadingChecks = async (width) => {
+  const at = `The lowest headings at ${width}px`;
+  const text = "##### a\n\n###### b with `code`\n\nA sentence.";
+  const own = { id: "custom/low.md", title: "Low", raw: `# Low\n\n${text}` };
+  const headings = (within) => ["h5", "h6", "h6 code"].map((name) => `${within} ${name}`);
+  await visit(at, width, { settings: { fontScale: 0.85 }, customDocuments: [own], reviewItems: [createReviewItem({ front: `Which one?\n\n${text}`, back: text })] }, async (page) => {
+    await page.evaluate((hash) => { location.hash = hash; }, routeOf(own.id));
+    await page.waitForSelector(".markdown-body h6");
+    same(await page.$eval(".reader-layout", (node) => node.style.getPropertyValue("--font-scale")), "0.85", `${at}: the text size`);
+    await readableSize(page, `${at}, a document`, headings(".markdown-body"));
+    await openReview(page);
+    await page.waitForSelector(".review-deck-card h6");
+    await readableSize(page, `${at}, the deck`, [...headings(".review-card-copy > .review-markdown:first-child"), ...headings(".review-deck-answer")]);
+    await pressNamed(page, ".review-hero button", "Start review");
+    await page.waitForSelector(".review-reveal");
+    await press(page, ".review-reveal");
+    await page.waitForSelector(".review-answer h6");
+    await readableSize(page, `${at}, a session`, [...headings(".review-question"), ...headings(".review-answer")]);
   });
 };
 
@@ -1179,6 +1290,7 @@ try {
     await reviewChecks(width);
     await mistakeListChecks(width);
     await ownDocumentChecks(width);
+    await lowHeadingChecks(width);
     await listenKeyChecks(width);
   }
   for (const width of [390, 1440]) {
