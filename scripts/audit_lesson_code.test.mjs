@@ -170,6 +170,17 @@ test("a file with the name of no lesson is reported", () => {
   assert.match(stderr, /README\.md has the name of no lesson in the list/u);
 });
 
+test("other start numbers in backprop_lesson_numbers.py no longer fit the backpropagation lesson", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const source = read("../notes/part-07-deep-learning/01-neural-networks-and-backprop.md");
+  const text = read("backprop_lesson_numbers.py");
+  const numbers = (program) => lessonProblems(source, { programs: [{ text: program, sections: ["A lamp that one neuron can't control", "One step of learning"] }] }).join("\n");
+  const other = text.replace("START = [[1, 0.5, 0]", "START = [[1, 0.7, 0]");
+  assert.notEqual(other, text);
+  assert.doesNotMatch(numbers(text), /0\.568|1\.5\b/u);
+  assert.match(numbers(other), /One step of learning.*0, 1, 0\.378, 0\.568/u);
+});
+
 test("the changes that the backpropagation lesson suggests do to lamp.py what it says", () => {
   const source = readFileSync(new URL("../notes/part-07-deep-learning/01-neural-networks-and-backprop.md", import.meta.url), "utf8");
   const [, lamp] = source.match(/^```python\n(# lamp\.py[\s\S]*?)^```$/mu);
