@@ -188,9 +188,9 @@ A ranking system rarely maximizes only relevance. One scalarized objective could
 be:
 
 > **Scalarized utility**  
-> J = w<sub>r</sub> · relevance + w<sub>q</sub> · quality
-> + w<sub>d</sub> · diversity − w<sub>h</sub> · harm
-> − w<sub>c</sub> · cost
+> J = w<sub>r</sub> · relevance + w<sub>q</sub> · quality +
+> w<sub>d</sub> · diversity − w<sub>h</sub> · harm −
+> w<sub>c</sub> · cost
 
 Here each `w` is a chosen weight expressing the relative value of that term.
 

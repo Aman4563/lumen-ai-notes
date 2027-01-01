@@ -91,9 +91,9 @@ Imagine repeatedly sampling a training dataset <math display="inline" xmlns="htt
 
 > **Bias–variance decomposition for squared error**  
 > E<sub>D,ε</sub>[(Y − f̂<sub>D</sub>(x))²]
-> = (f*(x) − E<sub>D</sub>[f̂<sub>D</sub>(x)])²
-> + E<sub>D</sub>[(f̂<sub>D</sub>(x) − E<sub>D</sub>[f̂<sub>D</sub>(x)])²]
-> + σ²  
+> = (f*(x) − E<sub>D</sub>[f̂<sub>D</sub>(x)])² +
+> E<sub>D</sub>[(f̂<sub>D</sub>(x) − E<sub>D</sub>[f̂<sub>D</sub>(x)])²] +
+> σ²  
 > = bias² + variance + irreducible noise
 
 ### Intuition

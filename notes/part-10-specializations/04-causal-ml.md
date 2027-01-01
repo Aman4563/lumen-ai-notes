@@ -84,9 +84,9 @@ weighting, not propensity accuracy alone.
 
 Combines outcome and propensity:
 
-> τ̂ = average [μ̂₁(X) − μ̂₀(X)
-> + T(Y−μ̂₁(X))/ê(X)
-> − (1−T)(Y−μ̂₀(X))/(1−ê(X))]
+> τ̂ = average [μ̂₁(X) − μ̂₀(X) +
+> T(Y−μ̂₁(X))/ê(X) −
+> (1−T)(Y−μ̂₀(X))/(1−ê(X))]
 
 Consistent if either nuisance outcome or propensity model correct under assumptions
 (and regularity), hence doubly robust—not immune to confounding/positivity/both bad.

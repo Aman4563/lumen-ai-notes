@@ -123,8 +123,8 @@ scale matters.
 Train with condition sometimes dropped, producing conditional and unconditional
 noise predictions. Combine:
 
-> ε<sub>guided</sub> = ε<sub>uncond</sub>
-> + s(ε<sub>cond</sub> − ε<sub>uncond</sub>)
+> ε<sub>guided</sub> = ε<sub>uncond</sub> +
+> s(ε<sub>cond</sub> − ε<sub>uncond</sub>)
 
 Higher guidance s improves prompt adherence but can reduce diversity/saturate/artifact.
 
