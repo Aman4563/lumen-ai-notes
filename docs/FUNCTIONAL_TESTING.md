@@ -5065,9 +5065,9 @@ in a backup, and ended by a reset, a restore or a deletion. In Chrome,
 the start, in the middle of a visit, and together with the reserve store, at 390
 and 1440 px; and at 1440 px a line undone while its save hangs, a board left
 meanwhile, the board of a note not stored yet, a deletion neither store took,
-two texts of one note, notes and a drawing stored one after the other, a second
-failure in one visit, a drawing neither store took (in a backup made over its
-board and after leaving it), such a drawing with a sync file, a restore and a
+two texts of one note, notes and a drawing stored one after the other, words typed
+while a slow save runs, a second failure in one visit, a drawing neither store
+took (in a backup made over its board and after leaving it), such a drawing with a sync file, a restore and a
 reset, and a sync file imported right after a failure. `audit:sync` deletes a document while something else is
 changed.
 

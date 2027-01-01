@@ -1446,7 +1446,7 @@ export default function App() {
         .then((committedValue) => {
           if (!committedValue) return;
           const committed = normalizeProfile(committedValue);
-          if (!boardsToDelete.current.size) allSaved();
+          if (!boardsToDelete.current.size && profileRef.current === localSnapshot) allSaved();
           const current = profileRef.current;
           profileBaseRef.current = committed;
           signalProfileSyncRef.current(committed);
@@ -1469,6 +1469,9 @@ export default function App() {
         .then(async () => {
           if (profileReplacementRef.current) return;
           await deleteBoards();
+          // What was changed during this save is not stored yet. The next save,
+          // which is due already, says when it is.
+          if (profileRef.current !== profileBaseRef.current) return;
           allSaved();
           tellTwoTexts(savedAgain);
           if (sequence === saveSequence.current && profileRef.current === profileBaseRef.current) setSaveStatus("saved");

@@ -1033,12 +1033,15 @@ const NARROW = { width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, 
 // sessionStorage carries the first across a reload. A failing database refuses
 // to open and aborts every transaction; one that "hangs" takes every write and
 // never answers. `keeps` names a record whose deletion is undone, `refuses` one
-// that is never stored, and with `reads` "hang" no read is answered. The audit
+// that is never stored, and with `reads` "hang" no read is answered. `slow` is
+// how many milliseconds the next write takes, and `stored` holds each record as
+// the last finished write left it: a read would wait for the writes before it.
+// The audit
 // itself reads and writes through the browser's own functions, whatever the
 // page is told.
 const installDatabaseFailure = () => {
   if (location.protocol === "about:") return; // the blank page between two routes has no storage
-  const audit = { database: sessionStorage.getItem("lumen-audit-database") || "works", reserve: "works", keeps: "", refuses: "", reads: "work", hung: 0, open: IDBFactory.prototype.open, transaction: IDBDatabase.prototype.transaction };
+  const audit = { database: sessionStorage.getItem("lumen-audit-database") || "works", reserve: "works", keeps: "", refuses: "", reads: "work", slow: 0, stored: {}, hung: 0, open: IDBFactory.prototype.open, transaction: IDBDatabase.prototype.transaction };
   window.__lumenAudit = audit;
   IDBFactory.prototype.open = function open(name, ...rest) {
     if (audit.database === "fails" && name === "lumen-ai-notes") throw new DOMException("Internal error opening backing store for indexedDB.open.", "UnknownError");
@@ -1063,6 +1066,14 @@ const installDatabaseFailure = () => {
   const { put } = IDBObjectStore.prototype;
   IDBObjectStore.prototype.put = function refused(value, key) {
     if (audit.refuses && audit.refuses === key) queueMicrotask(() => { try { this.transaction.abort(); } catch { /* already finished */ } });
+    if (this.transaction.db.name === "lumen-ai-notes") {
+      this.transaction.addEventListener("complete", () => { audit.stored[key] = value; });
+      // A transaction stays open as long as something is asked of it.
+      const end = performance.now() + audit.slow;
+      const ask = () => { if (performance.now() < end) this.count().onsuccess = ask; };
+      if (audit.slow) ask();
+      audit.slow = 0;
+    }
     return put.call(this, value, key);
   };
   const { setItem } = Storage.prototype;
@@ -1694,6 +1705,40 @@ const savedWhileDrawingFlows = async ({ page, open }) => {
   assert.equal((await pollValue(() => boardIn(page, BOARD_DOCUMENT), (ids) => ids.length === 2)).length, 2);
 };
 
+// The stores work again, but slowly, and the learner types on while the note is
+// being saved. When the learner is told that the changes are saved, the store
+// has every word.
+const typingDuringSaveFlows = async ({ page, open }) => {
+  await storeWork(page, open);
+  await openNote(page, open);
+  await databaseWorks(page, false, false);
+  await typeAfterNote(page, " Typed while it failed.");
+  await toastMatching(page, "Your changes could not be saved", "a change neither store took was not reported");
+  await dismissToasts(page);
+  await page.evaluate((lecture, field) => {
+    const audit = window.__lumenAudit;
+    const observer = new MutationObserver(() => {
+      const told = document.querySelector(".toast")?.textContent.replace("Dismiss", "") || "";
+      if (!told.includes("saved now")) return;
+      observer.disconnect();
+      audit.whenTold = { told, typed: document.querySelector(field).value, stored: audit.stored.profile?.personalNotes[lecture] };
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    Object.assign(audit, { database: "works", reserve: "works", slow: 2_000 });
+    window.dispatchEvent(new Event("online"));
+  }, LECTURE, NOTE_FIELD);
+  const firstNote = `${STORED_NOTE} Typed while it failed.`;
+  await page.waitForFunction(() => window.__lumenAudit.slow === 0, { timeout: 5_000 });
+  await typeAfterNote(page, " And typed on.");
+  assert.notEqual(await page.evaluate((lecture) => window.__lumenAudit.stored.profile?.personalNotes[lecture], LECTURE), firstNote, "the note was saved before the learner had typed on");
+  await page.waitForFunction(() => window.__lumenAudit.whenTold, { timeout: 15_000 })
+    .catch(() => assert.fail("the learner was not told that the changes are saved"));
+  const { told, typed, stored } = await page.evaluate(() => window.__lumenAudit.whenTold);
+  assert.equal(typed, `${firstNote} And typed on.`);
+  assert.equal(stored, typed, `the learner was told “${told}” although the newest words were not stored`);
+  assert.equal(told, ALL_SAVED);
+};
+
 // A failure is told, the work is saved when the tab is hidden, and the next
 // failure in the same visit is told again.
 const secondFailureFlows = async ({ page, open }) => {
@@ -1810,6 +1855,7 @@ try {
     ...["notes", "drawings"].flatMap((first) => [false, true].map((leaves) => [`the ${first} stored first, the board ${leaves ? "left" : "open"}`, savedInTurnFlows({ first, leaves })])),
     ...[false, true].map((leaves) => [`the notes stored first with two texts, the board ${leaves ? "left" : "open"}`, savedInTurnFlows({ first: "notes", leaves, twoTexts: true })]),
     ["notes stored while the learner draws on", savedWhileDrawingFlows],
+    ["a slow save while the learner types on", typingDuringSaveFlows],
     ["a second failure in one visit", secondFailureFlows],
   ]) await runCase(`stored work and ${label}`, { install: installDatabaseFailure, viewport: WIDE }, flows);
 
