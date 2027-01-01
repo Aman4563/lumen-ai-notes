@@ -5131,7 +5131,8 @@ in the next one, so that a long note shows its code as code, also in a list; the
 passages of the built-in lessons stayed the same.
 `src/lib/lessonPassages.test.mjs` covers the choice of passages;
 `src/lib/libraryRetrieval.test.mjs` draws them as the page does and compares
-what is code and what is text with the note;
+what is code and what is text with the note; `src/lib/noteLines.test.mjs` does
+so with 2,000 random notes, and times notes of 1 MB;
 `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui` covers the
 states, the app's own lessons, a blocked index, a note with a script in it, odd
 questions, axe and the sizes at 320, 390 and 1440 px.
