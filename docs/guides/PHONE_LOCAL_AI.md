@@ -1,6 +1,6 @@
 # On-device Lite AI for iPhone
 
-Status: shipped in the AI Learning Studio as the **On-device Lite** engine. The default remains **Mac local · Recommended**; switching to the phone engine lazy-loads its UI/runtime but never downloads or loads model weights without the separate consent checkbox and download button.
+Status: shipped in the AI Learning Studio as the **On-device Lite** engine. The default remains **Mac local · Recommended**, except on a copy without an AI server: there the tutor opens on On-device Lite until you pick an engine. Switching to the phone engine lazy-loads its UI/runtime but never downloads or loads model weights without the separate consent checkbox and download button.
 
 ## Decision
 
@@ -25,6 +25,9 @@ Primary sources:
 - [WebLLM function-calling tracking issue](https://github.com/mlc-ai/web-llm/issues/526)
 
 ## What is genuinely local
+
+Without a loaded model a question runs no inference at all: the library search below
+shows up to four matching passages word for word. That needs no WebGPU.
 
 After model files are cached, inference happens in the browser through WebGPU. The prompt, selected lesson excerpt, bounded history, and generated answer are passed to a dedicated Web Worker and are not sent to an LLM API.
 
@@ -234,7 +237,7 @@ does not contact the network or approve itself.
 
 Declining calls the same method once with `consent: false`, consumes the one-use plan, and confirms that the displayed query was not sent. Search approval is never remembered globally.
 
-On-device conversation history is intentionally session-only and is visually separated from the durable Mac-local conversation. It is held in App memory, so switching engines or navigating away and back preserves completed turns while active or aborted turns are removed; the model's GPU memory is still released on unmount. It is not written to IndexedDB or exported in a backup. Reloading the page clears it. Generated flashcards can still be explicitly added to the normal review deck through the existing callback.
+On-device conversation history is intentionally session-only and is visually separated from the durable Mac-local conversation. It is held in App memory, so switching engines or navigating away and back preserves completed turns while active or aborted turns are removed; the model's GPU memory is still released on unmount. It is not written to IndexedDB or exported in a backup. Reloading the page clears it. Only an unsent question stays in its box, with the mode the learner chose, for this tab (`sessionStorage`), as in the Mac tutor. Generated flashcards can still be explicitly added to the normal review deck through the existing callback.
 
 Plain answers stream into a live mobile response card at animation-frame cadence.
 They use the same DOMPurify-sanitized GFM + KaTeX renderer as the Mac tutor, including

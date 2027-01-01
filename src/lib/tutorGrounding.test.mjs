@@ -82,3 +82,8 @@ test("uses advertised profile limits and preserves the structured safety cap", (
   assert.equal(outputTokensForProfile({ profile: "balanced", responseProfiles, maximum: 8_192, structured: true }), 3_200);
   assert.equal(outputTokensForProfile({ profile: "deep", responseProfiles, maximum: 8_192, structured: true }), 4_096);
 });
+
+test("an excerpt that begins with indented code reaches the model as the lesson has it", () => {
+  const { context } = buildTutorContext([{ citationNumber: 1, title: "PyTorch", section: "Modules", text: "\n    def forward(self, x):\n        return self.net(x)\n" }], 2_000);
+  assert.equal(context, "[S1] PyTorch — Modules\n    def forward(self, x):\n        return self.net(x)");
+});

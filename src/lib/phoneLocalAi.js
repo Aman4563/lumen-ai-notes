@@ -6,6 +6,7 @@ import {
 } from "../../server/ai/contracts.mjs";
 import { learnerErrorText } from "./learnerError.js";
 import { durableLocalStorage, guardStorage } from "./safeStorage.js";
+import { speechPlatform } from "./speech.js";
 import { storageErrorName } from "./storageFailure.js";
 
 export const PHONE_LOCAL_MODEL = Object.freeze({
@@ -1094,7 +1095,7 @@ export const inspectPhoneLocalAiCapability = async ({ environment = globalThis, 
   if (typeof environment.caches?.open !== "function" || typeof environment.caches?.match !== "function") reasons.push("The browser Cache API is unavailable, so the model cannot be stored safely.");
   if (typeof environment.navigator?.locks?.request !== "function") reasons.push("The browser Web Locks API is unavailable, so model downloads cannot be coordinated safely across tabs.");
   const gpu = environment.navigator?.gpu;
-  if (!gpu?.requestAdapter) reasons.push("WebGPU is unavailable. On iPhone, update to iOS/Safari 26 or later.");
+  if (!gpu?.requestAdapter) reasons.push(speechPlatform(environment.navigator) === "ios" ? "WebGPU is unavailable. On iPhone or iPad, update to iOS/Safari 26 or later." : "WebGPU is unavailable in this browser.");
 
   let adapter = null;
   if (!reasons.length) {
@@ -1104,9 +1105,15 @@ export const inspectPhoneLocalAiCapability = async ({ environment = globalThis, 
   }
   const bufferLimit = Number(adapter?.limits?.maxStorageBufferBindingSize) || 0;
   if (bufferLimit && bufferLimit < PHONE_LOCAL_MODEL.minimumStorageBufferBytes) reasons.push("The GPU storage-buffer limit is too small for this model.");
+  // The kind of the first reason: a browser that can't run the model counts
+  // before a device with too little memory, and that before too little storage.
+  let blockedBy = reasons.length ? "browser" : "";
 
   const memoryGb = Number(environment.navigator?.deviceMemory) || 0;
-  if (memoryGb && memoryGb < PHONE_LOCAL_MODEL.minimumDeviceMemoryGb) reasons.push(`At least ${PHONE_LOCAL_MODEL.minimumDeviceMemoryGb} GB of device memory is recommended for this model.`);
+  if (memoryGb && memoryGb < PHONE_LOCAL_MODEL.minimumDeviceMemoryGb) {
+    reasons.push(`At least ${PHONE_LOCAL_MODEL.minimumDeviceMemoryGb} GB of device memory is recommended for this model.`);
+    blockedBy ||= "memory";
+  }
   if (!memoryGb) warnings.push("Safari does not report device memory; close other tabs before loading the model.");
 
   let storage = { usage: 0, quota: 0, available: 0, persisted: false, known: false };
@@ -1116,14 +1123,20 @@ export const inspectPhoneLocalAiCapability = async ({ environment = globalThis, 
     const quota = Math.max(0, Number(estimate?.quota) || 0);
     const persisted = Boolean(await environment.navigator?.storage?.persisted?.().catch?.(() => false));
     storage = { usage, quota, available: Math.max(0, quota - usage), persisted, known: quota > 0 };
-    if (!cached && quota > 0 && storage.available < PHONE_LOCAL_MODEL.minimumFreeStorageBytes) reasons.push("There is not enough browser storage headroom for the model download and cache.");
+    if (!cached && quota > 0 && storage.available < PHONE_LOCAL_MODEL.minimumFreeStorageBytes) {
+      reasons.push("There is not enough browser storage headroom for the model download and cache.");
+      blockedBy ||= "storage";
+    }
     if (!quota) warnings.push("The browser did not report a storage quota; keep at least 1.2 GB free before downloading.");
     if (!persisted) warnings.push("The browser may evict the downloaded model when storage is low.");
   } catch {
     warnings.push("Storage capacity could not be measured; keep at least 1.2 GB free before downloading.");
   }
-  return Object.freeze({ supported: reasons.length === 0, reasons: Object.freeze(reasons), warnings: Object.freeze(warnings), storage: Object.freeze(storage), gpuBufferLimit: bufferLimit, memoryGb });
+  return Object.freeze({ supported: reasons.length === 0, blockedBy, reasons: Object.freeze(reasons), warnings: Object.freeze(warnings), storage: Object.freeze(storage), gpuBufferLimit: bufferLimit, memoryGb });
 };
+
+/** The check is over and found a reason. A check that failed says nothing about the browser. */
+export const phoneModelCannotRun = (status) => status?.state !== "checking" && status?.supported === false && status.reasons?.length > 0;
 
 export class PhoneLocalAiEngine {
   constructor({
