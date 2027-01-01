@@ -8,7 +8,7 @@ like an ordinary app. No account or server-side database is required.
 
 - all 23 curriculum parts and every built-in Markdown lecture;
 - ranked full-text search plus Part, bookmark, in-progress, guide, and upload filters;
-- a responsive long-form reader with native MathML formulas, Mermaid diagrams,
+- a responsive long-form reader with readable formulas, Mermaid diagrams,
   copyable code blocks, tables, external images, in-lecture find, reading progress,
   chapter navigation, sharing, link copy, completion, and Markdown export. A link
   to a section of another lecture opens that lecture at the section, and a link
@@ -122,7 +122,7 @@ available:
 npm run audit:visual
 ```
 
-It uses an iPhone 16 Pro portrait touch viewport to check horizontal overflow, MathML,
+It uses an iPhone 16 Pro portrait touch viewport to check horizontal overflow, formulas,
 Mermaid, teaching mode, the whiteboard canvas, the offline cache, and a complete
 offline reload. `LUMEN_URL` and `CHROME_PATH` can override its defaults.
 

@@ -94,11 +94,12 @@ For each chapter:
 
 ## Formula and diagram compatibility
 
-The notes do not depend on dollar-delimited LaTeX. Equations use native MathML
-or readable Unicode/HTML formula panels, and diagrams use fenced Mermaid blocks.
-This keeps formulas readable in ordinary Markdown previews, including previews
-without MathJax or a LaTeX extension. If a viewer cannot draw Mermaid, the text
-and tables surrounding each diagram still describe the same logic.
+The notes do not depend on dollar-delimited LaTeX. Equations are written in
+Unicode, with HTML's raised and lowered signs or as code text such as `G_t`, and
+diagrams use fenced Mermaid blocks. This keeps formulas readable on GitHub and
+in ordinary Markdown previews, including previews without MathJax or a LaTeX
+extension. If a viewer cannot draw Mermaid, the text and tables surrounding
+each diagram still describe the same logic.
 
 ## Suggested checkpoints
 

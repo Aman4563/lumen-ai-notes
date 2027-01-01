@@ -77,7 +77,7 @@ const TEX_INLINE = /(^|[^\\$\w])\$(?=\S)[^$\n]*?[^\s\\$]\$(?![\d$])/u;
 /**
  * True when Markdown prose (outside code) contains TeX math delimiters. The
  * reader lazily loads KaTeX only for such sources, so built-in lectures,
- * which store formulas as MathML or Unicode, never pay for it.
+ * which write formulas in Unicode, never pay for it.
  */
 export const hasTexMath = (source) => {
   const prose = proseOnly(source);

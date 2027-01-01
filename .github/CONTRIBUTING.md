@@ -137,8 +137,10 @@ The notes live in `notes/`, one folder per part (`part-NN-topic/`) with a
 `README.md` index and numbered chapters (`NN-topic.md`). Every chapter must be
 linked from its part index and every part from [notes/README.md](../notes/README.md).
 `npm run audit:notes` checks local links, structure and Mermaid fences, and
-rejects LaTeX: write equations as MathML or readable Unicode with
-`<sub>`/`<sup>`, never `$$`, `\[`, `\(` or TeX commands such as `\frac`.
+rejects LaTeX, and MathML because GitHub removes it: write equations in readable
+Unicode with `<sub>`/`<sup>`, never `$$`, `\[`, `\(` or TeX commands such as
+`\frac`. In a quoted formula, a plus sign ends its line; at the start of the next
+line it would begin a list.
 It also runs the programs of the lessons listed in `scripts/audit_lesson_code.mjs`
 and fails if a lesson shows a number that none of its programs holds or prints, or a wrong
 calculation with `+`, `−`, `·`, `/` or `ln`. It can't judge a calculation with e or with lists.

@@ -115,8 +115,8 @@ factors q<sub>i</sub>:
 
 Optimize observed entries Ω:
 
-> Σ<sub>(u,i)∈Ω</sub>(r<sub>ui</sub> − r̂<sub>ui</sub>)²
-> + λ(‖p<sub>u</sub>‖² + ‖q<sub>i</sub>‖² + biases)
+> Σ<sub>(u,i)∈Ω</sub>(r<sub>ui</sub> − r̂<sub>ui</sub>)² +
+> λ(‖p<sub>u</sub>‖² + ‖q<sub>i</sub>‖² + biases)
 
 Methods: SGD or alternating least squares (fix items solve users, then vice versa).
 
