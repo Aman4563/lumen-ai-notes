@@ -175,16 +175,16 @@ test("other start numbers in backprop_lesson_numbers.py no longer fit the backpr
   const source = read("../notes/part-07-deep-learning/01-neural-networks-and-backprop.md");
   const text = read("backprop_lesson_numbers.py");
   const numbers = (program) => lessonProblems(source, { programs: [{ text: program, sections: ["A lamp that one neuron can't control", "One step of learning"] }] }).join("\n");
-  const other = text.replace("START = [[1, 0.5, 0]", "START = [[1, 0.7, 0]");
+  const other = text.replace("START = [[1, 1, 1]", "START = [[1, 2, 1]");
   assert.notEqual(other, text);
-  assert.doesNotMatch(numbers(text), /0\.568|1\.5\b/u);
-  assert.match(numbers(other), /One step of learning.*0, 1, 0\.378, 0\.568/u);
+  assert.doesNotMatch(numbers(text), /0\.933/u);
+  assert.match(numbers(other), /One step of learning.*0, 1, 0\.622, 0\.933/u);
 });
 
 test("the changes that the backpropagation lesson suggests do to lamp.py what it says", () => {
   const source = readFileSync(new URL("../notes/part-07-deep-learning/01-neural-networks-and-backprop.md", import.meta.url), "utf8");
   const [, lamp] = source.match(/^```python\n(# lamp\.py[\s\S]*?)^```$/mu);
-  /** What the program prints after the given changes, as lists of its cells by the first word of a line. */
+  /** What the program prints after the given changes: the cells of each line, by its first word. */
   const lines = (...changes) => {
     const input = changes.reduce((program, [from, to]) => {
       assert.equal(program.split(from).length, 2, `“${from}” stands once in lamp.py`);
@@ -192,17 +192,24 @@ test("the changes that the backpropagation lesson suggests do to lamp.py what it
     }, lamp);
     const { status, stdout, stderr } = spawnSync("python3", ["-I", "-"], { input, encoding: "utf8" });
     assert.equal(status, 0, stderr);
-    return stdout.trimEnd().split("\n").map((line) => line.trim().split(/\s{2,}|\s(?=-?\d)/u));
+    return new Map(stdout.trimEnd().split("\n").map((line) => [line.slice(0, 12).trim(), line.slice(12).trim().split(/\s+/u)]));
   };
-  const learned = (table) => table.find(([label]) => label === "2000 rounds").slice(1);
-  const slopes = (table) => table.filter(([label]) => /^(?:[wbv]\d+|c)$/u.test(label));
+  const rate = (number) => ["- 0.5 * sum", `- ${number} * sum`];
+  const same = (p) => Array(4).fill(p);
 
-  assert.equal(slopes(lines()).length, 9);
-  assert.ok(slopes(lines()).every(([, , slope, nudged]) => slope === nudged));
-  assert.deepEqual(learned(lines(["max(0, s1), max(0, s2)", "s1, s2"], [" if s1 > 0 else 0", ""], [" if s2 > 0 else 0", ""])), ["0.500", "0.500", "0.500", "0.500"]);
-  assert.deepEqual(learned(lines(["- 0.5 * sum", "- 0.01 * sum"])), ["0.449", "0.691", "0.718", "0.200"]);
-  assert.deepEqual(learned(lines(["- 0.5 * sum", "- 2 * sum"])), ["0.500", "0.500", "0.500", "0.500"]);
+  assert.deepEqual(lines().get("largest gap"), ["0.000"]);
+  const straight = lines(["max(0, s1), max(0, s2)", "s1, s2"], [" if s1 > 0 else 0", ""], [" if s2 > 0 else 0", ""]);
+  assert.deepEqual(straight.get("2000"), [...same("0.500"), "0.693"]);
+  assert.deepEqual(lines(rate(0.01)).get("2000").slice(0, 4), ["0.485", "0.741", "0.769", "0.141"]);
+  const large = lines(rate(3));
+  assert.deepEqual([large.get("0"), large.get("1")].map((cells) => cells.at(-1)), ["0.684", "0.944"]);
+  assert.deepEqual(large.get("2000"), [...same("0.500"), "0.693"]);
+  const equal = lines(["[1, 1, 1] + [2, 1, -0.5] + [0.5, -1, 0]", "[0.5, 0.5, 0] * 3"]);
+  assert.deepEqual(equal.get("2000"), [...same("0.500"), "0.693"]);
+  assert.deepEqual(equal.get("w11 w12 b1"), equal.get("w21 w22 b2"));
   const mistake = lines(["numbers[7] if", "numbers[6] if"]);
-  assert.deepEqual(slopes(mistake).filter(([, , slope, nudged]) => slope !== nudged).map(([name]) => name), ["w21", "b2"]);
-  assert.deepEqual(learned(mistake).map((p) => Math.round(p)), [0, 1, 1, 0]);
+  const wrong = ["w11", "w12", "b1", "w21", "w22", "b2", "v1", "v2", "c"].filter((name) => mistake.get(name)[1] !== mistake.get(name)[2]);
+  assert.deepEqual(wrong, ["w21", "b2"]);
+  assert.deepEqual(mistake.get("largest gap"), ["0.934"]);
+  assert.ok(mistake.get("2000").slice(0, 4).every((p) => Math.abs(p - 0.5) < 0.01));
 });

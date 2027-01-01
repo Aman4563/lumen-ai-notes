@@ -8,8 +8,10 @@ the lamp is right.
 You need a calculator with e and ln. Slopes and the chain rule are explained here with
 numbers, and in general in [Part 2](../part-02-mathematics/03-calculus-and-optimization.md).
 
-**Your way through:** the core is sections 1 to 8, about 12 minutes of reading plus your time
-to calculate and to run the program. The sections after it are short notes to look things up.
+**Your way through:** the core is sections 1 to 8, about 13 minutes of reading plus your time
+to calculate and to run the program. After it come a program that finds the slopes by itself
+(section 9), start numbers and networks that get stuck (section 10), whole batches (section
+11), questions (section 12) and a reference.
 
 ## 1. A lamp that one neuron can't control
 
@@ -24,29 +26,32 @@ flips a switch, the lamp changes. So the lamp is on when exactly one switch is u
 | up | up | off |
 
 You could write this rule in one line of code. (It is the XOR of the two switches.) But we
-pretend that nobody knows the rule, only these four cases. Machine learning usually begins like
-this: there are examples, and the program has to find numbers that fit them.
+pretend that nobody knows the rule, only these four cases. The program has to find numbers that
+fit them.
 
 The smallest part of a neural network is a **neuron**. It multiplies each input by a number,
 the **weight** of this input. It adds up the results, and then it adds one more number, its
 **bias**. Our inputs are the switches: up is 1, down is 0. Let us say that the lamp is on when
 the neuron's sum is above 0.
 
-Try the weights 1 and 1 and the bias −0.5. With both switches down the sum is −0.5, so the
-lamp is off. With one switch up it is 0.5, so the lamp is on. Three cases are right. But with
-both switches up the sum is 1.5, and the lamp is on when it should be off.
+Try the weights 1 and 1 and the bias −0.5. The sum is −0.5 with no switch up, 0.5 with one and
+1.5 with both. So three cases are right, but with both switches up the lamp is on when it
+should be off.
 
-Could other numbers do it? Write down what each case asks for:
+Could other numbers do it? Call the weights w₁ and w₂ and the bias b. Each case asks for
+something:
 
-- Both down: the bias alone must **not** be above 0.
-- Only switch 1 up: weight 1 + bias must be above 0.
-- Only switch 2 up: weight 2 + bias must be above 0.
-- Both up: weight 1 + weight 2 + bias must **not** be above 0.
+- Both down: b must **not** be above 0.
+- Only switch 1 up: w₁ + b must be above 0.
+- Only switch 2 up: w₂ + b must be above 0.
+- Both up: w₁ + w₂ + b must **not** be above 0.
 
-Add the two lines in the middle: weight 1 + weight 2 + bias + bias is above 0. Now leave out
-one bias. It was not above 0, so without it the sum can't get smaller, and
-weight 1 + weight 2 + bias is above 0 too. The last line asks for the opposite. So no numbers
-fit all four cases, and one neuron can't control this lamp.
+Add the two lines in the middle, and then move one b to the other side:
+
+> w₁ + w₂ + b + b > 0, so w₁ + w₂ + b > −b
+
+Because b is not above 0, −b is not below 0. So w₁ + w₂ + b is above 0, and the last line asks
+for the opposite. No numbers fit all four cases.
 
 ## 2. Three neurons and nine numbers
 
@@ -69,14 +74,14 @@ Each neuron has two weights and a bias, which makes nine numbers:
 
 | Neuron | Weights | Bias |
 |---|---|---|
-| hidden neuron 1 | w₁₁ = 1, w₁₂ = 0.5 | b₁ = 0 |
-| hidden neuron 2 | w₂₁ = 0.5, w₂₂ = 1 | b₂ = 0 |
-| output neuron | v₁ = 1, v₂ = −1 | c = 0 |
+| hidden neuron 1 | w₁₁ = 1, w₁₂ = 1 | b₁ = 1 |
+| hidden neuron 2 | w₂₁ = 2, w₂₂ = 1 | b₂ = −0.5 |
+| output neuron | v₁ = 0.5, v₂ = −1 | c = 0 |
 
-In w₁₂, the first digit names the neuron and the second digit the switch. These nine numbers
-are the **parameters** of the network, and learning changes nothing else. We chose the start
-numbers by hand, so that you can calculate easily and so that the learning works. They don't
-control the lamp yet.
+The two digits of a weight mean "to, from": w₁₂ goes to hidden neuron 1 and comes from
+switch 2. These nine numbers are the **parameters** of the network, and learning changes
+nothing else. We chose the start numbers by hand, so that the calculation is short and the
+learning works. They don't control the lamp yet.
 
 After its sum, each neuron does one more thing, its **activation function**:
 
@@ -86,11 +91,21 @@ After its sum, each neuron does one more thing, its **activation function**:
 
 Why do the hidden neurons need ReLU? Without it, the output neuron would calculate:
 
-> 1 · (1 · x₁ + 0.5 · x₂) − 1 · (0.5 · x₁ + 1 · x₂) = 0.5 · x₁ − 0.5 · x₂
+> 0.5 · (x₁ + x₂ + 1) − 1 · (2 · x₁ + x₂ − 0.5) = −1.5 · x₁ − 0.5 · x₂ + 1
 
-That is one neuron with the weights 0.5 and −0.5, and one neuron is not enough. The same
-happens with any other numbers. ReLU prevents it, because its curve has a bend: it is flat
-below 0 and rises above 0.
+That is one neuron with the weights −1.5 and −0.5 and the bias 1, and one neuron is not
+enough. The same happens with any other numbers. Now see what ReLU does in a hidden neuron
+with the weights 4 and 4 and the bias −4:
+
+| Switches up | Sum | After ReLU |
+|---|---:|---:|
+| none | −4 | 0 |
+| one | 0 | 0 |
+| both | 4 | 4 |
+
+The sum grows by 4 with each switch, whatever the other switch does. But after ReLU, the neuron
+is silent until both switches are up. So it can turn the lamp off in exactly the case that the
+neuron in section 1 got wrong.
 
 ## 3. Forward: from the switches to a guess
 
@@ -100,36 +115,38 @@ called the **forward pass**.
 
 ### Step 1: the sums of the hidden neurons
 
-> s₁ = w₁₁ · x₁ + w₁₂ · x₂ + b₁ = 1 · 1 + 0.5 · 0 + 0 = 1  
-> s₂ = w₂₁ · x₁ + w₂₂ · x₂ + b₂ = 0.5 · 1 + 1 · 0 + 0 = 0.5
+> s₁ = w₁₁ · x₁ + w₁₂ · x₂ + b₁ = 1 · 1 + 1 · 0 + 1 = 2  
+> s₂ = w₂₁ · x₁ + w₂₂ · x₂ + b₂ = 2 · 1 + 1 · 0 − 0.5 = 1.5
 
 Each neuron weighs the same switches in its own way.
 
 ### Step 2: ReLU
 
-> h₁ = s₁ = 1  
-> h₂ = s₂ = 0.5
+> h₁ = s₁ = 2  
+> h₂ = s₂ = 1.5
 
-Both sums are above 0, so ReLU keeps them. In section 8 you will see a case where it matters.
+Both sums are above 0, so ReLU keeps them. With both switches down, s₂ would be −0.5, and h₂
+would be 0.
 
 ### Step 3: the sum of the output neuron
 
-> z = v₁ · h₁ + v₂ · h₂ + c = 1 · 1 + (−1) · 0.5 + 0 = 0.5
+> z = v₁ · h₁ + v₂ · h₂ + c = 0.5 · 2 + (−1) · 1.5 + 0 = −0.5
 
 The first hidden neuron speaks for the lamp. The second one speaks against it, because its
-weight v₂ is negative. The sum z is called the **logit**.
+weight v₂ is negative.
 
 ### Step 4: from the sum to a probability
 
 Sigmoid is 1 / (1 + e⁻ᶻ), where e is about 2.718 (`math.exp` in Python). A z of 0 gives 0.5, a
-larger z gives more and a smaller z gives less. Here e to the power of −0.5 is 0.60653:
+larger z gives more and a smaller z gives less. Here −z is 0.5, and e to the power of 0.5 is
+1.64872:
 
-> p = 1 / (1 + 0.60653) = 0.62246
+> p = 1 / (1 + 1.64872) = 0.37754
 
-Above 0.5 means "on", as a sum above 0 did in section 1. So the network says "on", but it is
-not sure.
+Above 0.5 means "on", as a sum above 0 did in section 1. So the network says "off", and that
+is wrong.
 
-From here on we write most results with three digits, so this p becomes 0.622. If you
+From here on we write most results with three digits, so this p becomes 0.378. If you
 calculate with the rounded numbers, your last digit can differ by one or two.
 
 ## 4. The loss: how wrong the guess is
@@ -141,7 +158,7 @@ answer, and then its negative natural logarithm:
 > if y = 1: loss = −ln p  
 > if y = 0: loss = −ln(1 − p)
 
-In our case y is 1, so the loss is −ln 0.62246 = 0.474. (In Python, ln is `math.log`.)
+In our case y is 1, so the loss is −ln 0.37754 = 0.974. (In Python, ln is `math.log`.)
 
 Why a logarithm? The loss should be 0 for a sure and right answer, and very large for a sure
 and wrong one:
@@ -167,23 +184,40 @@ backward.
 
 ### Step 1: the slope of z
 
-> slope of z = p − y = 0.622 − 1 = −0.378
+Try it. Let z grow by 0.1, from −0.5 to −0.4, and calculate the loss again:
 
-If z grows a little, the loss falls 0.378 times as much. That fits: the lamp should be on, and
-a larger z says "on" more clearly. The closer p is to y, the smaller is this slope. A network
-that is nearly right has little to change.
+> p = 1 / (1 + 1.49182) = 0.40131, loss = −ln 0.40131 = 0.9130
+
+With four digits, the old loss was 0.9741. So for each unit of z the loss changes by:
+
+> (0.9130 − 0.9741) / 0.1 = −0.611
+
+The loss falls, because the lamp should be on and a larger z says "on" more clearly. With
+smaller and smaller changes of z, the result comes closer to −0.622. For this loss, a short
+rule gives this number at once. It is the guess minus the answer that we want:
+
+> slope of z = p − y = 0.37754 − 1 = −0.62246
+
+So a guess far from the answer has a large slope, and a guess that is nearly right has a small
+one.
 
 <details>
-<summary>Why is it p − y?</summary>
+<summary>Why is it exactly p − y?</summary>
 
-There are two small steps from z to the loss. If z grows a little, p grows p · (1 − p) = 0.235
-times as much. If p grows a little, the loss −ln p changes −1 / p = −1.607 times as much.
-([Part 2](../part-02-mathematics/03-calculus-and-optimization.md) derives both in sections 4
-and 9.) One after the other, they make 0.235 · (−1.607) = −0.378. In letters:
+Two facts about slopes are enough. The slope of ln t is 1 / t. And e to the power of t has
+itself as its slope, so the slope of e⁻ᶻ is −e⁻ᶻ. (The minus is there because −z falls when z
+grows.)
 
-> p · (1 − p) · (−1 / p) = −(1 − p) = p − 1
+For y = 1, the loss is −ln p with p = 1 / (1 + e⁻ᶻ), and that is the same as ln(1 + e⁻ᶻ). If z
+grows a little, 1 + e⁻ᶻ changes −e⁻ᶻ times as much, and its logarithm changes 1 / (1 + e⁻ᶻ)
+times as much as that:
 
-Here y is 1, so this is p − y. For y = 0 the same calculation gives p, which is p − y again.
+> slope of z = −e⁻ᶻ / (1 + e⁻ᶻ) = −1.64872 / 2.64872 = −0.62246
+
+Because 1 − p is e⁻ᶻ / (1 + e⁻ᶻ), this slope is −(1 − p) = p − 1, and here y is 1.
+
+For y = 0 the loss is −ln(1 − p), which is z + ln(1 + e⁻ᶻ), so its slope is
+1 − (1 − p) = p, and that is p − y again.
 
 </details>
 
@@ -192,42 +226,43 @@ Here y is 1, so this is p − y. For y = 0 the same calculation gives p, which i
 Look at z = v₁ · h₁ + v₂ · h₂ + c. If v₁ grows a little, z grows h₁ times as much. And from z
 to the loss we know the way already. So we multiply:
 
-> slope of v₁ = slope of z · h₁ = −0.378 · 1 = −0.378  
-> slope of v₂ = slope of z · h₂ = −0.378 · 0.5 = −0.189  
-> slope of c = slope of z · 1 = −0.378 · 1 = −0.378
+> slope of v₁ = slope of z · h₁ = −0.62246 · 2 = −1.245  
+> slope of v₂ = slope of z · h₂ = −0.62246 · 1.5 = −0.934  
+> slope of c = slope of z · 1 = −0.62246 · 1 = −0.622
 
-v₂ was multiplied by 0.5 only, so it has half the influence. The bias c is added as it is, and
-that is a factor of 1.
+v₁ is multiplied by the largest number, so it has the most influence on this guess. The bias c
+is added as it is, and that is a factor of 1.
 
 ### Step 3: back into the hidden neurons
 
 In z, the result h₁ is multiplied by v₁, and h₂ by v₂. So now these weights are the factors:
 
-> slope of h₁ = slope of z · v₁ = −0.378 · 1 = −0.378  
-> slope of h₂ = slope of z · v₂ = −0.378 · (−1) = 0.378
+> slope of h₁ = slope of z · v₁ = −0.62246 · 0.5 = −0.311  
+> slope of h₂ = slope of z · v₂ = −0.62246 · (−1) = 0.622
 
-The second sign turns around: this neuron speaks against the lamp, so if its result grows, the
-loss grows too.
+The slope of h₂ is positive, because the second hidden neuron speaks against the lamp: if h₂
+grows, the loss grows.
 
-One step further back is ReLU. Where a sum is above 0, its result grows with it, and the slope
-stays the same. Where a sum is below 0, its result stays 0, and the slope is 0. (At exactly 0,
+One step further back is ReLU. Where a sum is above 0, its result grows by the same amount, so
+the factor is 1. Where a sum is below 0, its result stays 0, so the factor is 0. (At exactly 0,
 at the bend, programs usually take 0 too.) Here both sums are above 0:
 
-> slope of s₁ = −0.378, slope of s₂ = 0.378
+> slope of s₁ = slope of h₁ · 1 = −0.311 · 1 = −0.311  
+> slope of s₂ = slope of h₂ · 1 = 0.622 · 1 = 0.622
 
 ### Step 4: the weights of the hidden neurons
 
 Look at s₁ = w₁₁ · x₁ + w₁₂ · x₂ + b₁. It is built like z, so we do the same as in step 2:
 
-> slope of w₁₁ = slope of s₁ · x₁ = −0.378 · 1 = −0.378  
-> slope of w₁₂ = slope of s₁ · x₂ = −0.378 · 0 = 0  
-> slope of b₁ = slope of s₁ · 1 = −0.378 · 1 = −0.378
+> slope of w₁₁ = slope of s₁ · x₁ = −0.311 · 1 = −0.311  
+> slope of w₁₂ = slope of s₁ · x₂ = −0.311 · 0 = 0  
+> slope of b₁ = slope of s₁ · 1 = −0.311 · 1 = −0.311
 
 And for the second hidden neuron:
 
-> slope of w₂₁ = slope of s₂ · x₁ = 0.378 · 1 = 0.378  
-> slope of w₂₂ = slope of s₂ · x₂ = 0.378 · 0 = 0  
-> slope of b₂ = slope of s₂ · 1 = 0.378 · 1 = 0.378
+> slope of w₂₁ = slope of s₂ · x₁ = 0.622 · 1 = 0.622  
+> slope of w₂₂ = slope of s₂ · x₂ = 0.622 · 0 = 0  
+> slope of b₂ = slope of s₂ · 1 = 0.622 · 1 = 0.622
 
 Why are two slopes 0? Switch 2 was down, so w₁₂ and w₂₂ were multiplied by 0. They had no part
 in this guess, and changing them a little would not change it.
@@ -235,12 +270,14 @@ in this guess, and changing them a little would not change it.
 ### What you have used
 
 You used one rule again and again: the slope of a number is the slope of what it goes into,
-times the factor it goes in with. This is the **chain rule**. Using it from the loss back to
-the first weights, and keeping each slope for the next step, is called **backpropagation** or
-the **backward pass**. All nine slopes together are the **gradient**.
+times the factor it goes in with. This is the **chain rule**. In our network, each weight and
+each result goes into one place. In larger networks, a result goes into many neurons of the next
+layer. Then you use the rule once for each of them and add up what you get.
 
-Keeping the slopes is what makes it fast. One forward pass and one backward pass give the
-slope of every number, whether there are nine of them or a billion.
+Using the chain rule from the loss back to the first weights, and keeping each slope for the
+next step, is called **backpropagation** or the **backward pass**. All nine slopes together
+are the **gradient**. Keeping the slopes is what makes it fast: one forward pass and one
+backward pass give the slope of every number, whether there are nine of them or a billion.
 
 **Your turn:** both switches are up, so x = [1, 1], and the lamp should be off. Calculate z, p
 and the nine slopes, with the start numbers of section 2.
@@ -248,40 +285,37 @@ and the nine slopes, with the start numbers of section 2.
 <details>
 <summary>Answer</summary>
 
-Forward: s₁ = 1.5 and s₂ = 1.5, so h₁ = 1.5 and h₂ = 1.5. Then z = 1.5 − 1.5 = 0 and p = 0.5.
+Forward: s₁ = 3 and s₂ = 2.5, so h₁ = 3 and h₂ = 2.5. Then z = 0.5 · 3 − 2.5 = −1 and
+p = 1 / (1 + 2.71828) = 0.26894.
 
-Backward: y is 0, so the slope of z is 0.5 − 0 = 0.5.
+Backward: y is 0, so the slope of z is 0.26894 − 0 = 0.26894.
 
 | Neuron | Slope of its first weight | Slope of its second weight | Slope of its bias |
 |---|---:|---:|---:|
-| hidden neuron 1 | 0.5 | 0.5 | 0.5 |
-| hidden neuron 2 | −0.5 | −0.5 | −0.5 |
-| output neuron | 0.75 | 0.75 | 0.5 |
+| hidden neuron 1 | 0.134 | 0.134 | 0.134 |
+| hidden neuron 2 | −0.269 | −0.269 | −0.269 |
+| output neuron | 0.807 | 0.672 | 0.269 |
 
-Nothing is 0 this time, because both switches were up.
+No slope is 0 this time, because both switches were up.
 
 </details>
 
 ## 6. Check the slopes by nudging
 
-Are these slopes right? You can test each one without the chain rule: change one number a
-little, calculate the loss again, and compare. Take w₂₁ and raise it from 0.5 to 0.6:
+Are these slopes right? You can test each one as we tested z: change one number a little,
+calculate the loss again, and compare. Raise w₂₁ from 2 to 2.1. Then s₂ is 1.6, z is −0.6, p
+is 0.35434 and the loss is 1.0375:
 
-> s₂ = 0.6 · 1 + 1 · 0 + 0 = 0.6, so h₂ = 0.6  
-> z = 1 · 1 + (−1) · 0.6 + 0 = 0.4  
-> p = 0.59869, loss = −ln 0.59869 = 0.5130
+> (1.0375 − 0.9741) / 0.1 = 0.634
 
-The old loss, with four digits, was 0.4741. So while the number grew by 0.1, the loss grew by
-0.0389:
-
-> (0.5130 − 0.4741) / 0.1 = 0.389
-
-That is close to the slope 0.378, but not equal. A nudge of 0.1 is not small, and the slope
-changes on the way. The smaller the nudge, the closer the result. The program in section 8 adds
-0.00001 to each of the nine numbers, and all nine slopes agree in three digits.
+That is close to the slope 0.622, but 0.1 is not a small change. The program in section 8 adds
+0.00001, and then the slopes agree in three digits.
 
 This test is called a **gradient check**. It is slow, because each number needs its own
-forward pass. But a mistake in a backward pass raises no error, and this test finds it.
+forward pass. But a mistake in a backward pass raises no error, and this test finds it. One
+case is not enough, though. With [1, 0], the slopes of w₁₂ and w₂₂ are 0 because switch 2 is
+down, so a mistake in them stays hidden. Therefore the program compares all nine slopes in all
+four cases and prints the largest gap.
 
 ## 7. One step of learning
 
@@ -290,26 +324,28 @@ it is positive, the number shrinks:
 
 > new number = old number − learning rate · slope
 
-The **learning rate** decides how large the step is. We chose 0.5 by trying. Section 8 shows
-what happens if it is much smaller or larger.
+The **learning rate** decides how large the step is. We chose 0.5 by trying. Why multiply by
+the slope, and not use only its sign? A number with a large slope has much influence on the
+loss, so it is worth moving further. And near the right answer the slopes get small, and so do
+the steps.
 
-> w₁₁ = 1 − 0.5 · (−0.378) = 1.189  
-> w₂₁ = 0.5 − 0.5 · 0.378 = 0.311  
-> v₂ = −1 − 0.5 · (−0.189) = −0.906
+> w₁₁ = 1 − 0.5 · (−0.311) = 1.156  
+> w₂₁ = 2 − 0.5 · 0.622 = 1.689  
+> v₁ = 0.5 − 0.5 · (−1.245) = 1.122
 
 w₁₂ and w₂₂ stay as they are, because their slopes are 0. The others move in the same way:
-b₁ = 0.189, b₂ = −0.189, v₁ = 1.189 and c = 0.189. Go forward again with the new numbers:
+b₁ = 1.156, b₂ = −0.811, v₂ = −0.533 and c = 0.311. Go forward again with the new numbers:
 
-> h₁ = 1.378, h₂ = 0.122, z = 1.715, p = 0.848, loss = 0.165
+> h₁ = 2.311, h₂ = 0.878, z = 2.438, p = 0.920, loss = 0.084
 
-The loss fell from 0.474 to 0.165, so the guess for this case is better. But look at all four:
+The loss fell from 0.974 to 0.084, and now the network says "on". But look at all four cases:
 
 | Lamp should be | Switch 1 | Switch 2 | p before | p after | Guess |
 |---|---:|---:|---:|---:|---|
-| off | 0 | 0 | 0.500 | 0.602 | worse |
-| on | 0 | 1 | 0.378 | 0.568 | better |
-| on | 1 | 0 | 0.622 | 0.848 | better |
-| off | 1 | 1 | 0.500 | 0.803 | worse |
+| off | 0 | 0 | 0.622 | 0.833 | worse |
+| on | 0 | 1 | 0.622 | 0.933 | better |
+| on | 1 | 0 | 0.378 | 0.920 | better |
+| off | 1 | 1 | 0.269 | 0.954 | worse |
 
 The step knew only one case, and it learned "more light". So a program calculates the slopes
 for several cases, a **batch**, and makes one step with their average. Our batch holds all
@@ -317,8 +353,7 @@ four cases. Large data sets are cut into many batches.
 
 ## 8. The same steps as a program
 
-The program needs Python 3 and no packages. Save it as `lamp.py` and run `python3 lamp.py`. In
-the code, `at_z` is the slope of z.
+The program needs Python 3 and no packages. Save it as `lamp.py` and run `python3 lamp.py`.
 
 ```python
 # lamp.py: three neurons learn a staircase lamp. The start numbers are chosen by hand.
@@ -326,7 +361,7 @@ from math import exp, log
 
 CASES = [([0, 0], 0), ([0, 1], 1), ([1, 0], 1), ([1, 1], 0)]  # switches x, wanted lamp y
 NAMES = ["w11", "w12", "b1", "w21", "w22", "b2", "v1", "v2", "c"]
-START = [1, 0.5, 0] + [0.5, 1, 0] + [1, -1, 0]  # two weights and a bias for each neuron
+START = [1, 1, 1] + [2, 1, -0.5] + [0.5, -1, 0]  # two weights and a bias for each neuron
 
 def forward(numbers, x):
     w11, w12, b1, w21, w22, b2, v1, v2, c = numbers
@@ -342,22 +377,22 @@ def loss(numbers, x, y):
 
 def backward(numbers, x, y):  # the nine slopes, in the order of NAMES
     s1, s2, h1, h2, z, p = forward(numbers, x)
-    at_z = p - y
+    at_z = p - y  # the slope of z
     at_s1 = at_z * numbers[6] if s1 > 0 else 0  # numbers[6] is v1
     at_s2 = at_z * numbers[7] if s2 > 0 else 0  # numbers[7] is v2
     return [at_s1 * x[0], at_s1 * x[1], at_s1, at_s2 * x[0], at_s2 * x[1], at_s2,
             at_z * h1, at_z * h2, at_z]
 
-def nudge(numbers, i, size, x, y):  # the slope of one number, without the chain rule
-    nudged = numbers[:i] + [numbers[i] + size] + numbers[i + 1:]
-    return (loss(nudged, x, y) - loss(numbers, x, y)) / size
+def nudge(numbers, i, x, y):  # the slope of one number, without the chain rule
+    nudged = numbers[:i] + [numbers[i] + 0.00001] + numbers[i + 1:]
+    return (loss(nudged, x, y) - loss(numbers, x, y)) / 0.00001
 
 def step(numbers, cases):  # the learning rate is 0.5
-    slopes = zip(*[backward(numbers, x, y) for x, y in cases])
+    slopes = zip(*[backward(numbers, x, y) for x, y in cases])  # for each number, one slope per case
     return [number - 0.5 * sum(each) / len(cases) for number, each in zip(numbers, slopes)]
 
-def show(label, cells):  # adding 0.0 turns -0.0 into 0.0
-    print(f"{label:12}" + "".join(f"{round(cell, 3) + 0.0:7.3f}" for cell in cells))
+def show(label, cells, width=7):  # adding 0.0 turns -0.0 into 0.0
+    print(f"{label:12}" + "".join(f"{round(cell, 3) + 0.0:{width}.3f}" for cell in cells))
 
 def show_cases(title, numbers):
     print(f"{title:12}     s1     s2     h1     h2      z      p   loss")
@@ -366,183 +401,224 @@ def show_cases(title, numbers):
 
 x, y = [1, 0], 1  # switch 1 is up, so the lamp should be on
 slopes, after = backward(START, x, y), step(START, [(x, y)])
-show_cases("before", START)
-print("number        start  slope nudged  after")
+show_cases("start", START)
+print("number            start        slope   by nudging after a step")
 for i, name in enumerate(NAMES):
-    show(name, [START[i], slopes[i], nudge(START, i, 0.00001, x, y), after[i]])
+    show(name, [START[i], slopes[i], nudge(START, i, x, y), after[i]], 13)
+show("largest gap", [max(abs(slope - nudge(START, i, x, y)) for x, y in CASES
+                         for i, slope in enumerate(backward(START, x, y)))])
 show_cases("after a step", after)
-numbers = START
-for done in range(1, 2001):
-    numbers = step(numbers, CASES)
-    if done in (10, 100, 2000):
-        show(f"{done} rounds", [forward(numbers, x)[-1] for x, y in CASES])
-show_cases("learned", numbers)
+print("rounds      " + "".join(f" {x}" for x, y in CASES) + " average loss")
+for done in range(2001):
+    numbers = step(numbers, CASES) if done else START
+    if done in (0, 1, 10, 100, 2000):
+        show(str(done), [*(forward(numbers, x)[-1] for x, y in CASES),
+                         sum(loss(numbers, x, y) for x, y in CASES) / 4])
+for i in 0, 3, 6:
+    show(" ".join(NAMES[i:i + 3]), numbers[i:i + 3])
 ```
 
 It prints:
 
 ```text
-before           s1     s2     h1     h2      z      p   loss
-[0, 0]        0.000  0.000  0.000  0.000  0.000  0.500  0.693
-[0, 1]        0.500  1.000  0.500  1.000 -0.500  0.378  0.974
-[1, 0]        1.000  0.500  1.000  0.500  0.500  0.622  0.474
-[1, 1]        1.500  1.500  1.500  1.500  0.000  0.500  0.693
-number        start  slope nudged  after
-w11           1.000 -0.378 -0.378  1.189
-w12           0.500  0.000  0.000  0.500
-b1            0.000 -0.378 -0.378  0.189
-w21           0.500  0.378  0.378  0.311
-w22           1.000  0.000  0.000  1.000
-b2            0.000  0.378  0.378 -0.189
-v1            1.000 -0.378 -0.378  1.189
-v2           -1.000 -0.189 -0.189 -0.906
-c             0.000 -0.378 -0.378  0.189
+start            s1     s2     h1     h2      z      p   loss
+[0, 0]        1.000 -0.500  1.000  0.000  0.500  0.622  0.974
+[0, 1]        2.000  0.500  2.000  0.500  0.500  0.622  0.474
+[1, 0]        2.000  1.500  2.000  1.500 -0.500  0.378  0.974
+[1, 1]        3.000  2.500  3.000  2.500 -1.000  0.269  0.313
+number            start        slope   by nudging after a step
+w11                 1.000       -0.311       -0.311        1.156
+w12                 1.000        0.000        0.000        1.000
+b1                  1.000       -0.311       -0.311        1.156
+w21                 2.000        0.622        0.622        1.689
+w22                 1.000        0.000        0.000        1.000
+b2                 -0.500        0.622        0.622       -0.811
+v1                  0.500       -1.245       -1.245        1.122
+v2                 -1.000       -0.934       -0.934       -0.533
+c                   0.000       -0.622       -0.622        0.311
+largest gap   0.000
 after a step     s1     s2     h1     h2      z      p   loss
-[0, 0]        0.189 -0.189  0.189  0.000  0.413  0.602  0.921
-[0, 1]        0.689  0.811  0.689  0.811  0.273  0.568  0.566
-[1, 0]        1.378  0.122  1.378  0.122  1.715  0.848  0.165
-[1, 1]        1.878  1.122  1.878  1.122  1.404  0.803  1.624
-10 rounds     0.484  0.497  0.630  0.486
-100 rounds    0.254  0.919  0.920  0.084
-2000 rounds   0.006  0.999  0.999  0.001
-learned          s1     s2     h1     h2      z      p   loss
-[0, 0]       -0.002 -3.949  0.000  0.000 -5.179  0.006  0.006
-[0, 1]        2.954 -0.001  2.954  0.000  7.003  0.999  0.001
-[1, 0]        2.954 -0.001  2.954  0.000  7.003  0.999  0.001
-[1, 1]        5.911  3.947  5.911  3.947 -7.362  0.001  0.001
+[0, 0]        1.156 -0.811  1.156  0.000  1.608  0.833  1.791
+[0, 1]        2.156  0.189  2.156  0.189  2.630  0.933  0.070
+[1, 0]        2.311  0.878  2.311  0.878  2.438  0.920  0.084
+[1, 1]        3.311  1.878  3.311  1.878  3.027  0.954  3.074
+rounds       [0, 0] [0, 1] [1, 0] [1, 1] average loss
+0             0.622  0.622  0.378  0.269  0.684
+1             0.643  0.688  0.471  0.384  0.660
+10            0.575  0.688  0.520  0.352  0.579
+100           0.204  0.925  0.927  0.047  0.108
+2000          0.006  0.999  0.999  0.001  0.002
+w11 w12 b1    3.061  3.061  0.000
+w21 w22 b2    4.026  4.026 -4.026
+v1 v2 c       3.988 -6.607 -5.187
 ```
 
 ### What you see
 
-In the table "before", the line for [1, 0] holds sections 3 and 4. The next table holds
-sections 5 to 7. The slopes of the backward pass and those found by nudging agree.
+You find your own results in the line [1, 0] and in the table of the nine numbers. For the
+rounds, the program begins again with the start numbers. Each round is one step with the
+average of all four cases. After 100 rounds, all four probabilities are on the right side of
+0.5. After 2,000, the average loss has fallen from 0.684 to 0.002.
 
-Then the program begins again with the start numbers and makes 2,000 steps, each with the
-average of all four cases. After 100 of these rounds, all four probabilities are on the right
-side of 0.5. After 2,000, they are close to 0 or 1.
+The last three lines are the nine numbers that the program has found:
 
-The last table shows what the network has found:
-
-- h₁ is 0 with no switch up, 2.954 with one and 5.911 with two. The first hidden neuron counts
-  the switches that are up.
-- h₂ is 0 until both switches are up, and then it is 3.947. Here ReLU matters: with no switch
-  up, the sum s₂ is −3.949, and ReLU makes it 0.
-- z is −5.179 with no switch up, so the lamp is off. One switch brings it to 7.003. With both,
-  h₂ pulls it down to −7.362.
+- **Hidden neuron 1** has the weights 3.061 and 3.061 and the bias 0.000. It counts the
+  switches that are up, with about 3 for each.
+- **Hidden neuron 2** has 4.026, 4.026 and −4.026. That is nearly the neuron from the table in
+  section 2: it is silent until both switches are up.
+- **The output neuron** has the bias −5.187, so without a switch the lamp is off. Its weights
+  are 3.988 for h₁ and −6.607 for h₂.
 
 In words: on if a switch is up, but not if both are. Nobody wrote this rule into the program.
-It came out of four cases and many small steps.
+It came out of four cases and many small steps. And it needs ReLU. With both switches down, s₂
+is −4.026. Without ReLU, this would be multiplied by −6.607, z would be about 21, and the lamp
+would be on.
 
-This success has two limits. The network knows its four cases by heart, and there is no fifth
-case. In real tasks, it has to be tested with cases that it has never seen
+Two limits: the network knows its four cases by heart, and there is no fifth case. In real
+tasks, it has to be tested with cases that it has never seen
 ([Part 1](../part-01-foundations/05-generalization-and-model-behavior.md)). And we chose start
-numbers that work. From others, the same network can get stuck.
+numbers that work. Section 10 shows how often random ones do.
 
-Now change the program, and say what you expect before you run it.
+### Change the program
+
+Before you run it, say what you expect. Undo each change before the next one.
 
 1. **Take out ReLU.** Write `h1, h2 = s1, s2`, and delete `if s1 > 0 else 0` and
-   `if s2 > 0 else 0`. Now the three neurons can do no more than one. All four probabilities
-   end at 0.500.
-2. **Change the learning rate.** In `step`, write 0.01 instead of 0.5. After 2,000 rounds the
-   probabilities are [0.449, 0.691, 0.718, 0.200]: right, but far from sure. Then write 2. Now
-   the steps are so large that the loss goes up and down. Soon the second hidden neuron gives
-   0 in all four cases. Then its slopes are 0 as well, so it can't learn any more, and all
-   four probabilities end at 0.500.
+   `if s2 > 0 else 0`.
+2. **Change the learning rate.** In `step`, write 0.01 instead of 0.5. Then write 3.
 3. **Make a mistake on purpose.** In `backward`, write `numbers[6]` in the line of `at_s2` too.
-   In the second table, the two columns of slopes now differ for w₂₁ and b₂. But the program
-   raises no error, and in the end even the lamp is right. So a good result doesn't prove that
-   the slopes are right.
+   Which lines of the output show the mistake?
+
+<details>
+<summary>What happens</summary>
+
+1. All four probabilities end at 0.500, because without ReLU the network is one neuron again.
+   Two cases want the lamp on and two want it off. At 0.500 they pull each number equally hard
+   in both directions, so all average slopes are 0 and nothing moves any more.
+2. With 0.01 the steps are too small. After 2,000 rounds all four answers are on the right
+   side but far from sure: [0.485, 0.741, 0.769, 0.141]. With 3 the steps are too large. After
+   one round, the average loss has grown from 0.684 to 0.944. Soon both hidden neurons give 0
+   in all four cases. Then their slopes are 0 too, so they never change again. Only c is left,
+   one number for all cases. Two cases pull it up and two down, and it ends at 0.500.
+3. The program raises no error. In the table, w₂₁ and b₂ have different slopes in the two
+   columns, and the largest gap is 0.934. The slope of w₂₂ is wrong as well, but [1, 0] doesn't
+   show it. After 2,000 rounds the probabilities are still about 0.5. That looks like a bad
+   start, and only the gradient check tells you that it isn't.
+
+</details>
 
 ### Where you are now
 
 This is the end of the core. You can calculate what a small network says, how wrong it is, and
-which way each of its numbers should move. Large networks learn in the same way: forward, loss,
-backward, step. They have more neurons, more layers and many more examples.
+which way each of its numbers should move. Large networks learn in the same way, with more
+neurons, more layers and many more examples.
 
-## 9. From linear model to multilayer network
+## 9. A program that finds the slopes by itself
 
-One dense layer:
+In `lamp.py`, we wrote `backward` by hand, and each change of the network needs a new one.
+Libraries such as PyTorch find the slopes themselves. This is called **automatic
+differentiation** or **autograd**.
 
-> z = Wx + b  
-> a = φ(z)
+The next program does it with a ledger. While it calculates forward, it writes down every
+calculation: the result, the numbers it was made from, and the factor with which each of them
+goes in. Four kinds of calculation are enough for the lamp:
 
-For batch X shape (B, d<sub>in</sub>) and W shape (d<sub>out</sub>, d<sub>in</sub>):
+| Calculation | Factors |
+|---|---|
+| m + n | 1 for m, 1 for n |
+| m · n | n for m, m for n |
+| ReLU of s | 1 if s is above 0, otherwise 0 |
+| loss of z | p − y |
 
-> Z = XWᵀ + b, shape (B, d<sub>out</sub>)
+Then it reads the ledger from the last entry to the first and uses the chain rule on each. A
+number that was used in several places gets a part of its slope from each of them.
 
-An L-layer multilayer perceptron (MLP):
+```python
+# ledger.py: the same lamp, but the program finds all slopes by itself.
+from math import exp, log
 
-> a⁰ = x  
-> zˡ = Wˡaˡ⁻¹ + bˡ  
-> aˡ = φˡ(zˡ)
+LEDGER = []  # every calculation, in the order in which it was made
 
-Without nonlinear φ, composition of linear/affine layers collapses to one affine
-transformation. Nonlinearity creates expressive decision surfaces.
+class Tracked:  # a number that knows what it was made from, and with which factors
+    def __init__(self, value, *made_from):
+        self.value, self.made_from, self.slope = value, made_from, 0
+        LEDGER.append(self)
 
-## 10. Neuron intuition and limits
+    def __add__(self, other):
+        return Tracked(self.value + other.value, (self, 1), (other, 1))
 
-A neuron computes weighted evidence plus bias, then activation. Do not interpret
-ordinary hidden neurons as human concepts automatically. Representations are
-distributed and basis-dependent; individual activation correlation is not causal
-semantic proof.
+    def __mul__(self, other):
+        return Tracked(self.value * other.value, (self, other.value), (other, self.value))
 
-Universal approximation results say sufficiently wide networks can approximate
-continuous functions under conditions. They do not guarantee learnability,
-efficient size, optimization, generalization, or safety.
+def relu(s):
+    return Tracked(max(0, s.value), (s, 1 if s.value > 0 else 0))
 
-## 11. Activations
+def loss(z, y):  # sigmoid and cross-entropy in one step
+    p = 1 / (1 + exp(-z.value))
+    return Tracked(-log(p if y == 1 else 1 - p), (z, p - y))
 
-### Sigmoid
+def find_slopes():
+    LEDGER[-1].slope = 1  # the last entry is the loss, and it grows like itself
+    for number in reversed(LEDGER):
+        for source, factor in number.made_from:
+            source.slope += number.slope * factor  # the chain rule
 
-> σ(z) = 1/(1 + e⁻ᶻ)  
-> σ′(z) = σ(z)(1 − σ(z))
+def network(numbers, x):  # only the way forward
+    w11, w12, b1, w21, w22, b2, v1, v2, c = numbers
+    x1, x2 = Tracked(x[0]), Tracked(x[1])
+    h1 = relu(w11 * x1 + w12 * x2 + b1)
+    h2 = relu(w21 * x1 + w22 * x2 + b2)
+    return v1 * h1 + v2 * h2 + c
 
-Good for binary/multilabel output probabilities. Hidden-layer problems: saturates,
-gradient ≤ 0.25, non-zero-centered.
+def show(numbers):
+    print(*(f"{round(number, 3) + 0.0:.3f}" for number in numbers))
 
-### tanh
+three = Tracked(3)
+square = three * three  # one number, used twice
+find_slopes()
+show([square.value, three.slope])
 
-Range (−1,1), zero-centered, but saturates. Used in recurrent gates/state.
+numbers = [Tracked(start) for start in [1, 1, 1, 2, 1, -0.5, 0.5, -1, 0]]
+loss(network(numbers, [1, 0]), 1)
+find_slopes()
+show(number.slope for number in numbers)
 
-### ReLU
+for done in range(2000):
+    LEDGER.clear()  # forgets the calculations, not the nine numbers
+    for number in numbers:
+        number.slope = 0
+    total = Tracked(0)
+    for x, y in ([0, 0], 0), ([0, 1], 1), ([1, 0], 1), ([1, 1], 0):
+        total = total + loss(network(numbers, x), y)
+    find_slopes()
+    for number in numbers:
+        number.value -= 0.5 * number.slope / 4
+show(number.value for number in numbers)
+```
 
-> max(0, z)
+It prints:
 
-Cheap, nonsaturating positive side, sparse activation. Dead ReLU when inputs stay
-negative and gradient zero.
+```text
+9.000 6.000
+-0.311 0.000 -0.311 0.622 0.000 0.622 -1.245 -0.934 -0.622
+3.061 3.061 0.000 4.026 4.026 -4.026 3.988 -6.607 -5.187
+```
 
-### Leaky/PReLU
+The first line is a small test: 3 · 3 is 9, and the 3 goes in twice, each time with the factor
+3, so its slope is 6. The second line holds the nine slopes of section 5, although nobody wrote
+a backward pass for this network. The last line holds the nine learned numbers of section 8.
 
-Small learned/fixed negative slope reduces dead units, changes invariance.
+Libraries work in the same way:
 
-### GELU/SiLU
+- **The order.** An entry uses only earlier entries. So on the way back, a slope is complete
+  before it is passed on.
+- **The reset.** New slopes are added to old ones, so each round first sets them to 0. In
+  PyTorch this is `optimizer.zero_grad()`.
+- **The cost.** The way back takes only a few times as long as the way forward. But the ledger
+  keeps the results of the forward pass, so training needs much more memory than answering.
 
-Smooth gating-like activations common in transformers/modern nets. Slight compute
-cost; selection often architecture-established and empirical.
-
-### Softmax/output
-
-Mutually exclusive K-class probabilities. Subtract max logit for stability. Use
-framework cross-entropy from logits.
-
-## 12. Losses
-
-Match output/task:
-
-- regression: MSE/MAE/Huber/quantile/distributional NLL;
-- binary/multilabel: sigmoid binary cross-entropy per label;
-- multiclass: softmax cross-entropy;
-- ranking: pairwise/listwise losses;
-- metric learning: contrastive/triplet/InfoNCE-like;
-- sequence: token cross-entropy with masks;
-- segmentation: pixel CE/Dice/focal combinations.
-
-Loss reduction matters: mean per token/example versus sum changes gradient scale
-with batch/sequence length. Mask padding correctly and define class weights.
-
-## 13. Computational graph
-
-For ŷ = σ(w x + b), L = BCE(y, ŷ):
+Drawn as a picture, a ledger is a **computational graph**. This is the one of a single neuron
+with one input:
 
 ```mermaid
 flowchart LR
@@ -555,180 +631,375 @@ flowchart LR
     Y[y] --> L
 ```
 
-Forward computes values. Backward computes local derivatives and combines via
-chain rule. Shared values accumulate gradient contributions.
+## 10. Start numbers, and how learning gets stuck
 
-## 14. Reverse-mode backpropagation
+### Random start numbers
 
-If scalar L depends on intermediate z and parameter θ:
+Nobody can choose the start numbers of a large network by hand. So its weights begin with
+random numbers. Does this work for the lamp? We drew each weight between −1 and 1, set the
+biases to 0, and ran 2,000 rounds with the learning rate 0.5, from 40 different starts. A start
+counts if all four probabilities end closer than 0.1 to the right answer:
 
-> dL/dθ = (dL/dz)(dz/dθ)
+| Hidden neurons | Starts of 40 that learned the lamp |
+|---:|---:|
+| 1 | 0 |
+| 2 | 12 |
+| 4 | 19 |
+| 8 | 39 |
 
-For a node feeding multiple paths, derivatives add.
+Two hidden neurons are enough for this lamp, but only 12 starts found such numbers. With more
+neurons, there are more chances that some of them begin in a useful place. (These counts hold
+for this small task only.)
 
-Reverse algorithm:
+The size of the random numbers matters too. It should keep the results and the slopes about
+equally large from layer to layer. The common rules of Glorot (also called Xavier) and of He
+(also called Kaiming) choose it by the number of inputs and outputs of a layer.
+[Chapter 2](02-training-neural-networks.md) gives the formulas.
 
-1. topologically execute forward and store required intermediates;
-2. seed dL/dL = 1;
-3. traverse graph reverse topological order;
-4. multiply upstream gradient by local Jacobian;
-5. sum into each parent gradient.
+### How to notice that a network is stuck
 
-Time is usually comparable constant factor of forward; memory stores activations.
+The other 28 starts with two hidden neurons ended at only three values of the average loss:
 
-## 15. Dense layer backward
+| Average loss | Starts | What the network tells apart |
+|---:|---:|---|
+| 0.69 | 8 | nothing, it says 0.5 in every case |
+| 0.48 | 17 | one case from the other three |
+| 0.35 | 3 | two cases, and it says 0.5 in the others |
 
-Batch convention:
+Another 8,000 rounds helped none of them. Look for these signs:
 
-> Z = XWᵀ + b
+- **The loss stays on a level.** Compare it with an answer that ignores the inputs. Here half
+  of the cases are "on", so always saying 0.5 costs 0.69. A network at this level has learned
+  nothing from its inputs.
+- **A hidden neuron gives 0 in every case.** Then its slopes are 0, and it stays silent. This
+  is a **dead ReLU**. In 21 of the 28 stuck networks at least one neuron was silent.
+- **Another random start ends somewhere else.** So try several, and report all of them, not
+  only the one that worked.
 
-Shapes:
+What can help: more hidden neurons, a smaller learning rate, or an activation function that is
+not flat below 0 (section 13). But check the slopes first, because a mistake in the backward
+pass looks the same.
 
-- X: B × d<sub>in</sub>
-- W: d<sub>out</sub> × d<sub>in</sub>
-- Z and upstream G = ∂L/∂Z: B × d<sub>out</sub>
+### Why the start must be random
 
-Gradients:
+Set `START` in `lamp.py` to `[0.5, 0.5, 0] * 3`. Both hidden neurons now calculate the same, get
+the same slopes and take the same steps. So they stay equal for ever and do the work of one,
+and all four probabilities end at 0.500. Random weights prevent this, which is called
+**breaking the symmetry**. The biases can often begin with 0, because different weights already
+make the neurons different.
 
-> ∂L/∂X = GW  
-> ∂L/∂W = GᵀX  
-> ∂L/∂b = row-sum of G
+### Many layers: slopes that vanish or explode
 
-If loss mean over batch, upstream G already contains 1/B depending implementation.
-Shape-check every gradient.
+On its way back, a slope passes every layer, and each one multiplies it by a factor. Take the
+smallest deep network: one neuron in each layer, no bias, and the input 1. This is what a slope
+of 1 at the end has become at the start:
 
-## 16. Activation backward
+| Each layer | 1 layer | 5 layers | 10 layers |
+|---|---:|---:|---:|
+| sigmoid, weight 1 | 0.197 | 0.000486 | 0.00000028 |
+| ReLU, weight 1 | 1 | 1 | 1 |
+| ReLU, weight 0.5 | 0.5 | 0.031 | 0.00098 |
+| ReLU, weight 2 | 2 | 32 | 1,024 |
 
-Elementwise A = φ(Z):
+The slope of sigmoid is never above 0.25. So after ten layers almost nothing is left, and the
+early layers hardly learn. This is the **vanishing gradient**. In the last row, the slope grows
+with each layer. This is the **exploding gradient**: the steps become too large, and the loss
+jumps or becomes NaN, "not a number".
 
-> ∂L/∂Z = (∂L/∂A) ⊙ φ′(Z)
+In real layers with many neurons, a matrix takes the place of each factor (the **Jacobian**).
+If its singular values, which say how much it stretches, are typically below 1, the slopes
+vanish, and above 1 they explode. A recurrent network uses the same layer again for every word
+of a text, so the same happens with long texts. When the slopes vanish, it hardly learns what a
+late word has to do with an early one.
 
-For ReLU, mask Z > 0. In-place ReLU can destroy Z needed for backward unless
-autograd/framework manages saved mask/version.
+### The residual connection
 
-## 17. Softmax cross-entropy gradient
+A **residual connection** adds the input of a layer to its result:
 
-For one-hot y and probability p:
+> r = F(x) + x
 
-> ∂L/∂z = p − y
+If x grows a little, r grows through F, and once more by the same amount through the second x.
+So the factor is the slope of F plus 1. With this connection around each of the ten sigmoid
+layers, 1.505 arrives at the start, and not 0.00000028. For vectors, the 1 becomes the identity
+matrix I:
 
-This compact derivative comes from softmax Jacobian plus CE. Do not explicitly
-form K × K Jacobian; fused kernels are stable/efficient.
+> ∂r/∂x = ∂F/∂x + I
 
-For label smoothing ε, target becomes mixture with uniform (definition varies),
-so gradient p − y<sub>smooth</sub>. It regularizes confidence but changes calibration
-and target semantics.
+F then has to learn only the change from x to r. Both need the same shape, or a further matrix
+(a projection) brings x into the shape of F(x). The connection alone doesn't make training
+stable, because the slopes can still grow. So it is combined with normalization or scaling.
 
-## 18. Parameters, state, and modes
+Other help against vanishing and exploding slopes: start numbers of the right size, activation
+functions like ReLU, normalization, recurrent networks with gates, shorter paths through the
+network, a smaller learning rate, and **gradient clipping**, which shortens a gradient that is
+too long.
 
-Trainable parameters: weights/biases/norm affine values.
+## 11. A whole batch with matrices
 
-Non-trainable state: BatchNorm running statistics, vocabulary, masks/config.
+Real programs calculate a whole layer for a whole batch at once. B is the number of cases,
+d<sub>in</sub> the number of inputs of the layer, and d<sub>out</sub> the number of its neurons:
 
-Training/evaluation modes change dropout and BatchNorm. Forgetting `eval()` makes
-evaluation stochastic/mismatched; forgetting `train()` after validation disables
-training behavior.
+| Name | What it holds | Shape |
+|---|---|---|
+| X | the inputs, one row for each case | (B, d<sub>in</sub>) |
+| W | the weights, one row for each neuron | (d<sub>out</sub>, d<sub>in</sub>) |
+| b | the biases | (d<sub>out</sub>) |
+| S | the sums, one row for each case | (B, d<sub>out</sub>) |
+| G | the slopes of these sums | (B, d<sub>out</sub>) |
 
-## 19. Parameter sharing
+Forward and backward, a layer is then:
 
-Same parameter used multiple times accumulates gradients. Examples:
+> S = XWᵀ + b  
+> slopes of W = GᵀX  
+> slopes of b = the rows of G, added up  
+> slopes of X = GW
 
-- convolution kernel across spatial locations;
-- recurrent cell across time;
-- tied input/output embeddings;
-- Siamese encoder branches.
+Wᵀ is W with its rows and columns swapped. The slopes of X go on to the layer before. Slopes
+always have the same shape as the numbers they belong to, which is a quick test for your code.
 
-Sharing encodes invariance, reduces parameters, and couples learning.
+Take our hidden layer with the cases [1, 0] and [1, 1]. You know all the numbers already:
 
-## 20. Initialization symmetry
+> X = [[1, 0], [1, 1]], W = [[1, 1], [2, 1]], b = [1, −0.5]  
+> S = [[2, 1.5], [3, 2.5]]  
+> G = [[−0.311, 0.622], [0.134, −0.269]]
 
-If all hidden weights initialized identically, units receive identical gradients
-and remain identical. Random initialization breaks symmetry. Biases can often start
-zero because random incoming weights already differentiate units.
+G holds the slopes of s₁ and s₂, from section 5 and from "Your turn". For GᵀX, each neuron
+takes the rows of X as many times as its column of G says:
 
-Initialization scale must preserve forward activation and backward gradient
-variance across depth.
+> hidden neuron 1: −0.311 · [1, 0] + 0.134 · [1, 1] = [−0.177, 0.134]  
+> hidden neuron 2: 0.622 · [1, 0] − 0.269 · [1, 1] = [0.354, −0.269]  
+> slopes of b: [−0.311 + 0.134, 0.622 − 0.269] = [−0.177, 0.354]
 
-## 21. Vanishing and exploding gradients
+These are the slopes of both cases, added up. For the average, divide by B, which is 2 here.
+Some programs have already done this in G, so check yours.
 
-Backprop multiplies Jacobians across layers/time. If typical singular values/
-derivatives < 1, gradients vanish; > 1, explode.
+An activation function works on each number alone, so its slopes are multiplied number by
+number. ⊙ stands for this, H holds the results, and φ′ is the slope of the function φ:
 
-Consequences:
+> slopes of S = (slopes of H) ⊙ φ′(S)
 
-- early layers learn slowly;
-- unstable loss/NaNs;
-- long-range RNN dependence fails;
-- optimization sensitive to depth.
+For ReLU, φ′(S) has a 1 where S is above 0 and a 0 elsewhere.
 
-Mitigations:
+### More than two answers
 
-- Xavier/He initialization;
-- ReLU-like/non-saturating activations;
-- normalization;
-- residual connections;
-- gated recurrence;
-- gradient clipping;
-- learning-rate control;
-- shorter paths/architecture.
+With several classes, the output layer has one sum for each class. These sums are called
+**logits**, and z in the lamp network is one too. **Softmax** turns them into probabilities that
+add up to 1: it raises e to the power of each logit and divides by the sum of all. The loss is
+−ln of the probability of the right class. Take the logits [2, 1, 0], and let the second class
+be right, so y = [0, 1, 0]:
 
-## 22. Residual connections
+> p = [0.665, 0.245, 0.090], loss = 1.408  
+> slopes of the logits = p − y = [0.665, −0.755, 0.090]
 
-> y = F(x) + x
+It is the rule of section 5 again, for any number of classes. So nobody has to calculate the
+slope of every probability for every logit. Libraries put softmax and the loss into one
+function that takes the logits. This is faster, and large logits don't overflow.
 
-Gradient includes identity path:
+## 12. Check your understanding
 
-> ∂y/∂x = ∂F/∂x + I
+1. Both switches are down, and the network has its start numbers. Which of the nine slopes are
+   0, and why?
 
-This improves gradient/information flow and lets layers learn residual changes.
-Shapes must match or projection used. Residuals do not guarantee stability without
-normalization/scaling.
+<details>
+<summary>Answer</summary>
 
-## 23. Autograd pitfalls
+The four weights of the hidden neurons, because both switches are 0. Then v₂, because s₂ is
+−0.5 and ReLU makes h₂ = 0. And b₂, because the factor of ReLU is 0 there. Three slopes are
+left: b₁ with 0.311, v₁ with 0.622 and c with 0.622.
 
-- detaching tensor/using non-autograd operations;
-- converting to Python/NumPy in graph;
-- in-place mutation of saved values;
-- forgetting zero gradients (frameworks accumulate by default);
-- backward through freed graph repeatedly;
-- retaining graph unnecessarily and leaking memory;
-- non-scalar backward without upstream vector;
-- missing mask causing padding gradient;
-- parameters not registered in module/container;
-- gradient computed but optimizer references different parameter object.
+</details>
 
-## 24. Gradient checking
+2. A network says 0.9 for a lamp that should be off. How large are the loss and the slope of z?
 
-Central difference per parameter:
+<details>
+<summary>Answer</summary>
 
-> numeric ≈ [L(θ + h) − L(θ − h)]/(2h)
+The right answer got the probability 1 − 0.9 = 0.1, so the loss is −ln 0.1 = 2.303. The slope
+of z is 0.9 − 0 = 0.9. It is positive, so z should get smaller.
 
-Relative difference:
+</details>
 
-> |analytic − numeric| / max(1, |analytic|, |numeric|)
+3. A result h goes into two neurons of the next layer, with the weights 0.5 and −2. The slopes
+   of their sums are 0.3 and 0.1. What is the slope of h?
 
-Use tiny deterministic network, float64, no dropout/BatchNorm update, moderate h,
-and avoid nondifferentiable points. Check random coordinates/directional derivative
-for large parameter arrays.
+<details>
+<summary>Answer</summary>
 
-## 25. Tiny autograd design exercise
+0.5 · 0.3 + (−2) · 0.1 = −0.05. Each place gives one part, and the parts are added.
 
-Implement scalar `Value` containing:
+</details>
 
-- numeric data;
-- gradient;
-- parents;
-- operation/local backward closure;
-- topological backward.
+4. Two hidden neurons have the same start numbers, v₁ and v₂ included. Show why they are never
+   better than one.
 
-Then implement +, ×, power, exp, tanh/ReLU and train a 2-layer MLP on XOR. Tests:
-finite differences, shared-node accumulation, repeated backward policy, zeroing.
+<details>
+<summary>Answer</summary>
 
-## 26. Exercises
+They calculate the same result, get the same slopes and take the same step. This repeats in
+every round, so they never become different.
 
-1. Derive dense-layer gradients with dimensions.
-2. Derive sigmoid + BCE simplification.
-3. Draw graph for two-layer MLP and backprop one example numerically.
-4. Show why identical initialization preserves symmetry.
-5. Build tiny autograd and gradient-check it.
+</details>
 
+5. For hours, the loss of your network has been 0.69 on a yes-or-no task with as many "yes" as
+   "no". What do you look at?
+
+<details>
+<summary>Answer</summary>
+
+Always saying 0.5 costs 0.69, so the network ignores its inputs. Check the slopes by nudging.
+Look for hidden neurons that are always 0. Try another start and a smaller learning rate. And
+check that inputs and answers still belong together.
+
+</details>
+
+6. A layer turns 10 numbers into 4, and the batch has 32 cases. What are the shapes of X, W, S,
+   G and the slopes of W?
+
+<details>
+<summary>Answer</summary>
+
+X is (32, 10), W is (4, 10), S is (32, 4) and G is (32, 4). The slopes of W have the shape of
+W, (4, 10).
+
+</details>
+
+### Build it yourself
+
+1. Derive the slopes of section 11 for one number of W, of b and of X, and compare the shapes.
+2. Derive p − y for sigmoid, and then for softmax, without looking at section 5.
+3. Draw the computational graph of the lamp network. Write the values and the slopes for
+   [0, 1] on it, and compare them with `ledger.py`.
+4. Give `ledger.py` three more calculations: power, exp and tanh. Test each by nudging, also
+   with a number that is used twice. Decide what should happen when `find_slopes` runs twice
+   without a reset, and test that. Then learn the lamp with tanh in place of ReLU.
+
+## 13. Reference
+
+### The formulas in general
+
+For one layer, for a batch, and for layer number l of a network, other chapters write (φ is the
+activation function and a its result):
+
+> z = Wx + b, a = φ(z)  
+> Z = XWᵀ + b  
+> a⁰ = x, zˡ = Wˡaˡ⁻¹ + bˡ, aˡ = φˡ(zˡ)
+
+Such a network is a **multilayer perceptron** (MLP). A **dense** or **linear** layer is the
+part without φ. Several of them without φ between them are one such layer. With L for the loss
+and θ for a parameter, the chain rule is dL/dθ = (dL/dz)(dz/dθ).
+
+### What a network can and can't tell you
+
+- A neuron adds up weighted evidence. But a hidden neuron of a larger network seldom stands for
+  one idea that a human would name. Ideas are spread over many neurons, and how they are spread
+  depends on the axes you choose to look along. If a neuron is often active together with
+  something, that doesn't prove that it means this or causes it.
+- **Universal approximation:** with suitable activation functions, a wide enough network can
+  come as close as you like to a continuous function, under certain conditions. This doesn't
+  say that training finds the numbers, that the network is small, that it is right for new
+  cases, or that it is safe.
+
+### Activation functions
+
+| Function | What it does | Where it is used |
+|---|---|---|
+| sigmoid | σ(z) = 1 / (1 + e⁻ᶻ) | outputs: yes or no, or several labels at once |
+| tanh | gives −1 to 1, centered at 0 | gates and states of recurrent networks |
+| ReLU | max(0, z) | hidden layers |
+| leaky ReLU, PReLU | a small slope below 0 | hidden layers |
+| GELU, SiLU | ReLU with a smooth bend | transformers and other modern networks |
+| softmax | shares that add up to 1 | outputs: exactly one class is right |
+
+- **Sigmoid** has the slope σ(z)(1 − σ(z)), at most 0.25. Far from 0 it is nearly flat (it
+  **saturates**), and its results are not centered at 0. This makes it a bad choice for the
+  hidden layers of deep networks. **tanh** saturates too.
+- **ReLU** is cheap, doesn't saturate above 0, and gives many zeros (sparse results). Its
+  weakness is the dead ReLU of section 10.
+- **Leaky ReLU** has a fixed slope below 0, and **PReLU** learns it. Fewer neurons die, but the
+  result now also depends on how negative a sum is.
+- **GELU** is z · Φ(z), where Φ is the distribution function of the normal distribution, and
+  **SiLU** is z · σ(z). They cost a little more. Which one to take is mostly found by trying, or
+  taken over from a known architecture.
+- **Softmax** subtracts the largest logit first, so that the powers of e can't overflow.
+
+### Loss functions
+
+| Task | Loss |
+|---|---|
+| a number | mean squared or absolute error, Huber, quantile, or the negative log-likelihood of a distribution |
+| yes or no, or several labels at once | sigmoid and binary cross-entropy for each label |
+| one of several classes | softmax and cross-entropy |
+| ranking | losses on pairs or on whole lists |
+| vectors for similarity | contrastive, triplet or InfoNCE losses |
+| text and other sequences | cross-entropy for each token, with a mask |
+| marking areas in pictures | cross-entropy for each pixel, Dice, focal, or a mixture |
+
+With the sum of the losses in place of their mean, the slopes grow with the batch and the
+length of the texts. Leave padding out of the loss with a mask, and say how classes are
+weighted.
+
+**Label smoothing** mixes y with equal shares for all classes, by a small ε whose definition
+varies. The slope becomes p − y<sub>smooth</sub>. The network becomes less sure of itself, which
+changes its calibration and what the targets mean.
+
+### Parameters, state and modes
+
+- **Learned by slopes:** weights, biases, and the scale and shift of normalization layers.
+- **Kept, but not learned by slopes:** the running averages of batch normalization, the
+  vocabulary, masks and settings.
+- **Modes:** dropout and batch normalization work differently in training. If you forget
+  `eval()`, test results are random or wrong. If you forget `train()` afterwards, the rest of
+  the training runs without them.
+- **Shared parameters** are used in several places, and their slopes are added: a convolution
+  kernel at every place of a picture, a recurrent cell at every time step, one table for input
+  and output embeddings, the equal branches of a Siamese network. Sharing saves parameters and
+  assumes that the same rule holds in each place. What is learned in one place changes the
+  others.
+
+### Mistakes with autograd
+
+- The ledger is interrupted: by `detach`, by an operation outside the library, or by turning a
+  tensor into a Python or NumPy number on the way.
+- An operation in place, such as an in-place ReLU, overwrites a value that the backward pass
+  needs. The library has to notice this or keep a copy or a mask.
+- The slopes are not reset before the next step.
+- The ledger is used again although the first backward pass freed it, or it is kept for no
+  reason and fills the memory.
+- The result is not one number. Then the backward pass needs a slope for each of its numbers to
+  begin with.
+- Padding has no mask and gets slopes.
+- A parameter is not registered in its module, or the optimizer holds another object than the
+  one that gets the slopes.
+
+### Gradient checks in practice
+
+Nudge in both directions, which is more exact than one:
+
+> numeric slope = [L(θ + δ) − L(θ − δ)] / (2δ)  
+> relative gap = |analytic − numeric| / max(1, |analytic|, |numeric|)
+
+Use a tiny network, 64-bit numbers and no randomness: no dropout, and no updates of batch
+normalization. If δ is too large, the slope changes on the way. If it is too small, the
+difference is lost in rounding. Stay away from the bend of ReLU, because the two sides have
+different slopes there. With very many parameters, check some at random, or the slope in one
+random direction.
+
+## 14. Sources
+
+Each paper supports the statement next to it. The lamp, both programs and all measured numbers
+are this course's own.
+
+- [Glorot and Bengio, 2010](https://proceedings.mlr.press/v9/glorot10a.html): sigmoid doesn't
+  suit deep networks with random start numbers, and a better rule for these numbers.
+- [He and others, 2015](https://arxiv.org/abs/1502.01852): PReLU, and start numbers for networks
+  with ReLU.
+- [He and others, 2015](https://arxiv.org/abs/1512.03385): networks with residual connections
+  are easier to train and gain from more depth.
+- [Ioffe and Szegedy, 2015](https://arxiv.org/abs/1502.03167): batch normalization allows larger
+  learning rates and less careful start numbers.
+- [Pascanu and others, 2012](https://arxiv.org/abs/1211.5063): vanishing and exploding slopes in
+  recurrent networks, and gradient clipping.
+- [Hendrycks and Gimpel, 2016](https://arxiv.org/abs/1606.08415): GELU.
+- [Lu and others, 2017](https://arxiv.org/abs/1709.02540): universal approximation, the classical
+  results and one for the width of a network.
+- [Müller and others, 2019](https://arxiv.org/abs/1906.02629): label smoothing and calibration.

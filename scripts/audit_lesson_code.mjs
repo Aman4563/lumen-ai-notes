@@ -45,6 +45,7 @@ const LESSONS = [
           "The same steps as a program",
         ],
       },
+      { name: "ledger.py", sections: ["A program that finds the slopes by itself"] },
       {
         beside: "backprop_lesson_numbers.py",
         sections: [
@@ -56,8 +57,12 @@ const LESSONS = [
           "Check the slopes by nudging",
           "One step of learning",
           "The same steps as a program",
+          "Start numbers, and how learning gets stuck",
+          "A whole batch with matrices",
+          "Check your understanding",
         ],
       },
+      { beside: "backprop_lesson_starts.py", sections: ["Start numbers, and how learning gets stuck"] },
     ],
   },
   {
