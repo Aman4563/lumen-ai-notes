@@ -1,4 +1,4 @@
-import { normalizeProfile } from "./db.js";
+import { normalizeProfile, registerRecordMerge } from "./db.js";
 import { createId } from "./id.js";
 import { gradeReviewItem, normalizeScheduleRule } from "./review.js";
 
@@ -426,6 +426,11 @@ const applyReviewSchedule = (item, schedule) => ({
   ...item,
   ...Object.fromEntries(REVIEW_SCHEDULE_FIELDS.map((key) => [key, schedule?.[key]])),
 });
+// The same, but a later change of the card's own text keeps its time.
+const applyScheduleOnly = (item, schedule) => ({
+  ...applyReviewSchedule(item, schedule),
+  updatedAt: isoTime(item.updatedAt) > isoTime(schedule.updatedAt) ? item.updatedAt : schedule.updatedAt,
+});
 
 // Snapshots and calculated interval fields may legitimately be rewritten by a
 // prior reconciliation. These fields identify the immutable review event.
@@ -488,7 +493,18 @@ const replayReviewAttempt = (item, attempt, scheduling = {}) => {
  * card. Replay every unique attempt delta onto the common base, and rewrite
  * the new attempts' undo snapshots to match that deterministic order.
  */
-const reconcileReviewAttemptDeltas = (baseItems, mergedItems, baseAttempts, mergedAttempts, ignoredRemovedAttemptIds = new Set(), scheduling = {}) => {
+// The grades of one card (or one day) as one comparable text.
+const attemptsBy = (attempts, field) => {
+  const groups = new Map();
+  attempts.forEach((attempt) => {
+    const key = attempt?.[field];
+    if (key) groups.set(key, [...(groups.get(key) || []), attempt]);
+  });
+  return groups;
+};
+const eventsText = (attempts = []) => attempts.map((attempt) => stableString(reviewAttemptEvent(attempt))).sort().join("\n");
+
+const reconcileReviewAttemptDeltas = (baseItems, mergedItems, baseAttempts, mergedAttempts, ignoredRemovedAttemptIds = new Set(), scheduling = {}, sides = []) => {
   const baseItemsById = new Map(baseItems.map((item) => [item.id, item]));
   const mergedItemsById = new Map(mergedItems.map((item) => [item.id, item]));
   const baseAttemptsById = new Map(baseAttempts.map((attempt) => [attempt.id, attempt]));
@@ -509,9 +525,25 @@ const reconcileReviewAttemptDeltas = (baseItems, mergedItems, baseAttempts, merg
   if (!changedCardIds.size) return { items: mergedItems, attempts: mergedAttempts };
 
   const reconciledAttempts = new Map(mergedAttempts.map((attempt) => [attempt.id, attempt]));
+  const mergedByCard = attemptsBy(mergedAttempts, "reviewItemId");
+  const sidesByCard = sides.map((side) => ({
+    items: new Map(side.reviewItems.map((item) => [item.id, item])),
+    attempts: attemptsBy(side.reviewAttempts, "reviewItemId"),
+  }));
   changedCardIds.forEach((cardId) => {
     const mergedItem = mergedItemsById.get(cardId);
     if (!mergedItem) return;
+    // Only two sides that each graded the card need a replay. Where one side
+    // already holds every surviving grade, its schedule is the one the learner got.
+    const wanted = eventsText(mergedByCard.get(cardId));
+    const rewritten = baseAttempts.some((attempt) => attempt.reviewItemId === cardId && mergedAttemptsById.has(attempt.id)
+      && !equal(reviewAttemptEvent(attempt), reviewAttemptEvent(mergedAttemptsById.get(attempt.id))));
+    const complete = rewritten ? [] : sidesByCard.filter((side) => side.items.has(cardId) && eventsText(side.attempts.get(cardId)) === wanted);
+    if (complete.length === 1) {
+      mergedItemsById.set(cardId, applyScheduleOnly(mergedItem, complete[0].items.get(cardId)));
+      return;
+    }
+    if (complete.length === 2) return;
     const baseItem = baseItemsById.get(cardId);
     const removed = baseAttempts
       .filter((attempt) => {
@@ -548,9 +580,7 @@ const reconcileReviewAttemptDeltas = (baseItems, mergedItems, baseAttempts, merg
 
     // Preserve any later semantic edit timestamp while keeping the schedule
     // and last-review timestamps produced by replay.
-    const schedule = reviewScheduleSnapshot(cursor);
-    schedule.updatedAt = isoTime(mergedItem.updatedAt) > isoTime(schedule.updatedAt) ? mergedItem.updatedAt : schedule.updatedAt;
-    mergedItemsById.set(cardId, applyReviewSchedule(mergedItem, schedule));
+    mergedItemsById.set(cardId, applyScheduleOnly(mergedItem, cursor));
   });
 
   const items = mergedItems.map((item) => mergedItemsById.get(item.id) || item);
@@ -566,7 +596,7 @@ const sessionCounterField = (attempt) => (
     : attempt.sessionKind === "crunch" ? "crunchCompleted" : "reviewCompleted"
 );
 
-const reconcileReviewSessionCounters = (baseSessions, mergedSessions, baseAttempts, mergedAttempts, ignoredRemovedAttemptIds = new Set()) => {
+const reconcileReviewSessionCounters = (baseSessions, mergedSessions, baseAttempts, mergedAttempts, ignoredRemovedAttemptIds = new Set(), sides = []) => {
   const baseAttemptsById = new Map(baseAttempts.map((attempt) => [attempt.id, attempt]));
   const mergedAttemptsById = new Map(mergedAttempts.map((attempt) => [attempt.id, attempt]));
   const deltas = new Map();
@@ -585,10 +615,29 @@ const reconcileReviewSessionCounters = (baseSessions, mergedSessions, baseAttemp
     const baseline = baseAttemptsById.get(attempt.id);
     if (!baseline || !equal(reviewAttemptEvent(baseline), reviewAttemptEvent(attempt))) addDelta(attempt, 1);
   });
-  if (!deltas.size) return mergedSessions;
-
   const baseById = new Map(baseSessions.map((session) => [session.id, session]));
+  const mergedByDay = attemptsBy(mergedAttempts, "sessionKey");
+  const tally = (attempts = []) => attempts.reduce((count, attempt) => {
+    count[sessionCounterField(attempt)] += 1;
+    return count;
+  }, { newIntroduced: 0, reviewCompleted: 0, crunchCompleted: 0 });
+  const sidesByDay = sides.map((side) => ({
+    sessions: new Map(side.reviewSessions.map((session) => [session.id, session])),
+    attempts: attemptsBy(side.reviewAttempts, "sessionKey"),
+  }));
   return mergedSessions.map((session) => {
+    // Without a common version, a day's count is what one side counted plus
+    // the grades only the other side has.
+    if (!baseById.has(session.id) && sidesByDay.length) {
+      const together = tally(mergedByDay.get(session.id));
+      const totals = sidesByDay.filter((side) => side.sessions.has(session.id)).map((side) => {
+        const own = side.sessions.get(session.id);
+        const held = tally(side.attempts.get(session.id));
+        return Object.fromEntries(Object.keys(together).map((key) => [key, (own[key] || 0) + together[key] - held[key]]));
+      });
+      const most = (key) => Math.max(0, ...totals.map((count) => count[key]));
+      return { ...session, newIntroduced: most("newIntroduced"), reviewCompleted: most("reviewCompleted"), crunchCompleted: most("crunchCompleted") };
+    }
     const delta = deltas.get(session.id);
     if (!delta) return session;
     const baseline = baseById.get(session.id) || {};
@@ -731,6 +780,7 @@ export const mergeProfileVersions = (baseValue, localValue, remoteValue, options
     attempts.records,
     rolledOffAttemptIds,
     { scheduler: mergedReviewSettings.scheduler, requestRetention: mergedReviewSettings.requestRetention, weights: mergedReviewSettings.fsrsWeights },
+    [local, remote],
   );
   const reconciledReviewSessions = reconcileReviewSessionCounters(
     base.reviewSessions,
@@ -738,6 +788,7 @@ export const mergeProfileVersions = (baseValue, localValue, remoteValue, options
     base.reviewAttempts,
     reconciledReviews.attempts,
     rolledOffAttemptIds,
+    [local, remote],
   );
 
   const maximumRevision = Math.max(base.syncMeta.revision, local.syncMeta.revision, remote.syncMeta.revision);
@@ -781,8 +832,32 @@ export const mergeProfileVersions = (baseValue, localValue, remoteValue, options
     lastDocumentId: mergeObjectFields({ value: base.lastDocumentId }, { value: local.lastDocumentId }, { value: remote.lastDocumentId }).value,
   });
 
+  conflicts.filter(keptTwoTexts).forEach(({ id }) => { if (!toldTexts.has(id)) untoldTexts.add(id); });
   return { profile, conflicts };
 };
+
+/** Whether a merge kept two versions of one text: one in its place, the other as a recovered note. */
+export const keptTwoTexts = ({ recordId, preservedRecordId }) => preservedRecordId !== recordId
+  && String(preservedRecordId || "").startsWith("custom/sync-conflict-");
+
+// Conflicts of two texts that a merge on this page has made, by id. The id comes
+// from the texts, so it is the same when a refused save makes the merge again.
+const untoldTexts = new Set();
+const toldTexts = new Set();
+/**
+ * What the learner has still to be told: the conflicts of two texts that this
+ * page has made and that stand in `profile`. Ask only about a profile that was
+ * read or committed: a merge whose save was refused has kept nothing. Each
+ * conflict is returned once.
+ */
+export const takeTwoTexts = (profile) => {
+  const conflicts = (profile?.syncMeta?.conflicts || []).filter(({ id }) => untoldTexts.delete(id));
+  conflicts.forEach(({ id }) => toldTexts.add(id));
+  return conflicts;
+};
+
+// db.js joins work that waited for the database with what is stored now.
+registerRecordMerge("profile", (waiting, stored, options) => mergeProfileVersions(undefined, waiting, stored, options).profile);
 
 export const profilePayloadEqual = (left, right) => {
   if (left === right) return true;

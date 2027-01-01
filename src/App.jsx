@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -36,7 +36,8 @@ import {
 } from "lucide-react";
 import { documentMap, documents, guides, loadDocumentSearchIndex, loadDocumentSource, makeCustomDocument, parts } from "./lib/content";
 import { deleteData, getAllData, getData, initialProfile, normalizeProfile, replaceAllData, updateData } from "./lib/db";
-import { isProfileReplacementNewer, mergeProfileVersions, prepareProfileReplacement, profilePayloadEqual, PROFILE_REPLACEMENT_EVENT, PROFILE_SYNC_CHANNEL, PROFILE_SYNC_SIGNAL_KEY } from "./lib/profileSync.js";
+import { isProfileReplacementNewer, keptTwoTexts, mergeProfileVersions, prepareProfileReplacement, profilePayloadEqual, PROFILE_REPLACEMENT_EVENT, PROFILE_SYNC_CHANNEL, PROFILE_SYNC_SIGNAL_KEY, takeTwoTexts } from "./lib/profileSync.js";
+import { useSaveRetry } from "./hooks/useSaveRetry.js";
 import { useSpeech } from "./hooks/useSpeech";
 import { TUTOR_SPEECH_LABEL } from "./lib/speech.js";
 import { useWakeLock } from "./hooks/useWakeLock";
@@ -45,7 +46,8 @@ import { createId } from "./lib/id.js";
 import { customDocumentBytes, isEpubFileName, isHtmlFileName, MAX_CUSTOM_DOCUMENT_BYTES, selectUploadFiles, utf8Bytes } from "./lib/uploads.js";
 import { addTrashEntry, appendRevision, applyBatchDelete, applyBatchOrganize, documentFromTrashEntry, findDuplicateDocument, purgeExpiredTrash, recordActivityEntry, revisionForDocument, trashEntryForDocument, TRASH_RETENTION_DAYS } from "./lib/contentOps.js";
 import { importReviewCards, parseCardInterchange } from "./lib/cardInterchange.js";
-import { mergeBoardVersions } from "./lib/boardSync.js";
+import { BOARD_SYNC_SIGNAL_KEY, mergeBoardVersions } from "./lib/boardSync.js";
+import { boardSaver } from "./lib/boardSaver.js";
 import { adoptVaultConfig, clearSyncBaseline, clearVaultConfig, createVaultConfig, getDeviceId, readVaultConfig, recordVaultSync, syncFileNameFor, vaultMembershipStored } from "./lib/syncIdentity.js";
 import { durableLocalStorage, safeLocalStorage } from "./lib/safeStorage.js";
 // Actions load these tools on use; the service worker warms them (issue #95).
@@ -72,6 +74,7 @@ import { StorageBudgetError } from "./lib/storageBudget.js";
 import { aiClippingIds, isAiAuthoredClipping, isAiAuthoredReviewItem, materializeAiCardProvenance, materializeAiFlashcard, withAiDraftTag } from "./lib/aiProvenance.js";
 import { lectureLoadMessage, recoverableImport } from "./lib/chunkRecovery.js";
 import ErrorBoundary from "./components/ErrorBoundary";
+import ReadFailure from "./components/ReadFailure.jsx";
 import { downloadBlob } from "./lib/download.js";
 import { learnerError, learnerErrorText } from "./lib/learnerError.js";
 // Shared by Home, the Library and the lazily loaded Notebook.
@@ -196,6 +199,12 @@ const TOAST_PREFIXES = { warning: "Warning: ", error: "Error: " };
 // Errors and warnings stay long enough to be found and read; callers may ask
 // for longer, never shorter.
 const toastDuration = (toast) => Math.max(toast.duration || 0, toast.kind === "error" ? 10_000 : toast.kind === "warning" ? 6_000 : 3_200);
+
+// Said when `profile` is saved after a failure. Boards are saved on their own,
+// so a drawing can still be unsaved then.
+const savedNow = (profile) => boardSaver.unsaved(profile)
+  ? ["A drawing is not saved yet, so keep this tab open. Your other changes are saved now.", "warning", 8000]
+  : ["Your changes are saved now."];
 
 /**
  * Visual toast. Announcements go through the shell's persistent live regions
@@ -1046,6 +1055,7 @@ export default function App() {
   const [editorDirty, setEditorDirty] = useState(false);
   const [toast, setToast] = useState(null);
   const [saveStatus, setSaveStatus] = useState("saved");
+  const [saveRetry, saveAttempt] = useSaveRetry();
   const [storagePersisted, setStoragePersisted] = useState(false);
   const [updateRegistration, setUpdateRegistration] = useState(null);
   const [pwaIssue, setPwaIssue] = useState("");
@@ -1209,19 +1219,51 @@ export default function App() {
     // reducing local data; a backup keeps the change instead.
     const message = error instanceof StorageBudgetError
       ? `${learnerErrorText(error)} The current unsaved change remains visible in this tab; ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "export a backup" : "reduce local data"} before closing or reloading.`
-      : "Changes could not be saved to this browser. Keep this tab open and retry after checking available storage.";
+      : "Your changes could not be saved in this browser. They stay in this tab, so keep it open. Lumen tries again by itself.";
     if (lastPersistenceErrorRef.current === message) return;
     lastPersistenceErrorRef.current = message;
     notify(message, "error", 9000);
   }, [notify]);
 
   const reportSyncConflicts = useCallback((conflicts) => {
-    const fresh = (conflicts || []).filter((conflict) => conflict?.id && !reportedSyncConflictsRef.current.has(conflict.id));
+    const fresh = (conflicts || []).filter((conflict) => conflict?.id && !keptTwoTexts(conflict) && !reportedSyncConflictsRef.current.has(conflict.id));
     if (!fresh.length) return;
     fresh.forEach((conflict) => reportedSyncConflictsRef.current.add(conflict.id));
-    notify(`Reconciled ${fresh.length} concurrent tab change${fresh.length === 1 ? "" : "s"}. Newer edits were kept; any competing text was preserved as a recovered note.`, "warning", 8000);
+    notify(`Reconciled ${fresh.length} concurrent tab change${fresh.length === 1 ? "" : "s"}.`, "warning", 8000);
+  }, [notify]);
+  // Two texts of one note: told only when nothing waits to be saved any more, so
+  // that it is true. There is one message at a time, so this one also says what
+  // it would replace.
+  const tellTwoTexts = useCallback((savedAgain = false) => {
+    if (profileRef.current !== profileBaseRef.current || !takeTwoTexts(profileBaseRef.current).length) return;
+    notify(`${savedAgain ? `${savedNow(profileRef.current)[0]} ` : ""}The same text was changed in two places. One version is in its place, the other was kept as a recovered note.`, "warning", 8000);
   }, [notify]);
 
+  // Whiteboards that were left before their drawing could be saved.
+  useEffect(() => boardSaver.listen({
+    onLeftUnsaved: (error) => notify(error instanceof StorageBudgetError
+      ? `${learnerErrorText(error)} Your drawing on the whiteboard you left is not saved. Keep this tab open and ${error.code === "BUDGET_STATE_UNAVAILABLE" ? "export a backup" : "reduce local data"}.`
+      : "Your drawing on the whiteboard you left is not saved in this browser yet. Keep this tab open: Lumen tries again by itself.", "error", 9000),
+    // Other tabs that show this board read it again.
+    onLeftStored: (documentId, board) => durableLocalStorage.setItem(BOARD_SYNC_SIGNAL_KEY, JSON.stringify({ documentId, revision: board.syncMeta.revision, at: Date.now() })),
+  }), [notify]);
+  const drawingUnsaved = useSyncExternalStore(boardSaver.subscribe, boardSaver.failing);
+
+  // Boards of deleted documents, until the stores have taken their deletion.
+  // The profile that names the document as deleted is stored first, and is
+  // asked again: a restore may have brought the document back.
+  const boardsToDelete = useRef(new Set());
+  const deleteBoards = useCallback(async () => {
+    const isDeleted = (id) => (stored) => Boolean(stored?.deletedCustomDocumentIds?.includes(id));
+    for (const id of [...boardsToDelete.current]) {
+      if (isDeleted(id)(profileBaseRef.current)) await deleteData(`board:${id}`, { guardKey: "profile", guard: isDeleted(id) });
+      else if (isDeleted(id)(profileRef.current)) continue;
+      boardsToDelete.current.delete(id);
+    }
+  }, []);
+
+  // "Try again" on the screen for unreadable work repeats this read.
+  const [startRead, setStartRead] = useState({ attempt: 1, failures: 0 });
   useEffect(() => {
     let active = true;
     getData("profile")
@@ -1233,23 +1275,18 @@ export default function App() {
         normalized.syncMeta.conflicts.forEach((conflict) => reportedSyncConflictsRef.current.add(conflict.id));
         setProfile(normalized);
         if (!parseRoute().documentId && normalized.lastDocumentId) setCurrentDocumentId(normalized.lastDocumentId);
+        setHydrated(true);
       })
       .catch(() => {
-        if (active) {
-          const normalized = normalizeProfile(initialProfile);
-          profileBaseRef.current = normalized;
-          profileRef.current = normalized;
-          setProfile(normalized);
-        }
-      })
-      .finally(() => {
-        if (active) setHydrated(true);
+        // Never an empty workspace in place of stored work. Without
+        // `hydrated` nothing is saved.
+        if (active) setStartRead((current) => ({ ...current, failures: current.attempt }));
       });
     navigator.storage?.persisted?.().then(setStoragePersisted).catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [startRead.attempt]);
 
   useEffect(() => {
     if (!hydrated) return undefined;
@@ -1361,12 +1398,25 @@ export default function App() {
     if (!hydrated) return undefined;
     clearTimeout(saveTimer.current);
     if (profileReplacementRef.current) return undefined;
-    if (profile === profileBaseRef.current) {
+    if (profile === profileBaseRef.current && !boardsToDelete.current.size) {
       setSaveStatus("saved");
+      saveRetry.saved();
+      lastPersistenceErrorRef.current = "";
+      tellTwoTexts();
       return undefined;
     }
     const sequence = ++saveSequence.current;
-    setSaveStatus("saving");
+    // After a failure the status stays "error" until something is saved.
+    if (!saveRetry.failing) setSaveStatus("saving");
+    let savedAgain = false;
+    const allSaved = () => {
+      lastPersistenceErrorRef.current = "";
+      if (saveRetry.failing) {
+        savedAgain = true;
+        notify(...savedNow(profileRef.current));
+      }
+      saveRetry.saved();
+    };
     saveTimer.current = setTimeout(() => {
       if (profileReplacementRef.current) return;
       let localSnapshot = null;
@@ -1383,11 +1433,8 @@ export default function App() {
           // both refs together, so the pair is always consistent here.
           localSnapshot = profileRef.current;
           const baseSnapshot = profileBaseRef.current;
-          if (localSnapshot === baseSnapshot) {
-            // An earlier queued save already committed this state.
-            if (sequence === saveSequence.current) setSaveStatus("saved");
-            return null;
-          }
+          // An earlier queued save already committed this state.
+          if (localSnapshot === baseSnapshot) return null;
           return updateData("profile", (stored) => {
           const result = mergeProfileVersions(baseSnapshot, localSnapshot, stored, {
             writerId: profileWriterIdRef.current,
@@ -1399,7 +1446,7 @@ export default function App() {
         .then((committedValue) => {
           if (!committedValue) return;
           const committed = normalizeProfile(committedValue);
-          lastPersistenceErrorRef.current = "";
+          if (!boardsToDelete.current.size && profileRef.current === localSnapshot) allSaved();
           const current = profileRef.current;
           profileBaseRef.current = committed;
           signalProfileSyncRef.current(committed);
@@ -1408,7 +1455,6 @@ export default function App() {
           if (current === localSnapshot) {
             profileRef.current = committed;
             setProfile(committed);
-            if (sequence === saveSequence.current) setSaveStatus("saved");
             return;
           }
 
@@ -1420,15 +1466,26 @@ export default function App() {
           setProfile(rebased.profile);
           reportSyncConflicts(rebased.conflicts);
         })
+        .then(async () => {
+          if (profileReplacementRef.current) return;
+          await deleteBoards();
+          // What was changed during this save is not stored yet. The next save,
+          // which is due already, says when it is.
+          if (profileRef.current !== profileBaseRef.current) return;
+          allSaved();
+          tellTwoTexts(savedAgain);
+          if (sequence === saveSequence.current && profileRef.current === profileBaseRef.current) setSaveStatus("saved");
+        })
         .catch((error) => {
           if (sequence === saveSequence.current) setSaveStatus("error");
+          saveRetry.failed();
           reportPersistenceError(error);
         });
     // Finished AI turns are infrequent, valuable results. Commit them without
     // the typing debounce so a quick reload has a much smaller loss window.
     }, profile.aiTutorHistory !== profileBaseRef.current.aiTutorHistory ? 0 : 400);
     return () => clearTimeout(saveTimer.current);
-  }, [hydrated, profile, reportPersistenceError, reportSyncConflicts]);
+  }, [deleteBoards, hydrated, notify, profile, reportPersistenceError, reportSyncConflicts, saveAttempt, saveRetry, tellTwoTexts]);
 
   useEffect(() => {
     const flush = () => {
@@ -2220,6 +2277,7 @@ export default function App() {
     const localSnapshot = applyDeletion(profileRef.current);
     profileRef.current = localSnapshot;
     setProfile(localSnapshot);
+    boardsToDelete.current.add(id);
     clearTimeout(saveTimer.current);
     const sequence = ++saveSequence.current;
     setSaveStatus("saving");
@@ -2230,18 +2288,28 @@ export default function App() {
       writerId: profileWriterIdRef.current,
     }).profile)).then(async (committedValue) => {
       const committed = normalizeProfile(committedValue);
+      const current = profileRef.current;
       profileBaseRef.current = committed;
-      if (profileRef.current === localSnapshot) {
+      if (current === localSnapshot) {
         profileRef.current = committed;
         setProfile(committed);
+      } else {
+        // Something was typed meanwhile. Without this rebase, work another tab
+        // has saved would count as deleted here.
+        const rebased = mergeProfileVersions(localSnapshot, current, committed, { advanceRevision: false, writerId: profileWriterIdRef.current });
+        profileRef.current = rebased.profile;
+        setProfile(rebased.profile);
+        reportSyncConflicts(rebased.conflicts);
       }
       signalProfileSyncRef.current(committed);
-      await deleteData(`board:${id}`);
+      await deleteBoards();
       if (sequence === saveSequence.current) setSaveStatus("saved");
     }).catch((error) => {
       setSaveStatus("error");
+      saveRetry.failed();
+      if (error instanceof StorageBudgetError) lastPersistenceErrorRef.current = "";
       reportPersistenceError(error);
-      notify("The document is hidden in this tab, but its durable deletion could not be completed. Keep this tab open and retry before clearing browser data.", "error", 9000);
+      if (!(error instanceof StorageBudgetError)) notify("The document is gone from this tab, but this browser has not finished its deletion yet. Keep this tab open: Lumen tries again by itself.", "error", 9000);
     });
     if (currentDocumentId === id) {
       setCurrentDocumentId(initialDocumentId);
@@ -2974,7 +3042,7 @@ export default function App() {
     try {
       const { createBackup, encryptBackupJson } = await loadBackupTools();
       exportedAt = new Date().toISOString();
-      const data = await getAllData();
+      const data = await getAllData({ lastSeen: true });
       // Export a read-only three-way snapshot so concurrent work already
       // committed by another tab is included without claiming success early.
       const snapshotMerge = mergeProfileVersions(
@@ -2984,6 +3052,7 @@ export default function App() {
         { advanceRevision: false, writerId: profileWriterIdRef.current, now: exportedAt },
       );
       data.profile = snapshotMerge.profile;
+      boardSaver.join(data);
       reportSyncConflicts(snapshotMerge.conflicts);
       result = await createBackup(data, { exportedAt, secureContext: window.isSecureContext });
       if (password) {
@@ -3086,6 +3155,7 @@ export default function App() {
       // durable writerId marks this device per the sync design.
       const snapshotMerge = mergeProfileVersions(profileBaseRef.current, profileRef.current, data.profile, { advanceRevision: false, writerId: deviceId, now: exportedAt });
       data.profile = snapshotMerge.profile;
+      boardSaver.join(data);
       reportSyncConflicts(snapshotMerge.conflicts);
       const result = await createBackup(data, { exportedAt, secureContext: window.isSecureContext });
       const { blobParts } = await encryptBackupJson(result.json, passphrase, { exportedAt, vaultId: config.vaultId, deviceId });
@@ -3152,12 +3222,15 @@ export default function App() {
       const data = await getAllData();
       const preMerge = mergeProfileVersions(profileBaseRef.current, profileRef.current, data.profile, { advanceRevision: false, writerId: deviceId, now });
       const localRecords = { ...data, profile: preMerge.profile };
+      boardSaver.join(localRecords);
       const folded = foldPeerSnapshots({ baselineRecords, localRecords, peers, writerId: deviceId, now });
 
       const localAtCommit = profileRef.current;
       let commitConflicts = [];
       const committedValue = await updateData("profile", (stored) => {
-        const merged = mergeProfileVersions(localRecords.profile, folded.profile, stored, { writerId: deviceId, now });
+        // The base is what was read. With unsaved work in it, that work would
+        // count as deleted in the store.
+        const merged = mergeProfileVersions(data.profile, folded.profile, stored, { writerId: deviceId, now });
         commitConflicts = merged.conflicts;
         return merged.profile;
       });
@@ -3176,7 +3249,7 @@ export default function App() {
       reportSyncConflicts([...folded.conflicts, ...commitConflicts]);
 
       for (const [key, board] of Object.entries(folded.boards)) {
-        await updateData(key, (stored) => mergeBoardVersions(localRecords[key] ?? null, board, stored, { writerId: deviceId, now }).board);
+        await updateData(key, (stored) => mergeBoardVersions(data[key] ?? null, board, stored, { writerId: deviceId, now }).board);
       }
       // The fold result becomes the new vault baseline (design §5) so the
       // next import three-ways against what this vault last agreed on.
@@ -3237,7 +3310,7 @@ export default function App() {
     try {
       if (backupCandidate.recoveryPreparedAt) {
         const latestData = await getAllData();
-        const durableUnchanged = recoveryRevisionSignature(latestData) === backupCandidate.recoveryRevisionSignature;
+        const durableUnchanged = recoveryRevisionSignature(latestData) + boardSaver.join(latestData) === backupCandidate.recoveryRevisionSignature;
         const localUnchanged = profilePayloadEqual(profileRef.current, profileBaseRef.current);
         if (!durableUnchanged || !localUnchanged) {
           const { recoveryPreparedAt: _prepared, recoveryRevisionSignature: _signature, ...preflight } = backupCandidate;
@@ -3304,6 +3377,9 @@ export default function App() {
         ...recoveryMerge.profile,
         backupMeta: { ...recoveryMerge.profile.backupMeta, lastRecoveryAt: recoveryAt },
       };
+      // Drawings that are not saved go into the file, too. One that is made or
+      // changed after this counts as changed study data.
+      const recoverySignature = recoveryRevisionSignature(currentData) + boardSaver.join(currentData);
       const recovery = await createRecoverySnapshot(currentData, {
         exportedAt: recoveryAt,
         secureContext: window.isSecureContext,
@@ -3313,7 +3389,7 @@ export default function App() {
       setBackupCandidate({
         ...backupCandidate,
         recoveryPreparedAt: recoveryAt,
-        recoveryRevisionSignature: recoveryRevisionSignature(currentData),
+        recoveryRevisionSignature: recoverySignature,
       });
       setBackupBusy(false);
       notify("Recovery file requested. Verify it is saved, then return to this dialog and confirm the restore. No local data has been replaced.", "warning", 9000);
@@ -3364,6 +3440,7 @@ export default function App() {
     registration.waiting.postMessage({ type: "SKIP_WAITING" });
   };
 
+  if (!hydrated && startRead.failures) return <main className="app-loading"><div className="brand-mark" aria-hidden="true">L</div><ReadFailure failures={startRead.failures} trying={startRead.attempt > startRead.failures} onRetry={() => setStartRead((current) => ({ ...current, attempt: current.failures + 1 }))}><p>If this stays, close every Lumen tab and restart the browser.</p></ReadFailure></main>;
   if (!hydrated) return <div className="app-loading"><div className="brand-mark">L</div><div className="loading-line"><span /></div><p>Preparing your learning studio…</p></div>;
 
   const drawerDialog = compactNavigation && sidebarOpen;
@@ -3426,7 +3503,7 @@ export default function App() {
         </nav>
       </div>
 
-      {settingsOpen && <div className="settings-overlay" inert={installOpen || shortcutsOpen} aria-hidden={installOpen || shortcutsOpen ? "true" : undefined}><button className="modal-scrim" onClick={() => setSettingsOpen(false)} aria-label="Close settings" type="button" /><div ref={settingsDialogRef} className="settings-drawer" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div className="settings-drawer-header"><h1 id="settings-title">Settings</h1><button className="icon-button settings-close" onClick={() => setSettingsOpen(false)} aria-label="Close settings" type="button"><X size={20} /></button></div><ErrorBoundary inline headingLevel={2} onHome={() => { setSettingsOpen(false); changeView("home"); }}><Suspense fallback={<div className="view-loading" role="status">Opening settings…</div>}><SettingsView settings={profile.settings} backupMeta={profile.backupMeta} aiHistoryCount={profile.aiTutorHistory?.length || 0} onClearAiHistory={clearAiTutorHistory} onSettingsChange={updateSettings} onResetSettings={resetSettings} onResetApp={resetApplication} onExport={exportBackup} onImport={importBackup} onInstall={() => setInstallOpen(true)} onShowShortcuts={() => setShortcutsOpen(true)} onNotify={notify} online={online} secureContext={window.isSecureContext} saveStatus={saveStatus} wakeLock={wakeLock} storagePersisted={storagePersisted} onRequestStorage={requestPersistentStorage} syncVault={syncVaultConfig} syncDeviceId={syncDeviceIdRef.current} onCreateSyncVault={createSyncVaultAction} onLeaveSyncVault={leaveSyncVaultAction} onSyncExport={exportSyncFile} onSyncImport={importSyncFiles} /></Suspense></ErrorBoundary></div></div>}
+      {settingsOpen && <div className="settings-overlay" inert={installOpen || shortcutsOpen} aria-hidden={installOpen || shortcutsOpen ? "true" : undefined}><button className="modal-scrim" onClick={() => setSettingsOpen(false)} aria-label="Close settings" type="button" /><div ref={settingsDialogRef} className="settings-drawer" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div className="settings-drawer-header"><h1 id="settings-title">Settings</h1><button className="icon-button settings-close" onClick={() => setSettingsOpen(false)} aria-label="Close settings" type="button"><X size={20} /></button></div><ErrorBoundary inline headingLevel={2} onHome={() => { setSettingsOpen(false); changeView("home"); }}><Suspense fallback={<div className="view-loading" role="status">Opening settings…</div>}><SettingsView settings={profile.settings} backupMeta={profile.backupMeta} aiHistoryCount={profile.aiTutorHistory?.length || 0} onClearAiHistory={clearAiTutorHistory} onSettingsChange={updateSettings} onResetSettings={resetSettings} onResetApp={resetApplication} onExport={exportBackup} onImport={importBackup} onInstall={() => setInstallOpen(true)} onShowShortcuts={() => setShortcutsOpen(true)} onNotify={notify} online={online} secureContext={window.isSecureContext} saveStatus={drawingUnsaved ? "error" : saveStatus} wakeLock={wakeLock} storagePersisted={storagePersisted} onRequestStorage={requestPersistentStorage} syncVault={syncVaultConfig} syncDeviceId={syncDeviceIdRef.current} onCreateSyncVault={createSyncVaultAction} onLeaveSyncVault={leaveSyncVaultAction} onSyncExport={exportSyncFile} onSyncImport={importSyncFiles} /></Suspense></ErrorBoundary></div></div>}
       {installOpen && <InstallSheet secureContext={window.isSecureContext} onClose={() => setInstallOpen(false)} />}
       <BackupImportDialog candidate={backupCandidate} busy={backupBusy} onClose={() => { if (!backupBusy) setBackupCandidate(null); }} onConfirm={confirmBackupImport} />
       <CreateNoteDialog open={createOpen} onClose={() => setCreateOpen(false)} onCreate={createNote} />
