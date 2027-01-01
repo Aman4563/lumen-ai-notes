@@ -1339,13 +1339,24 @@ const auditWithoutModel = async ({ appUrl, fixtureUrl }) => {
     assert.deepEqual(outside, [], "finding passages sent something");
     const shown = await page.evaluate((selector) => {
       const node = document.querySelector(selector);
-      return { lines: [...node.querySelectorAll("summary")].map((item) => item.textContent), html: node.innerHTML, text: node.innerText };
+      return { lines: [...node.querySelectorAll(":scope > details > summary")].map((item) => item.textContent), html: node.innerHTML, text: node.innerText };
     }, turn);
     assert.ok(shown.lines.length >= 2 && shown.lines.length <= 4 && /backprop/i.test(shown.lines[0]), `the first passage is not about the question: ${JSON.stringify(shown.lines)}`);
     assert.doesNotMatch(shown.text, /##|<sub>|<math/, "a passage shows its markup");
-    // Some passage has indices: they are drawn, not spelled out.
-    await page.$$eval(`${turn} details:not([open]) summary`, (nodes) => nodes.forEach((node) => node.click()));
-    await page.waitForFunction((selector) => document.querySelectorAll(`${selector} details:not([open])`).length === 0, { timeout: 5_000 }, turn);
+    // Some passage has indices: they are drawn, not spelled out. A lesson's own
+    // folded answer isn't a passage: it stays closed until it is pressed.
+    await page.$$eval(`${turn} > details:not([open]) > summary`, (nodes) => nodes.forEach((node) => node.click()));
+    await page.waitForFunction((selector) => document.querySelectorAll(`${selector} > details:not([open])`).length === 0, { timeout: 5_000 }, turn);
+    const folded = await page.evaluate((selector) => {
+      const answer = document.querySelector(`${selector} .markdown-body details`);
+      if (!answer) return null;
+      const before = answer.open;
+      answer.querySelector("summary").click();
+      return { before, after: answer.open, passage: answer.closest(".phone-tutor__passage").open };
+    }, turn);
+    assert.deepEqual(folded, { before: false, after: true, passage: true }, "the folded answer in a passage does not open by itself");
+    await still(page);
+    assert.equal(await page.$eval(`${turn} .markdown-body details`, (node) => node.open && node.closest(".phone-tutor__passage").open), true, "the answer or its passage closed again");
     assert.ok(await page.$$eval(`${turn} .markdown-body sub, ${turn} .markdown-body math`, (nodes) => nodes.length) > 0, "no passage shows a real index or formula");
     const first = await page.$eval(`${turn} details summary strong`, (node) => node.textContent.trim());
     await page.$eval(`${turn} details button:last-of-type`, (node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
