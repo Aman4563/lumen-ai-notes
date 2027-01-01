@@ -115,8 +115,6 @@ Calculating from the inputs to the answer is called the **forward pass**.
 > s₁ = w₁₁ · x₁ + w₁₂ · x₂ + b₁ = 1 · 1 + 1 · 0 + 1 = 2  
 > s₂ = w₂₁ · x₁ + w₂₂ · x₂ + b₂ = 2 · 1 + 1 · 0 − 0.5 = 1.5
 
-Each neuron weighs the same switches in its own way.
-
 ### Step 2: ReLU
 
 > h₁ = s₁ = 2  
@@ -208,11 +206,12 @@ For y = 1, the loss is −ln p with p = 1 / (1 + e⁻ᶻ), which is ln(1 + e⁻�
 
 > slope of z = −e⁻ᶻ / (1 + e⁻ᶻ) = −1.64872 / 2.64872 = −0.62246
 
-Because 1 − p is e⁻ᶻ / (1 + e⁻ᶻ), this slope is −(1 − p) = p − 1, and here y is 1.
+Because 1 − p is e⁻ᶻ / (1 + e⁻ᶻ), this slope is −(1 − p) = p − 1, and here y is 1. The slope of
+p itself is p · (1 − p): times −1 / p, the slope of −ln p, it gives p − 1.
 
-For y = 0, the loss is −ln(1 − p). The logarithm of the fraction 1 − p is −z − ln(1 + e⁻ᶻ), so
-the loss is z + ln(1 + e⁻ᶻ). The first part has the slope 1, and the second has −(1 − p), as
-above. Together that is p, which is p − y again.
+For y = 0, the loss is −ln(1 − p). Because ln(e⁻ᶻ) is −z, the logarithm of the fraction 1 − p is
+−z − ln(1 + e⁻ᶻ), and the loss is z + ln(1 + e⁻ᶻ). The first part has the slope 1, and the second
+has −(1 − p), as above. Together that is p, which is p − y again.
 
 </details>
 
@@ -240,7 +239,7 @@ grows, the loss grows.
 
 One step further back is ReLU. Where a sum is above 0, its result grows by the same amount, so
 the factor is 1. Where a sum is below 0, its result stays 0, so the factor is 0. (At exactly 0,
-at the bend, programs usually take 0 too.) Here both sums are above 0:
+programs usually take 0 too.) Here both sums are above 0:
 
 > slope of s₁ = slope of h₁ · 1 = −0.311 · 1 = −0.311  
 > slope of s₂ = slope of h₂ · 1 = 0.622 · 1 = 0.622
@@ -530,14 +529,15 @@ Before you run it, say what you expect. Undo each change before the next one.
 </details>
 
 How do you find a good learning rate? Try some that are far apart, for a few rounds each and from
-the same start. After 50 rounds, the average loss is 0.662 with 0.01, 0.576 with 0.1 and 0.157
-with 1. But with 2 it grows at once, from 0.684 to 0.766 and 1.174. So 1 would be faster than our
-0.5, but 2 is too large.
+the same start. After 50 rounds, the average loss is 0.662 with 0.01, 0.576 with 0.1, 0.293 with
+our 0.5 and 0.157 with 1. But with 2 it grows at once, from 0.684 to 0.766 and 1.174. So 1 would
+be faster here, but 2 is too large.
 
 ### Where you are now
 
 You can now calculate a guess, its loss, and which way each number should move. Large networks
-learn in the same way, with more neurons, more layers and many more examples.
+learn in the same way, with more neurons, more layers and many more examples. When one of yours
+doesn't learn, section 11 has a table of symptoms and what to try.
 
 ## 9. A program that finds the slopes by itself
 
@@ -637,14 +637,13 @@ the slope 1. Now go up. Entry 4 gives 1 to entries 3 and 1. Entry 3 gives 3 to e
 entry 0. Entry 1 gives 3 to entry 0, twice. So the slope of the 3 is 2 + 3 + 3 = 8. Each entry
 uses only entries above it, so its slope is complete before it is passed on.
 
-Then come the nine slopes of section 5, without a backward pass of our own, and the nine learned
-numbers of section 8.
+Then come the nine slopes of section 5 and the nine learned numbers of section 8.
 
 As in libraries, new slopes are added to old ones, so each round first sets them to 0 (in
 PyTorch `optimizer.zero_grad()`). The way back takes only a few times as long as the way
 forward. But the ledger keeps all results, so training needs much more memory than answering.
 
-Drawn as a picture, a ledger is a **computational graph**, here of a neuron with one input:
+Drawn as a picture, a ledger is a **computational graph**, here of one neuron:
 
 ```mermaid
 flowchart LR
@@ -660,9 +659,10 @@ flowchart LR
 ## 10. Random start numbers
 
 Nobody can choose the start numbers of a large network by hand, so its weights begin with random
-numbers. We tried this with the lamp, from 40 different starts: each weight between −1 and 1, the
-biases 0, and 2,000 rounds with the learning rate 0.5. A start counts if all four probabilities
-end closer than 0.1 to the right answer:
+numbers. We tried this with the lamp, from 40 starts
+([the program](https://github.com/Aman4563/lumen-ai-notes/blob/main/scripts/backprop_lesson_starts.py)):
+each weight between −1 and 1, the biases 0, and 2,000 rounds with the learning rate 0.5. A start
+counts if all four probabilities end closer than 0.1 to the right answer:
 
 | Hidden neurons | Learned the lamp, of 40 |
 |---:|---:|
@@ -672,13 +672,13 @@ end closer than 0.1 to the right answer:
 | 8 | 39 |
 
 Two hidden neurons are enough for this lamp, but only 12 starts found such numbers. With more
-neurons, there are more chances that some of them begin in a useful place, at least in this small
-task.
+neurons, some of them begin in a useful place more often, at least in this small task.
 
-Why random? Set `START` in `lamp.py` to `[0.5] * 9`. Both hidden neurons now give the same h, get
-the same slopes and take the same steps, so they stay equal for ever. And v₁ · h + v₂ · h is
-(v₁ + v₂) · h, the work of one neuron. All four probabilities end at 0.500. Different weights
-prevent this, which is called **breaking the symmetry**. The biases can then often begin with 0.
+Why random? Set `START` in `lamp.py` to `[0.5] * 9`. Both hidden neurons now give the same h.
+Because v₁ and v₂ are equal too, they get the same slopes and stay equal for ever. And
+v₁ · h + v₂ · h is (v₁ + v₂) · h, the work of one neuron. All four probabilities end at 0.500.
+Different weights prevent this, which is called **breaking the symmetry**. The biases can then
+often begin with 0.
 
 How large? The results and the slopes should stay about equally large from layer to layer. The
 common rules of Glorot (or Xavier) and of He (or Kaiming) choose the size by the number of
@@ -689,19 +689,19 @@ inputs and outputs of a layer ([Chapter 2](02-training-neural-networks.md)).
 ### Compare the loss with ignoring the inputs
 
 Is a loss of 0.33 good? The cheapest answer that ignores the inputs is the share of "yes" in your
-data. For the lamp this is 0.5, and it costs 0.69. But if only 10% of the cases are "yes", it
-is 0.1, and it costs much less:
+data. For the lamp this is 0.5, and it costs 0.69. But with only 10% "yes", it is 0.1, and it
+costs much less. This is the loss of section 4, averaged over 10% "yes" and 90% "no":
 
 > −0.1 · ln 0.1 − 0.9 · ln 0.9 = 0.325
 
-So here 0.33 means that the network ignores its inputs, although saying "no" is right in nine of
-ten cases.
+So here 0.33 is no better than ignoring the inputs, although saying "no" is right in nine of ten
+cases. Does the network really ignore them? Only if all its probabilities are near 0.1.
 
 ### Look at single cases
 
 An average hides which cases are wrong. Of the 40 starts with two hidden neurons, 28 didn't
-learn the lamp, and another 8,000 rounds helped none of them. They ended at three levels. This
-is the first start at each level:
+learn the lamp, and another 8,000 rounds helped none of them. They ended at three levels, here
+with the first start at each:
 
 | Average loss | Starts | [0, 0] | [0, 1] | [1, 0] | [1, 1] |
 |---:|---:|---:|---:|---:|---:|
@@ -718,21 +718,22 @@ In 21 of the 28 networks, at least one hidden neuron gives 0 in every case. Then
 
 | What you see | What it means | Check first | Then try |
 |---|---|---|---|
-| The loss stays at the cost of ignoring the inputs | The inputs don't help yet | Are the slopes right (section 6)? Do inputs and answers belong together? | another start, more hidden neurons |
+| The loss stays at the cost of ignoring the inputs | The inputs don't help yet | Are the slopes right (section 6)? Do inputs and answers belong together? Are all hidden neurons dead? | another start, more hidden neurons, a smaller learning rate |
 | It stays lower, but too high | Some cases look the same to the network | Which cases are wrong? Which neurons are dead? | the same, or an activation function that is not flat below 0 (section 15) |
-| It jumps, grows or becomes NaN, "not a number" | The steps are too large | Which slopes are the largest? | a smaller learning rate, section 12 |
+| It jumps, grows or becomes NaN, "not a number" | Usually, the steps are too large | Which slopes are the largest? Is there a NaN in the data? | a smaller learning rate, section 12 |
 | It falls very slowly | The steps are too small | Are the slopes of the first layers much smaller than those of the last? | if not, a larger learning rate; if so, section 12 |
 
-Always do two tests. Nudge the slopes, because a mistake in the backward pass
-looks like a bad start. And let the network learn a few cases by heart. If it can't do that,
-look for a mistake in the code or the data first. And report all starts that you tried, not only
-the one that worked.
+Always do two tests. Check the slopes by nudging the numbers, because a mistake in the backward
+pass looks like a bad start. And let the network learn a few cases by heart, with plenty of hidden
+neurons and from several starts: with only two neurons, 28 of 40 starts failed. If all fail, look
+for a mistake in the code or the data. Report all starts that you tried, not only the one that
+worked.
 
 ## 12. Many layers: slopes that vanish or explode
 
 On its way back, a slope passes every layer, and each one multiplies it by a factor. Take one
 neuron in each layer, the weight 1, no bias, and the input 1. With sigmoid, the factor of a
-layer is its result times (1 − its result). By hand, for two layers:
+layer is its result times (1 − its result): see the box in section 5. By hand, for two layers:
 
 > layer 1: 1 becomes 0.731, factor 0.731 · (1 − 0.731) = 0.197  
 > layer 2: 0.731 becomes 0.675, factor 0.675 · (1 − 0.675) = 0.219  
@@ -757,13 +758,13 @@ A **residual connection** helps. It adds the input of a layer to its result:
 > r = F(x) + x
 
 If x grows a little, r grows through F, and once more by the same amount through the second x.
-So the factor is the slope of F plus 1. With this connection, the first of the ten sigmoid layers
-has the factor 1.197. The later ones come closer to 1, because x grows and sigmoid gets flatter.
-Together they are 1.505, and not 0.00000028.
+So the factor is the slope of F plus 1. With it, the first of the ten sigmoid layers has the
+factor 1.197. The later ones come closer to 1, because x grows and sigmoid gets flatter. Together
+they are 1.505.
 
 F then has to learn only the change from x to r. Both need the same shape, or a further matrix
 (a projection) changes that of x. But the slopes can still grow. So the results are also kept at
-a similar size, by making them smaller or by **normalization**
+a similar size, by scaling or **normalization**
 ([Chapter 2](02-training-neural-networks.md)).
 
 Other help: start numbers of the right size, activation functions like ReLU, shorter paths, a
@@ -772,9 +773,8 @@ smaller learning rate, and **gradient clipping**, which shortens a gradient that
 ## 13. A whole batch with matrices
 
 Real programs calculate a whole layer for a whole batch at once, with products of matrices
-([Part 2](../part-02-mathematics/02-linear-algebra.md), section 4). You need this section when you
-open such code or write a layer yourself. B is the number of cases, d<sub>in</sub> the number of
-inputs of the layer, and d<sub>out</sub> the number of its neurons:
+([Part 2](../part-02-mathematics/02-linear-algebra.md), section 4). B is the number of cases,
+d<sub>in</sub> the number of inputs of the layer, and d<sub>out</sub> the number of its neurons:
 
 | Name | What it holds | Shape |
 |---|---|---|
@@ -784,7 +784,7 @@ inputs of the layer, and d<sub>out</sub> the number of its neurons:
 | S | the sums, one row for each case | (B, d<sub>out</sub>) |
 | G | the slopes of these sums | (B, d<sub>out</sub>) |
 
-Forward and backward, a layer is then (Wᵀ is W with its rows and columns swapped):
+Forward and backward, a layer is then (Wᵀ is W with rows and columns swapped):
 
 > S = XWᵀ + b  
 > slopes of W = GᵀX  
@@ -792,20 +792,19 @@ Forward and backward, a layer is then (Wᵀ is W with its rows and columns swapp
 > slopes of X = GW, for the layer before
 
 Slopes always have the same shape as the numbers they belong to, which is a quick test for your
-code. Take our hidden layer with the cases [1, 0] and [1, 1]. G holds the slopes of s₁ and s₂,
-from section 5 and from "Your turn", here with five digits:
+code. Take our hidden layer with the cases [1, 0] and [1, 1]. G holds the slopes of s₁ and s₂
+from section 5, with five digits:
 
 > X = [[1, 0], [1, 1]], W = [[1, 1], [2, 1]], b = [1, −0.5]  
 > S = [[2, 1.5], [3, 2.5]]  
 > G = [[−0.31123, 0.62246], [0.13447, −0.26894]]
 
-For GᵀX, each neuron takes the rows of X as many times as its column of G says:
+For GᵀX, multiply each row of X by the neuron's number in the same row of G, and add up:
 
 > hidden neuron 1: −0.31123 · [1, 0] + 0.13447 · [1, 1] = [−0.177, 0.134]  
 > hidden neuron 2: 0.62246 · [1, 0] − 0.26894 · [1, 1] = [0.354, −0.269]
 
-This adds up both cases. For the average, divide by B, here 2, unless your program has already
-done this in G.
+This adds up both cases. For the average, divide by B, here 2, unless G is already divided.
 
 ReLU works on each number alone. So with φ for such a function, φ′ for its slope, and H for the
 results φ(S), the slopes are multiplied number by number (⊙):
@@ -825,8 +824,8 @@ logits [2, 1, 0], and let the second class be right, so y = [0, 1, 0]:
 > slopes of the logits = p − y = [0.665, −0.755, 0.090]
 
 It is the rule of section 5 again, for any number of classes. Nobody needs the slope of every
-probability for every logit. Libraries have one function for softmax and loss, which is faster
-and safer.
+probability for every logit. Libraries have one faster and safer function for softmax and loss.
+Give it the logits: with probabilities, it applies softmax twice, without an error.
 
 ## 14. Check your understanding
 
@@ -868,8 +867,9 @@ of z is 0.9 − 0 = 0.9.
 <details>
 <summary>Answer</summary>
 
-−0.25 · ln 0.25 − 0.75 · ln 0.75 = 0.562, the cost of always saying 0.25. So it knows how often
-"yes" comes, and nothing about the inputs (section 11).
+−0.25 · ln 0.25 − 0.75 · ln 0.75 = 0.562, the cost of always saying 0.25. So it is no better
+than ignoring the inputs. If it says about 0.25 in every case, it has learned only how often "yes"
+comes (section 11).
 
 </details>
 
@@ -887,35 +887,34 @@ W, (4, 10).
 ### Build it yourself
 
 1. Derive the slopes of section 13 for one number of W, of b and of X.
-2. Derive p − y for sigmoid and for softmax, without looking at section 5.
+2. Derive p − y for sigmoid and for softmax.
 3. Draw the computational graph of the lamp network, and write the values and the slopes for
    [0, 1] on it. To compare, change `loss(network(numbers, [1, 0]), 1)` to
    `loss(network(numbers, [0, 1]), 1)` in `ledger.py`.
-4. Prove that two hidden neurons with equal start numbers stay equal.
-5. Give `ledger.py` power, exp and tanh. Test each by nudging, also with a number that is used
-   twice. Decide and test what a second `find_slopes` without a reset does. Then learn the lamp
-   with tanh in place of ReLU.
+4. Prove that two hidden neurons with equal start numbers stay equal if v₁ and v₂ are equal too.
+5. Give `ledger.py` power, exp and tanh(z) = (eᶻ − e⁻ᶻ) / (eᶻ + e⁻ᶻ), whose slope is
+   1 − tanh(z)². Test each by nudging, also with a number that is used twice. Decide and test what
+   a second `find_slopes` without a reset does. Then learn the lamp with tanh in place of ReLU.
 
 ## 15. Reference
 
 ### The formulas in general
 
-For one layer, for a batch, and for layer number l of a network (φ is the activation function
-and a its result):
+For one layer, a batch, and layer l of a network, with the activation function φ and its result a:
 
 > z = Wx + b, a = φ(z)  
 > Z = XWᵀ + b  
 > a⁰ = x, zˡ = Wˡaˡ⁻¹ + bˡ, aˡ = φˡ(zˡ)
 
-Such a network is a **multilayer perceptron** (MLP). A **dense** or **linear** layer is the
-part without φ, and several of them without φ between them are one such layer. With L for the
-loss and θ for a parameter, the chain rule is dL/dθ = (dL/dz)(dz/dθ).
+Such a network is a **multilayer perceptron** (MLP). A layer without φ is called **dense** or
+**linear**, and several of them in a row are one such layer. With the loss L and a parameter θ,
+the chain rule is dL/dθ = (dL/dz)(dz/dθ).
 
 ### What a network can and can't tell you
 
-- A hidden neuron of a larger network seldom stands for one idea that a human would name. An idea
-  is usually spread over many neurons, and what you find depends on which mixtures of them you
-  look at. A neuron that is often active together with something need not mean it or cause it.
+- In a larger network, one hidden neuron seldom stands for one idea that a human would name. Ideas
+  are usually spread over many neurons, and what you find depends on which mixtures you look at. A
+  neuron that is often active together with something need not mean or cause it.
 - **Universal approximation:** with suitable activation functions, a wide enough network can
   come as close as you like to a continuous function, under certain conditions. This doesn't
   promise that training finds the numbers, or that the network is small, safe, or right for new
@@ -923,26 +922,16 @@ loss and θ for a parameter, the chain rule is dL/dθ = (dL/dz)(dz/dθ).
 
 ### Activation functions
 
-| Function | What it does | Where it is used |
-|---|---|---|
-| sigmoid | σ(z) = 1 / (1 + e⁻ᶻ) | outputs: yes or no, several labels at once; gates of recurrent networks |
-| tanh | gives −1 to 1, centered at 0 | states of recurrent networks |
-| ReLU | max(0, z) | hidden layers |
-| leaky ReLU, PReLU | a small slope below 0 | hidden layers |
-| GELU, SiLU | ReLU with a smooth bend | transformers and other modern networks |
-| softmax | shares that add up to 1 | outputs: exactly one class is right |
+For hidden layers, most people take what a known architecture uses, or try.
 
-- **Sigmoid** has the slope σ(z)(1 − σ(z)), at most 0.25. Far from 0 it is nearly flat (it
-  **saturates**), and its results are not centered at 0. So it is a bad choice for the hidden
-  layers of deep networks. **tanh** saturates too.
-- **ReLU** is cheap, doesn't saturate above 0, and gives many zeros (sparse results). But its
-  neurons can die (section 11).
-- **Leaky ReLU** has a fixed slope below 0, and **PReLU** learns it. Fewer neurons die, but the
-  result now also depends on how negative a sum is.
-- **GELU** is z · Φ(z), where Φ is the distribution function of the normal distribution, and
-  **SiLU** is z · σ(z). They cost a little more. Most people take what a known architecture uses,
-  or try.
-- **Softmax** subtracts the largest logit first, so that the powers of e can't overflow.
+| Function | Where it is used | What to know |
+|---|---|---|
+| sigmoid, σ(z) = 1 / (1 + e⁻ᶻ) | outputs, gates of recurrent networks | Slope σ(z)(1 − σ(z)), at most 0.25. Nearly flat far from 0 (it **saturates**), not centered at 0: bad for the hidden layers of deep networks. |
+| tanh | states of recurrent networks | From −1 to 1, centered at 0, saturates too. |
+| ReLU, max(0, z) | hidden layers | Cheap, doesn't saturate above 0, gives many zeros (sparse results). Its neurons can die (section 11). |
+| leaky ReLU, PReLU | hidden layers | A small slope below 0, fixed or learned. Fewer neurons die, but the result also depends on how negative a sum is. |
+| GELU, z · Φ(z); SiLU, z · σ(z) | transformers, other modern networks | ReLU with a smooth bend, costs a little more. Φ is the distribution function of the normal distribution. |
+| softmax | outputs | It subtracts the largest logit first, so that the powers of e can't overflow. |
 
 ### Loss functions
 
@@ -950,78 +939,74 @@ loss and θ for a parameter, the chain rule is dL/dθ = (dL/dz)(dz/dθ).
 |---|---|
 | a number | squared or absolute error, Huber or quantile loss ([Part 5](../part-05-supervised-learning/01-linear-regression.md)), or −ln of the probability in an assumed distribution |
 | yes or no, or several labels at once | sigmoid and binary cross-entropy for each label |
-| one of several classes | softmax and cross-entropy |
-| ranking | losses on pairs or on whole lists |
+| exactly one of several classes | softmax and cross-entropy |
+| ranking | losses on pairs or whole lists |
 | similarity of vectors | contrastive, triplet or InfoNCE loss ([Chapter 4](04-sequences-attention-embeddings.md)) |
 | text | cross-entropy for each token (a word or a piece of one) |
-| marking areas in pictures | cross-entropy for each pixel, Dice loss (1 − Dice, [Chapter 3](03-cnns.md)), focal loss ([Chapter 2](02-training-neural-networks.md)), or a mixture |
+| areas in pictures | cross-entropy for each pixel, Dice loss (1 − Dice, [Chapter 3](03-cnns.md)), focal loss ([Chapter 2](02-training-neural-networks.md)), or a mixture |
 
-- With the sum of the losses in place of their mean, the slopes grow with the batch and the
+- If you add up the losses without taking their mean, the slopes grow with the batch and the
   length of the texts.
-- Short texts are filled up to the same length (**padding**). A **mask** keeps these places out of
-  the loss.
-- If you give classes different weights, write these down.
+- **Padding** fills short texts up to the same length, and a **mask** keeps it out of the loss.
+- If classes have different weights, write these down.
 - **Label smoothing** mixes y with equal shares for all classes, by a small ε whose definition
-  varies. The slope becomes p − y<sub>smooth</sub>. The network becomes less sure of itself. This
-  changes what y means, and how well a probability fits how often the answer is right (the
-  **calibration**).
+  varies. The slope becomes p − y<sub>smooth</sub>, and the network less sure. This changes what y
+  means, and the **calibration**: how well a probability fits how often the answer is right.
 
 ### Slopes in large networks
 
-- With many neurons in a layer, a matrix takes the place of the factor, with one slope for each
-  pair of a result and an input. It is called the **Jacobian**.
-- The singular values of a matrix say how much it stretches
-  ([Part 2](../part-02-mathematics/02-linear-algebra.md)). If those of the Jacobians are
-  typically below 1, the slopes vanish, and above 1 they explode.
-- The Jacobian of a residual connection, written ∂r/∂x, is ∂F/∂x + I: the Jacobian of F plus the
-  identity matrix, the 1 among the matrices.
-- A recurrent network uses the same layer for every word, so slopes also vanish or explode over a
-  long text. If they vanish, it hardly learns what a late word has to do with an early one.
-  **Gates**, small layers that decide what is kept, help
-  ([Chapter 4](04-sequences-attention-embeddings.md)).
+- With many neurons in a layer, the factor becomes a matrix, the **Jacobian**, with one slope for
+  each pair of a result and an input. Its singular values say how much it stretches
+  ([Part 2](../part-02-mathematics/02-linear-algebra.md)). If they are typically below 1, the
+  slopes vanish, and above 1 they explode.
+- For a residual connection, the Jacobian is ∂r/∂x = ∂F/∂x + I, with the identity matrix I, the 1
+  among the matrices.
+- A recurrent network uses one layer for every word, so slopes also vanish or explode over a long
+  text. If they vanish, it hardly connects late words with early ones. **Gates**, small layers that
+  decide what is kept, help ([Chapter 4](04-sequences-attention-embeddings.md)).
 
 ### Parameters, state and modes
 
 - **Learned by slopes:** weights, biases, and the scale and shift of normalization layers.
-- **Kept, but not learned by slopes:** the averages that batch normalization collects, the
-  vocabulary, masks and settings.
-- **Modes:** dropout (it sets random results to 0) and batch normalization (it uses the average
-  of the batch) work differently in a test ([Chapter 2](02-training-neural-networks.md)). In
-  PyTorch, `eval()` switches to the test and `train()` back. Without `eval()`, test results are
-  random or wrong. Without `train()`, the training goes on in test mode.
+- **Kept, but not learned:** the averages that batch normalization collects, the vocabulary,
+  masks and settings.
+- **Modes:** dropout (sets random results to 0) and batch normalization (uses the average of the
+  batch) work differently in a test ([Chapter 2](02-training-neural-networks.md)). In PyTorch,
+  `eval()` switches to the test and `train()` back. Without `eval()`, test results are random or
+  wrong. Without `train()`, training goes on in test mode.
 - **Shared parameters** are used in several places, and their slopes are added: a convolution at
   every place of a picture, a recurrent network at every word, one table of word vectors
-  (**embeddings**) for input and output, a Siamese network for two inputs that it compares. This
-  saves parameters and assumes the same rule in each place. What one place learns changes the
-  others.
+  (**embeddings**) for input and output, a Siamese network for the two inputs it compares. This
+  saves parameters and assumes the same rule everywhere. What one place learns changes the others.
 
 ### Mistakes with autograd
 
-In PyTorch ([Chapter 5](05-pytorch-and-systems.md)), numbers are kept in **tensors**, tables
-with any number of dimensions. Typical mistakes:
+PyTorch ([Chapter 5](05-pytorch-and-systems.md)) keeps numbers in **tensors**, tables with any
+number of dimensions. Typical mistakes:
 
-- The ledger is interrupted: by `detach`, which cuts a tensor out of it, by an operation outside
-  the library, or by turning a tensor into a Python or NumPy number.
+- The ledger is interrupted: by `detach`, which cuts a tensor out, by an operation outside the
+  library, or by turning a tensor into a Python or NumPy number.
 - An operation in place, such as an in-place ReLU, overwrites a value that the backward pass
-  needs, and the library keeps no copy or mask.
-- Slopes are not reset, or padding has no mask and gets slopes.
+  needs. Often a kept mask or the result is enough. If not, PyTorch usually stops with an error.
+- Slopes are not reset, or padding without a mask gets slopes.
 - The ledger is used again after the backward pass freed it, or kept for no reason, which fills
   the memory.
-- The result is not one number, and the backward pass gets no slopes to begin with.
+- The result is not one number, and the backward pass gets no first slopes.
 - A parameter is not registered in its module (a part of the network), or the optimizer (which
   makes the step) holds another object than the one with the slopes.
 
 ### Gradient checks in practice
 
-Nudge in both directions, which is more exact than one:
+Nudge by δ in both directions, which is more exact than one. "Analytic" is the slope from the
+backward pass:
 
 > numeric slope = [L(θ + δ) − L(θ − δ)] / (2δ)  
 > relative gap = |analytic − numeric| / max(1, |analytic|, |numeric|)
 
-Use a tiny network, 64-bit numbers and no randomness: no dropout, and no updates of batch
-normalization. If δ is too large, the slope changes on the way. If it is too small, the
-difference is lost in rounding. Stay away from the bend of ReLU, where the two sides have
-different slopes. In a large network, check some parameters at random, or one random direction.
+Use a tiny network, 64-bit numbers and no randomness: no dropout, no updates of batch
+normalization. If δ is too large, the slope changes on the way, and if it is too small, rounding
+hides the difference. Stay away from the bend of ReLU, where the slope jumps. In a large network,
+check some parameters at random, or one random direction.
 
 ## 16. Sources
 
