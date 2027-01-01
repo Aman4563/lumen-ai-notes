@@ -968,8 +968,8 @@ Most people take what a known architecture uses, or try.
 ### Parameters, state and modes
 
 - **Learned by slopes:** weights, biases, and the scale and shift of normalization layers.
-- **Kept, but not learned:** the averages that batch normalization collects, the vocabulary,
-  masks and settings.
+- **Kept, but not learned by slopes:** the averages that batch normalization collects, the
+  vocabulary, masks and settings.
 - **Modes:** dropout (sets random results to 0) and batch normalization (uses the average of the
   batch) work differently in a test ([Chapter 2](02-training-neural-networks.md)). In PyTorch,
   `eval()` switches to the test and `train()` back. Without `eval()`, test results are random or
