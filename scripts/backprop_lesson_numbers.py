@@ -113,7 +113,7 @@ after = moved(*START, nudged_slopes(*START, [1, 0], 1), 0.5)
 for x, y in CASES:
     show("switches, before, after", [*x, forward(*START, x)[2], forward(*after, x)[2]])
 
-# Section 7: the average loss after 50 rounds with other learning rates.
+# Section 8: the average loss after 50 rounds with other learning rates, and how it jumps with 2.
 for rate in 0.01, 0.1, 1:
     show_loss(f"rate {rate}", *learn(*START, 50, rate))
 for rounds in 0, 1, 2:

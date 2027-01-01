@@ -201,8 +201,7 @@ So the further the guess is from the answer, the larger is the slope.
 <summary>Why is it exactly p − y?</summary>
 
 Two facts about slopes are enough. The slope of ln t is 1 / t. And e to the power of t has
-itself as its slope, so the slope of e⁻ᶻ is −e⁻ᶻ. (The minus is there because −z falls when z
-grows.)
+itself as its slope, so the slope of e⁻ᶻ is −e⁻ᶻ. (−z falls when z grows.)
 
 For y = 1, the loss is −ln p with p = 1 / (1 + e⁻ᶻ), which is ln(1 + e⁻ᶻ). If z grows a little,
 1 + e⁻ᶻ changes −e⁻ᶻ times as much, and its logarithm 1 / (1 + e⁻ᶻ) times as much as that:
@@ -331,10 +330,8 @@ it is positive, the number shrinks:
 
 > new number = old number − learning rate · slope
 
-The **learning rate** decides how large the step is. It is found by trying: run a few rounds
-with rates such as 0.01, 0.1 and 1, each from the same start, and compare the average loss. For
-the lamp it is 0.662, 0.576 and 0.157 after 50 rounds. If the loss hardly falls, the rate is too
-small. If it jumps or grows, the rate is too large. With 2 it already jumps, so we take 0.5.
+The **learning rate** decides how large the step is. We take 0.5. Section 8 shows how to find a
+good rate by trying.
 
 Why not use only the sign of the slope? A number with a large slope has much influence on the
 loss, so it moves further. And near the right answer, the steps get small.
@@ -499,8 +496,8 @@ Nobody wrote this rule into the program. It came out of four cases and many smal
 needs ReLU. With both switches down, s₂ is −4.026. Without ReLU, this would be multiplied by
 −6.607, z would be about 21, and the lamp would be on.
 
-Two limits: the network knows its four cases by heart. In real tasks, it has to be tested with
-cases that it has never seen
+Two limits: the network knows its four cases by heart. Real tasks need a test with cases that it
+has never seen
 ([Part 1](../part-01-foundations/05-generalization-and-model-behavior.md)). And we chose start
 numbers that work. Section 10 shows how often random ones do.
 
@@ -531,6 +528,11 @@ Before you run it, say what you expect. Undo each change before the next one.
    start, and only the gradient check tells you that it isn't.
 
 </details>
+
+How do you find a good learning rate? Try some that are far apart, for a few rounds each and from
+the same start. After 50 rounds, the average loss is 0.662 with 0.01, 0.576 with 0.1 and 0.157
+with 1. But with 2 it grows at once, from 0.684 to 0.766 and 1.174. So 1 would be faster than our
+0.5, but 2 is too large.
 
 ### Where you are now
 
@@ -638,10 +640,9 @@ uses only entries above it, so its slope is complete before it is passed on.
 Then come the nine slopes of section 5, without a backward pass of our own, and the nine learned
 numbers of section 8.
 
-Libraries work in the same way. New slopes are added to old ones, so each round first sets them
-to 0 (`optimizer.zero_grad()` in PyTorch). The way back takes only a few times as long as the
-way forward. But the ledger keeps all results, so training needs much more memory than
-answering.
+As in libraries, new slopes are added to old ones, so each round first sets them to 0 (in
+PyTorch `optimizer.zero_grad()`). The way back takes only a few times as long as the way
+forward. But the ledger keeps all results, so training needs much more memory than answering.
 
 Drawn as a picture, a ledger is a **computational graph**, here of a neuron with one input:
 
@@ -687,7 +688,7 @@ inputs and outputs of a layer ([Chapter 2](02-training-neural-networks.md)).
 
 ### Compare the loss with ignoring the inputs
 
-Is a loss of 0.33 good? The best answer that ignores the inputs is the share of "yes" in your
+Is a loss of 0.33 good? The cheapest answer that ignores the inputs is the share of "yes" in your
 data. For the lamp this is 0.5, and it costs 0.69. But if only 10% of the cases are "yes", it
 is 0.1, and it costs much less:
 
@@ -722,7 +723,7 @@ In 21 of the 28 networks, at least one hidden neuron gives 0 in every case. Then
 | It jumps, grows or becomes NaN, "not a number" | The steps are too large | Which slopes are the largest? | a smaller learning rate, section 12 |
 | It falls very slowly | The steps are too small | Are the slopes of the first layers much smaller than those of the last? | if not, a larger learning rate; if so, section 12 |
 
-Two tests are worth it every time. Nudge the slopes, because a mistake in the backward pass
+Always do two tests. Nudge the slopes, because a mistake in the backward pass
 looks like a bad start. And let the network learn a few cases by heart. If it can't do that,
 look for a mistake in the code or the data first. And report all starts that you tried, not only
 the one that worked.
@@ -806,8 +807,8 @@ For GᵀX, each neuron takes the rows of X as many times as its column of G says
 This adds up both cases. For the average, divide by B, here 2, unless your program has already
 done this in G.
 
-ReLU, sigmoid and tanh work on each number alone. So with φ for such a function, φ′ for its
-slope, and H for the results φ(S), the slopes are multiplied number by number (⊙):
+ReLU works on each number alone. So with φ for such a function, φ′ for its slope, and H for the
+results φ(S), the slopes are multiplied number by number (⊙):
 
 > slopes of S = (slopes of H) ⊙ φ′(S)
 
@@ -868,7 +869,7 @@ of z is 0.9 − 0 = 0.9.
 <summary>Answer</summary>
 
 −0.25 · ln 0.25 − 0.75 · ln 0.75 = 0.562, the cost of always saying 0.25. So it knows how often
-"yes" comes, and nothing about the inputs. Section 11 says what to check first.
+"yes" comes, and nothing about the inputs (section 11).
 
 </details>
 
@@ -886,13 +887,14 @@ W, (4, 10).
 ### Build it yourself
 
 1. Derive the slopes of section 13 for one number of W, of b and of X.
-2. Derive p − y for sigmoid, and then for softmax, without looking at section 5.
+2. Derive p − y for sigmoid and for softmax, without looking at section 5.
 3. Draw the computational graph of the lamp network, and write the values and the slopes for
    [0, 1] on it. To compare, change `loss(network(numbers, [1, 0]), 1)` to
    `loss(network(numbers, [0, 1]), 1)` in `ledger.py`.
-4. Give `ledger.py` three more calculations: power, exp and tanh. Test each by nudging, also
-   with a number that is used twice. Decide and test what a second `find_slopes` without a reset
-   does. Then learn the lamp with tanh in place of ReLU.
+4. Prove that two hidden neurons with equal start numbers stay equal.
+5. Give `ledger.py` power, exp and tanh. Test each by nudging, also with a number that is used
+   twice. Decide and test what a second `find_slopes` without a reset does. Then learn the lamp
+   with tanh in place of ReLU.
 
 ## 15. Reference
 
@@ -1016,7 +1018,7 @@ Nudge in both directions, which is more exact than one:
 > numeric slope = [L(θ + δ) − L(θ − δ)] / (2δ)  
 > relative gap = |analytic − numeric| / max(1, |analytic|, |numeric|)
 
-Use a tiny network and 64-bit numbers, without dropout and without updates of batch
+Use a tiny network, 64-bit numbers and no randomness: no dropout, and no updates of batch
 normalization. If δ is too large, the slope changes on the way. If it is too small, the
 difference is lost in rounding. Stay away from the bend of ReLU, where the two sides have
 different slopes. In a large network, check some parameters at random, or one random direction.
