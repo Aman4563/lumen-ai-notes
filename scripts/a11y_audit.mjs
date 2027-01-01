@@ -342,7 +342,7 @@ const STATES = [
       // files that text as "incomplete", which this audit does not collect, so
       // no contrast failure would ever show. Scan it on the theme's paper colour.
       await page.evaluate(() => { document.body.style.backgroundImage = "none"; });
-      assert.ok(await clickText(page, ".review-hero-actions button", "Crunch weak cards"), "the review center offers no Crunch weak cards button");
+      assert.ok(await clickText(page, ".review-hero-actions button", "Extra practice"), "the review center offers no Extra practice button");
     },
     ready: ".review-crunch-notice",
     verify: async (page, label) => {
@@ -443,7 +443,7 @@ const STATES = [
       await page.evaluate(() => { document.body.style.backgroundImage = "none"; });
       assert.ok(await clickText(page, ".review-hero-actions button", "Start review"), "the review center offers no Start review button");
       await page.waitForFunction((front) => document.querySelector(".review-question")?.textContent.trim() === front, { timeout: 10_000 }, RETRY_DUE_FRONT);
-      assert.ok(await clickText(page, ".review-session-actions button", "Bury today"), "the review session offers no Bury today button");
+      assert.ok(await clickText(page, ".review-session-actions button", "Skip until tomorrow"), "the review session offers no Skip until tomorrow button");
     },
     ready: ".review-retry",
     verify: async (page, label) => {

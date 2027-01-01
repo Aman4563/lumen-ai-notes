@@ -741,6 +741,7 @@ try {
     assert(board.width > 0 && board.height > 0, "whiteboard canvas has no drawing surface");
   }
 
+  await openHomeWith(page, { reviewItems: [createReviewItem({ front: "What does a holdout estimate?", back: "Generalization.", documentId: "" })] });
   await page.goto(`${baseUrl}#/review`, { waitUntil: "networkidle2", timeout: 30_000 });
   await page.waitForSelector(".review-center-page");
   const review = await page.evaluate(() => ({ width: innerWidth, rootWidth: document.documentElement.scrollWidth, statCount: document.querySelectorAll(".review-stat-grid article").length }));

@@ -2881,6 +2881,9 @@ input[type="range"] {
 
 .review-title { align-items: flex-end; }
 
+.review-start { margin: 25px 0 12px; }
+.review-start .button { min-height: 44px; }
+
 .review-overview {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
@@ -3007,7 +3010,9 @@ input[type="range"] {
 .review-settings-strip > div span { display: block; }
 .review-settings-strip > div strong { color: var(--ink); font-size: 0.8rem; }
 .review-settings-strip > div span { margin-top: 2px; color: var(--ink-faint); font-size: 0.68rem; }
-.review-settings-strip label { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; color: var(--ink-soft); font-size: 0.69rem; font-weight: 750; white-space: nowrap; }
+.review-settings-strip label { display: flex; flex: 0 0 auto; align-self: flex-start; align-items: center; gap: 7px; color: var(--ink-soft); font-size: 0.69rem; font-weight: 750; white-space: nowrap; }
+/* A row of its own under the picker, which it doesn't make wider. */
+.review-settings-strip label small { width: 0; min-width: 100%; color: var(--ink-faint); font-weight: 500; white-space: normal; }
 
 .review-deck-list { display: grid; gap: 10px; }
 .review-deck-heading { align-items: end; gap: 16px; }
@@ -6911,6 +6916,8 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
   width: 17px;
   height: 17px;
 }
+
+.review-mistakes > .button { min-height: 44px; margin-top: 12px; }
 
 .mistake-list {
   display: grid;

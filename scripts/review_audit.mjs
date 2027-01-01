@@ -337,7 +337,7 @@ try {
   assert.equal(await page.$eval(".review-retention-trend .forecast-empty", (node) => node.textContent), "Your weekly recall trend appears after your first scheduled reviews.", "with only a first grade the 12-week trend must show its empty state (#151)");
   // Issue #54 (REV-5): ending a crunch practice session returns the hero to
   // today's queue; it used to keep counting the weak-card practice pool.
-  await clickByText(page, ".review-hero-actions button", "Crunch weak cards");
+  await clickByText(page, ".review-hero-actions button", "Extra practice");
   await page.waitForFunction(() => document.querySelector(".review-session-header")?.textContent.includes("practice cards left"), { timeout: 5_000 });
   await clickByText(page, ".review-session-header button", "End session");
   await page.waitForSelector(".review-center-page");
@@ -735,7 +735,7 @@ try {
   assert.ok(seasoned, "a reviewed card must exist for the migration check");
   assert.ok(seasoned.stability > 0 && seasoned.fsrsState !== "", `migration must seed reviewed cards (stability ${seasoned.stability}, state ${seasoned.fsrsState})`);
   // Issue #148: the notice must say the same under FSRS, so no Classic-only promise comes back.
-  await clickByText(page, ".review-hero-actions button", "Crunch weak cards");
+  await clickByText(page, ".review-hero-actions button", "Extra practice");
   await page.waitForSelector(".review-session-page .review-crunch-notice", { timeout: 5_000 });
   assert.equal(await page.$eval(".review-crunch-notice", (node) => node.textContent.trim()), "Extra practice doesn’t use today’s limits. Your answers still reschedule cards: the rating buttons show when each card comes back.", "under FSRS the Extra practice notice must say that answers still reschedule cards");
   await clickByText(page, ".review-session-header button", "End session");
@@ -1138,8 +1138,8 @@ try {
     // Keyboard only from here: Enter starts Extra practice, Space reveals, 3 rates Good.
     // Focus the button once earlier focus moves have settled, and confirm it is
     // still there a few frames later, or Enter can land on another control.
-    const crunchFocused = await focusAndHold(earlyPage, ".review-hero-actions button", "Crunch weak cards");
-    assert.ok(crunchFocused, "the Crunch weak cards control must be a focusable button that keeps focus");
+    const crunchFocused = await focusAndHold(earlyPage, ".review-hero-actions button", "Extra practice");
+    assert.ok(crunchFocused, "the Extra practice control must be a focusable button that keeps focus");
     await earlyPage.keyboard.press("Enter");
     await earlyPage.waitForSelector(".review-session-page .review-crunch-notice", { timeout: 5_000 });
     const notice = await earlyPage.$eval(".review-crunch-notice", (node) => ({
@@ -1485,7 +1485,7 @@ try {
     // and Adaptive, in a normal review and in Extra practice. What it shows stays as it was.
     const units = { min: "minutes", hr: "hours", day: "day", days: "days", mo: "months", yr: "years" };
     for (const scheduler of ["sm2", "fsrs"]) {
-      for (const [mode, selector, label] of [["a normal review", ".review-hero button", "Start review"], ["Extra practice", ".review-hero-actions button", "Crunch weak cards"]]) {
+      for (const [mode, selector, label] of [["a normal review", ".review-hero button", "Start review"], ["Extra practice", ".review-hero-actions button", "Extra practice"]]) {
         const where = `${scheduler}, ${mode}`;
         const namesPage = await relearnPage();
         try {
@@ -1512,13 +1512,13 @@ try {
     // Scenario D: in Extra practice a card's first Again asks it once more, after the rest of
     // the session, and its second grade ends that. Undo takes the first Again back, so the
     // card is never queued twice and still returns once when it fails again. The cards are
-    // weak but nothing is due, so Crunch weak cards is the way in.
+    // weak but nothing is due, so Extra practice is the way in.
     const crunchCard = (id, front, extra) => ({ id, front, intervalDays: 10, repetitions: 4, reviewCount: 4, reviewedAgoMs: DAY, dueInMs: 9 * DAY, ...extra });
     const crunchA = crunchCard("crunch-a", "Crunch a: why does a weak card come first?", { lapses: 2, ease: 1.8 });
     const crunchB = crunchCard("crunch-b", "Crunch b: what does a steady card wait for?", { lapses: 0 });
-    // Enter on the focused Crunch weak cards button starts Extra practice.
+    // Enter on the focused Extra practice button starts Extra practice.
     const startExtraPractice = async (page) => {
-      assert.ok(await focusAndHold(page, ".review-hero-actions button", "Crunch weak cards"), "the Crunch weak cards control must be a focusable button that keeps focus");
+      assert.ok(await focusAndHold(page, ".review-hero-actions button", "Extra practice"), "the Extra practice control must be a focusable button that keeps focus");
       await page.keyboard.press("Enter");
     };
     const extraPage = await relearnPage();
@@ -1768,7 +1768,7 @@ try {
     assert.deepEqual(await activeDaysReading(), ["1 of the last 7 · 1 of the last 30", "Active days"], "the fixture's 35 attempts are one active day (#152)");
 
     // 2. A real grade counts; Extra practice does not. Good on r11 is the 11th scheduled review (9 of 11
-    // are not Again). Crunch weak cards then grades one more card, which changes nothing the tile reads.
+    // are not Again). Extra practice then grades one more card, which changes nothing the tile reads.
     await clickByText(recallPage, ".review-hero button", "Start review");
     await recallPage.waitForSelector(".review-session-page", { timeout: 5_000 });
     await clickByText(recallPage, ".review-session-page button", "Show answer");
@@ -1776,9 +1776,9 @@ try {
     await clickByText(recallPage, ".review-rating", "Good");
     await recallPage.waitForSelector(".review-center-page", { timeout: 5_000 });
     await waitForTile(".review-recall-tile", ["82%", "11 scheduled reviews"], "a graded card in review");
-    await clickByText(recallPage, ".review-hero-actions button", "Crunch weak cards");
+    await clickByText(recallPage, ".review-hero-actions button", "Extra practice");
     await recallPage.waitForFunction(() => document.querySelector(".review-session-header")?.textContent.includes("practice cards left"), { timeout: 5_000 })
-      .catch(() => assert.fail("Crunch weak cards must open an Extra practice session"));
+      .catch(() => assert.fail("Extra practice must open an Extra practice session"));
     await clickByText(recallPage, ".review-session-page button", "Show answer");
     await recallPage.waitForSelector(".review-answer", { timeout: 5_000 });
     await clickByText(recallPage, ".review-rating", "Good");
@@ -1895,9 +1895,9 @@ try {
       await clickByText(hintPage, ".review-session-header button", "End session");
       await hintPage.waitForSelector(".review-center-page", { timeout: 5_000 });
     };
-    const unaided = { shown: [], plain: true, order: ["review-question"], buttons: ["Bury today", "Show answer Space"] };
-    const offered = { ...unaided, buttons: ["Bury today", "Show hint (1 of 2)", "Show answer Space"] };
-    const firstShown = { shown: [hints[0]], plain: true, order: ["review-question", "review-hints"], buttons: ["Bury today", "Show hint (2 of 2)", "Show answer Space"] };
+    const unaided = { shown: [], plain: true, order: ["review-question"], buttons: ["Skip until tomorrow", "Show answer Space"] };
+    const offered = { ...unaided, buttons: ["Skip until tomorrow", "Show hint (1 of 2)", "Show answer Space"] };
+    const firstShown = { shown: [hints[0]], plain: true, order: ["review-question", "review-hints"], buttons: ["Skip until tomorrow", "Show hint (2 of 2)", "Show answer Space"] };
     const focused = () => hintPage.evaluate(() => document.activeElement?.textContent.trim());
 
     // 1. By keyboard: Tab reaches Show hint before Show answer, Enter shows one hint and keeps focus on
@@ -1985,7 +1985,7 @@ try {
 
     // 5. Failing the card reopens the mistake, so its hints are offered again. In Extra practice the lone
     // failed card is asked again at once: a grade and an undo must each hide the hints already shown.
-    await startCard(".review-hero-actions button", "Crunch weak cards");
+    await startCard(".review-hero-actions button", "Extra practice");
     assert.deepEqual(await hintView(), unaided, "Extra practice must offer no hint while the mistake is corrected");
     const waitForHidden = (why) => hintPage.waitForFunction((expected) => !document.querySelector(".review-hints") && !document.querySelector(".review-answer")
       && [...document.querySelectorAll(".review-session-actions button")].map((button) => button.textContent.trim()).join("|") === expected, { timeout: 5_000 }, offered.buttons.join("|"))

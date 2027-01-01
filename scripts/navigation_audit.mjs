@@ -5,6 +5,7 @@ import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import contentIndex from "../src/generated/content-index.json" with { type: "json" };
 import bodies from "../src/generated/content-search.json" with { type: "json" };
+import { createMistake } from "../src/lib/mistakes.js";
 import { createReviewItem } from "../src/lib/review.js";
 import { searchDocuments } from "../src/lib/search.js";
 import { settled, waitForTheme } from "./audit_waits.mjs";
@@ -963,12 +964,130 @@ const lowActionsChecks = async ([width, height, text]) => {
   });
 };
 
+// The review center before the first card, with one that is put away, and
+// with a deck: what it shows, and that its words hold.
+const REVIEW_TILES = [".review-hero", ".review-stat-grid", ".review-analytics"];
+const openReview = async (page) => {
+  await page.evaluate(() => { location.hash = "#/review"; });
+  await page.waitForSelector(".review-center-page .lab-strip", { timeout: 10_000 });
+};
+const shown = (page, selectors) => page.evaluate((list) => list.filter((selector) => document.querySelector(selector)), selectors);
+const laterCard = (front, more = {}) => ({ ...createReviewItem({ front, back: "An answer.", documentId: chapters[0].id }), dueAt: new Date(Date.now() + 4 * 86_400_000).toISOString(), intervalDays: 6, repetitions: 3, reviewCount: 3, lastReviewedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), ...more });
+const startWords = "No cards yet Highlight a sentence in a lecture and make a card from it, or write one here. Open a lecture New card";
+const reviewChecks = async (width) => {
+  const at = `The review center at ${width}px`;
+  const noCards = `${at}, without a card`;
+  const startsAgain = async (page, where) => {
+    same(await textOf(page, ".review-start").catch(() => ""), startWords, `${where}: the start`);
+    same((await shown(page, [...REVIEW_TILES, ".review-empty", ".review-deck-range"])).join(" | "), "", `${where}: what shows figures of no card`);
+  };
+  await visit(noCards, width, null, async (page) => {
+    page.on("dialog", (dialog) => dialog.accept());
+    await openReview(page);
+    same(await textOf(page, ".review-title p"), "Cards that bring back what you read, just before you would forget it.", `${noCards}: the line under the title`);
+    await startsAgain(page, noCards);
+    const stays = [".interview-track-strip", ".lab-strip", ".review-settings-strip", ".review-mistakes", ".review-deck-tools"];
+    same((await shown(page, stays)).join(" | "), stays.join(" | "), `${noCards}: what stays`);
+    const importing = await page.$$eval(".review-deck-tools button", (buttons) => buttons.some((button) => button.textContent.trim().startsWith("Import")));
+    assert(importing, `${noCards}: the deck offers no Import`);
+    await noSidewaysScroll(page, noCards);
+    await accessible(page, noCards);
+
+    const low = await page.$$eval(".review-start button", (buttons) => buttons.filter((button) => button.offsetHeight < 44).map((button) => button.textContent));
+    same(low.join(" | "), "", `${noCards}: buttons of the start under 44px`);
+    await pressNamed(page, ".review-start button", "Open a lecture");
+    assert(await arrived(page, routeOf(chapters[0].id)), `${noCards}: Open a lecture opened ${await page.evaluate(() => location.hash)}`);
+    await openReview(page);
+
+    // The first card takes the start away; focus is not lost with its button.
+    await page.$$eval(".review-start button", (buttons) => buttons.find((button) => button.textContent.trim() === "New card").focus());
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".review-card-dialog");
+    const [front, back] = await page.$$(".review-card-dialog textarea");
+    await front.type("What does a validation split decide?");
+    await back.type("Which settings to keep.");
+    await pressNamed(page, ".review-card-dialog button", "Add to review");
+    await page.waitForSelector(".review-hero");
+    await settled(page, noCards);
+    same((await shown(page, REVIEW_TILES)).join(" | "), REVIEW_TILES.join(" | "), `${at}, after the first card: the figures`);
+    assert(!await page.$(".review-start"), `${at}, after the first card: the start is still there`);
+    same(await page.evaluate(() => document.activeElement.textContent), "Review center", `${at}, after the first card: the focus`);
+
+    // The last card takes the figures with it.
+    await page.$eval('[aria-label="Delete review card"]', (button) => { button.focus(); button.click(); });
+    await page.waitForSelector(".review-start", { timeout: 5_000 }).catch(() => {});
+    await settled(page, noCards);
+    await startsAgain(page, `${at}, after the last card is deleted`);
+    same(await page.evaluate(() => document.activeElement.textContent), "Review center", `${at}, after the last card is deleted: the focus`);
+  });
+
+  const put = `${at}, with one archived card`;
+  await visit(put, width, { reviewItems: [laterCard("Put away", { archived: true })] }, async (page) => {
+    await openReview(page);
+    same((await shown(page, [...REVIEW_TILES, ".review-start"])).join(" | "), REVIEW_TILES.join(" | "), `${put}: the figures`);
+  });
+
+  // A small deck that Adaptive plans, one card of it not seeded yet.
+  const deck = `${at}, with three cards`;
+  const seeded = { stability: 8, difficulty: 5, fsrsState: "review" };
+  await visit(deck, width, { reviewItems: [laterCard("One", seeded), laterCard("Two"), laterCard("Three")], reviewSettings: { scheduler: "fsrs" } }, async (page) => {
+    await openReview(page);
+    const words = await page.$eval(".review-center-page", (node) => node.textContent.replace(/\s+/g, " "));
+    for (const phrase of [
+      "About how many reviews a day your 1 card will need (2 not counted yet).",
+      "How much you remembered, week by week",
+      "Practice interviews by role. What you miss goes into the mistake notebook.",
+      "Decides when a card comes back.",
+      "Extra practice",
+    ]) assert(words.includes(phrase), `${deck}: nowhere “${phrase}”`);
+    assert(/Counted per day in your time zone \([^)]+\)\. Deleting a card you reviewed doesn’t make room for another\./.test(words), `${deck}: the daily limits don't say how they count`);
+    for (const old of ["Steady-state", "FSRS-scheduled", "Counts persist", "Authored role", "Weekly retention trend", "Crunch weak cards"]) assert(!words.includes(old), `${deck}: still says “${old}”`);
+    const described = await page.$eval('[aria-label="Scheduling algorithm"]', (select) => ({ names: [...select.options].map((option) => option.textContent).join(" | "), line: document.getElementById(select.getAttribute("aria-describedby"))?.textContent }));
+    same(described.names, "Classic | Adaptive (FSRS)", `${deck}: the scheduler's names`);
+    same(described.line, "Decides when a card comes back.", `${deck}: the line that describes the scheduler`);
+    assert(!await page.$(".review-deck-range"), `${deck}: three cards on one page say which three they are`);
+    await page.type('[aria-label="Search review cards"]', "Two");
+    await page.waitForFunction(() => document.querySelectorAll(".review-deck-card").length === 1);
+    same(await textOf(page, ".review-deck-range").catch(() => ""), "Showing 1–1 of 1", `${deck}: the count of a search`);
+    await noSidewaysScroll(page, deck);
+  });
+};
+
+// A list of more than a hundred mistakes can be read to its end.
+const mistakeListChecks = async (width) => {
+  const at = `The mistake notebook at ${width}px`;
+  const mistakes = Array.from({ length: 101 }, (_, index) => createMistake({ prompt: `Mistake ${index + 1}`, expected: "The right answer.", category: index === 50 ? "code" : "formula", documentId: chapters[0].id }));
+  await visit(at, width, { mistakes }, async (page) => {
+    await openReview(page);
+    const count = () => page.$$eval(".mistake-card", (cards) => cards.length);
+    const more = (pressIt) => page.$$eval(".review-mistakes button", (buttons, pressing) => {
+      const button = buttons.find((node) => node.textContent.trim() === "Show more");
+      if (pressing) { button.focus(); button.click(); }
+      return button ? { height: button.offsetHeight } : null;
+    }, pressIt);
+    same(await count(), 100, `${at}: entries before Show more`);
+    assert((await more(false))?.height >= 44, `${at}: the entry after the hundredth can't be reached`);
+    await more(true);
+    await page.waitForFunction(() => document.querySelectorAll(".mistake-card").length === 101, { timeout: 5_000 }).catch(() => {});
+    await settled(page, at);
+    same(await page.evaluate(() => document.activeElement.closest(".mistake-card")?.querySelector(".mistake-prompt").textContent), "Mistake 101", `${at}: the focus after Show more`);
+    assert(!await more(false), `${at}: Show more is still there with nothing more to show`);
+    await page.select(".mistake-controls select", "formula");
+    await page.waitForFunction(() => document.querySelectorAll(".mistake-card").length === 100);
+    await page.select(".mistake-controls select", "all");
+    await settled(page, at);
+    same(await count(), 100, `${at}: entries after the filter changed`);
+  });
+};
+
 try {
   for (const width of WIDTHS) {
     await homeChecks(width);
     await libraryChecks(width);
     await doorChecks(width);
     await lectureChecks(width);
+    await reviewChecks(width);
+    await mistakeListChecks(width);
   }
   for (const width of [390, 1440]) {
     await chipFocusChecks(width);
@@ -987,4 +1106,4 @@ if (failures.length) {
   console.error(`Navigation audit failed:\n${failures.map((failure) => `- ${failure}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline and after a lesson that is missing, the menu button tells what waits behind it, and a lecture has three tools above its title, the others in Actions, its editor or the selection, and a bar that says how much is read.`);
+console.log(`Navigation audit passed at ${WIDTHS.join(", ")}px with ${axeRuns} axe runs: Home says what the course is, and its buttons lead a first visit, a half-read chapter, finished chapters and a finished course to the right place; the library names its filters and its count, opens without a filter from every door that means the whole of it, keeps filter, sort, layout and query for its own entry, and Back returns to the place in the list; Read opens the lesson Home offers, also offline and after a lesson that is missing, the menu button tells what waits behind it, and a lecture has three tools above its title, the others in Actions, its editor or the selection, and a bar that says how much is read; and the review center starts with a lecture or a card of one's own, shows figures once there is a card, and reads out every mistake.`);

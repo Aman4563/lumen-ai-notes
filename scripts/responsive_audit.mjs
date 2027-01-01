@@ -406,7 +406,7 @@ try {
     await clickText(page, ".review-hero button", "Start review");
     await inspect("review-session", ".review-session-page");
     // Issue #153: the due card's mistake is open, so its hints come before the answer: one unbroken
-    // word that must wrap, and a third button beside Bury today and Show answer.
+    // word that must wrap, and a third button beside Skip until tomorrow and Show answer.
     await clickText(page, ".review-session-actions button", "Show hint (1 of 2)");
     await inspect("review-hint", ".review-session-page");
     await reach(".review-session-actions button:nth-child(2)");
@@ -424,7 +424,7 @@ try {
     // inside the page at every size, 320px and 200% text included.
     await clickText(page, ".review-session-header button", "End session");
     await page.waitForSelector(".review-hero-actions");
-    await clickText(page, ".review-hero-actions button", "Crunch weak cards");
+    await clickText(page, ".review-hero-actions button", "Extra practice");
     await page.waitForSelector(".review-crunch-notice");
     await inspect("review-crunch", ".review-session-page");
     await clickText(page, ".review-session-header button", "End session");

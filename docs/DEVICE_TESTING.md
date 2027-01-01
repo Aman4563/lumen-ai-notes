@@ -265,7 +265,7 @@ whether Lumen ran in a Safari tab or from the Home Screen, and add the
 verdict to the device evidence report in issue #7.
 
 1. **The notice with VoiceOver.** With at least one card in review, open
-   Review and tap Crunch weak cards. Focus lands on the prompt; swipe left
+   Review and tap Extra practice. Focus lands on the prompt; swipe left
    once. VoiceOver must read "Extra practice doesn’t use today’s limits. Your
    answers still reschedule cards: the rating buttons show when each card
    comes back." once, as one paragraph, without announcing the flame icon.

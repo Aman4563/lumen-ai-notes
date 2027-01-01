@@ -4922,14 +4922,14 @@ corrective review never showed them.
 - **Export.** Each entry with hints has a "- Hints: …" line. The other lines
   are the same as before.
 - **Review session.** A card linked to an open mistake with hints has a "Show
-  hint (1 of 2)" button between Bury today and Show answer. Each press shows
-  one more hint below the prompt, as plain text, and the status line speaks it
+  hint (1 of 2)" button between Skip until tomorrow and Show answer. Each press
+  shows one more hint below the prompt, as plain text, and the status line speaks it
   ("Hint 1 of 2: chain rule first"). Shown hints stay above the answer. After
   the last hint the button goes and focus moves to Show answer. Once the
   mistake is corrected the card offers no hint, until failing it reopens the
   mistake.
 - **Space** shows the answer from anywhere on the card, the hint button
-  included, as it already did on Bury today. Enter presses the hint button.
+  included, as it already did on Skip until tomorrow. Enter presses the hint button.
 
 How it is checked, each failing on main first:
 
