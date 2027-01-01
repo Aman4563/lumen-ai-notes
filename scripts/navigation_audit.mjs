@@ -1084,6 +1084,10 @@ const reviewChecks = async (width) => {
     assert(await arrived(page, routeOf(chapters[0].id)), `${noCards}: Open a lecture opened ${await page.evaluate(() => location.hash)}`);
     await openReview(page);
 
+    // The first card is in view, whatever was looked for in the empty deck.
+    await pressNamed(page, ".review-deck-tools button", "Archived (0)");
+    await page.type('[aria-label="Search review cards"]', "prior");
+
     // The first card takes the start away; focus is not lost with its button.
     await page.$$eval(".review-start button", (buttons) => buttons.find((button) => button.textContent.trim() === "New card").focus());
     await page.keyboard.press("Enter");
@@ -1097,6 +1101,9 @@ const reviewChecks = async (width) => {
     same((await shown(page, REVIEW_TILES)).join(" | "), REVIEW_TILES.join(" | "), `${at}, after the first card: the figures`);
     assert(!await page.$(".review-start"), `${at}, after the first card: the start is still there`);
     same(await page.evaluate(() => document.activeElement.textContent), "Review center", `${at}, after the first card: the focus`);
+    same(await textOf(page, ".review-deck-heading h2"), "1 active card", `${at}, after the first card: the deck`);
+    same(await page.$eval('[aria-label="Search review cards"]', (input) => input.value), "", `${at}, after the first card: the deck's search`);
+    same((await page.$$(".review-deck-card")).length, 1, `${at}, after the first card: the cards it lists`);
 
     // The last card takes the figures with it.
     await page.$eval('[aria-label="Delete review card"]', (button) => { button.focus(); button.click(); });
