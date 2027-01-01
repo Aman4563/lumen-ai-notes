@@ -16,7 +16,7 @@ You need Node.js 26 to run the release gate, the same version CI uses
 (`.nvmrc`); on older versions the AI timeout and deadline tests are cancelled
 and `npm run check` fails. The app itself builds and runs on Node.js 20.19+
 or 22.12+. You also need Google Chrome for the browser audits (or set
-`CHROME_PATH`) and Ruby for the curriculum audit.
+`CHROME_PATH`) and Ruby and Python 3 for the curriculum audit.
 
 ```sh
 npm ci
@@ -139,6 +139,8 @@ linked from its part index and every part from [notes/README.md](../notes/README
 `npm run audit:notes` checks local links, structure and Mermaid fences, and
 rejects LaTeX: write equations as MathML or readable Unicode with
 `<sub>`/`<sup>`, never `$$`, `\[`, `\(` or TeX commands such as `\frac`.
+It also runs the programs of the lessons listed in `scripts/audit_lesson_code.mjs`
+and fails if a lesson shows other numbers than its programs print.
 Adding or removing a notes file also changes the corpus that
 `npm run audit:ai-eval` pins; update `corpus.expectedDocuments` in
 `eval/fixtures/v1/retrieval.json` and bump `suiteVersion` in the same pull
