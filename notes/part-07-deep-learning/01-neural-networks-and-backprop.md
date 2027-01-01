@@ -122,12 +122,15 @@ weight v₂ is negative. The sum z is called the **logit**.
 ### Step 4: from the sum to a probability
 
 Sigmoid is 1 / (1 + e⁻ᶻ), where e is about 2.718 (`math.exp` in Python). A z of 0 gives 0.5, a
-larger z gives more and a smaller z gives less. Here e to the power of −0.5 is 0.607:
+larger z gives more and a smaller z gives less. Here e to the power of −0.5 is 0.60653:
 
-> p = 1 / (1 + 0.607) = 0.622
+> p = 1 / (1 + 0.60653) = 0.62246
 
 Above 0.5 means "on", as a sum above 0 did in section 1. So the network says "on", but it is
 not sure.
+
+From here on we write most results with three digits, so this p becomes 0.622. If you
+calculate with the rounded numbers, your last digit can differ by one or two.
 
 ## 4. The loss: how wrong the guess is
 
@@ -138,7 +141,7 @@ answer, and then its negative natural logarithm:
 > if y = 1: loss = −ln p  
 > if y = 0: loss = −ln(1 − p)
 
-In our case y is 1, so the loss is −ln 0.622 = 0.474. (In Python, ln is `math.log`.)
+In our case y is 1, so the loss is −ln 0.62246 = 0.474. (In Python, ln is `math.log`.)
 
 Why a logarithm? The loss should be 0 for a sure and right answer, and very large for a sure
 and wrong one:
@@ -146,7 +149,7 @@ and wrong one:
 | Probability given to the right answer | Loss |
 |---:|---:|
 | 0.99 | 0.010 |
-| 0.622 | 0.474 |
+| 0.9 | 0.105 |
 | 0.5 | 0.693 |
 | 0.01 | 4.605 |
 
@@ -266,11 +269,12 @@ little, calculate the loss again, and compare. Take w₂₁ and raise it from 0.
 
 > s₂ = 0.6 · 1 + 1 · 0 + 0 = 0.6, so h₂ = 0.6  
 > z = 1 · 1 + (−1) · 0.6 + 0 = 0.4  
-> p = 0.599, loss = −ln 0.599 = 0.513
+> p = 0.59869, loss = −ln 0.59869 = 0.5130
 
-The loss grew from 0.474 to 0.513 while the number grew by 0.1:
+The old loss, with four digits, was 0.4741. So while the number grew by 0.1, the loss grew by
+0.0389:
 
-> (0.513 − 0.474) / 0.1 = 0.389
+> (0.5130 − 0.4741) / 0.1 = 0.389
 
 That is close to the slope 0.378, but not equal. A nudge of 0.1 is not small, and the slope
 changes on the way. The smaller the nudge, the closer the result. The program in section 8 adds
@@ -298,8 +302,7 @@ b₁ = 0.189, b₂ = −0.189, v₁ = 1.189 and c = 0.189. Go forward again with
 
 > h₁ = 1.378, h₂ = 0.122, z = 1.715, p = 0.848, loss = 0.165
 
-(With rounded numbers, your last digit can differ by one.) The loss fell from 0.474 to 0.165,
-so the guess for this case is better. But look at all four:
+The loss fell from 0.474 to 0.165, so the guess for this case is better. But look at all four:
 
 | Lamp should be | Switch 1 | Switch 2 | p before | p after | Guess |
 |---|---:|---:|---:|---:|---|
@@ -353,7 +356,7 @@ def step(numbers, cases):  # the learning rate is 0.5
     slopes = zip(*[backward(numbers, x, y) for x, y in cases])
     return [number - 0.5 * sum(each) / len(cases) for number, each in zip(numbers, slopes)]
 
-def show(label, cells):
+def show(label, cells):  # adding 0.0 turns -0.0 into 0.0
     print(f"{label:12}" + "".join(f"{round(cell, 3) + 0.0:7.3f}" for cell in cells))
 
 def show_cases(title, numbers):
@@ -441,8 +444,10 @@ Now change the program, and say what you expect before you run it.
    `if s2 > 0 else 0`. Now the three neurons can do no more than one. All four probabilities
    end at 0.500.
 2. **Change the learning rate.** In `step`, write 0.01 instead of 0.5. After 2,000 rounds the
-   probabilities are [0.449, 0.691, 0.718, 0.200]: right, but far from sure. Then write 2. The
-   steps are so large that they jump past the goal, and all four end at 0.500.
+   probabilities are [0.449, 0.691, 0.718, 0.200]: right, but far from sure. Then write 2. Now
+   the steps are so large that the loss goes up and down. Soon the second hidden neuron gives
+   0 in all four cases. Then its slopes are 0 as well, so it can't learn any more, and all
+   four probabilities end at 0.500.
 3. **Make a mistake on purpose.** In `backward`, write `numbers[6]` in the line of `at_s2` too.
    In the second table, the two columns of slopes now differ for w₂₁ and b₂. But the program
    raises no error, and in the end even the lamp is right. So a good result doesn't prove that

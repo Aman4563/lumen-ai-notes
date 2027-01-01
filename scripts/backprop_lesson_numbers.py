@@ -1,13 +1,13 @@
 # Calculates the numbers of the backpropagation lesson that its own programs don't print.
 # audit_lesson_code.mjs runs this and compares the lesson with what it prints.
-# It is written differently from the lesson's programs on purpose: here a slope comes from
-# nudging wherever the lesson calculates it with the chain rule.
+# It is written differently from the lesson's programs on purpose: the slopes of sections 5
+# and 7 come from nudging here, and only learn() uses the chain rule.
 from math import exp, log
 
 CASES = [([0, 0], 0), ([0, 1], 1), ([1, 0], 1), ([1, 1], 0)]
 
-def show(label, numbers):
-    print(label, *(f"{round(number, 3) + 0.0:.3f}" for number in numbers))
+def show(label, numbers, digits=3):  # adding 0.0 turns -0.0 into 0.0
+    print(label, *(f"{round(number, digits) + 0.0:.{digits}f}" for number in numbers))
 
 def sigmoid(z):
     return 1 / (1 + exp(-z))
@@ -62,11 +62,12 @@ show("one neuron", [1 * x[0] + 1 * x[1] - 0.5 for x, y in CASES])
 # Section 2: the three neurons without ReLU are one neuron with these two weights.
 show("without ReLU", [1 * 1 - 1 * 0.5, 1 * 0.5 - 1 * 1])
 
-# Section 3: e, and e to the power of -0.5.
-show("e", [exp(1), exp(-0.5)])
+# Section 3: e, e to the power of -0.5, and p.
+show("e", [exp(1)])
+show("sigmoid", [exp(-0.5), sigmoid(0.5)], digits=5)
 
 # Section 4: what a probability for the right answer costs.
-for p in 0.99, sigmoid(0.5), 0.5, 0.01:
+for p in 0.99, 0.9, 0.5, 0.01:
     show("costs", [p, -log(p)])
 
 # Section 5: from z to p and from p to the loss.
@@ -83,8 +84,11 @@ for label, slopes in zip(("hidden one", "hidden two", "output"), nudged_slopes(*
 # Section 6: w21 raised by 0.1.
 raised = [[1, 0.5, 0], [0.5 + 0.1, 1, 0]], [1, -1, 0]
 sums, results, p = forward(*raised, [1, 0])
-show("raised", [*sums, log(p / (1 - p)), p, loss(*raised, [1, 0], 1)])
-show("slope", [(loss(*raised, [1, 0], 1) - loss(*START, [1, 0], 1)) / 0.1])
+losses = [loss(*START, [1, 0], 1), loss(*raised, [1, 0], 1)]
+show("raised", [*sums, log(p / (1 - p))])
+show("p", [p], digits=5)
+show("losses", [*losses, losses[1] - losses[0]], digits=4)
+show("slope", [(losses[1] - losses[0]) / 0.1])
 
 # Section 7: one step for switch 1 up, seen in all four cases.
 after = moved(*START, nudged_slopes(*START, [1, 0], 1), 0.5)
