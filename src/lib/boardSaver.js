@@ -209,6 +209,8 @@ export const createBoardSaver = (update = updateDataGuarded) => {
     },
     /** Whether a drawing could not be saved and still is not. */
     failing: () => failing,
+    /** Whether `profile` has a board whose drawing is not stored, tried or not. */
+    unsaved: (profile) => [...drafts.values()].some((draft) => !draft.stopped && isOf(draft, profile) && (draftChanged(draft) || draftBusy(draft))),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

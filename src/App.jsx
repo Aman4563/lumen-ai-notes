@@ -187,6 +187,12 @@ const TOAST_PREFIXES = { warning: "Warning: ", error: "Error: " };
 // for longer, never shorter.
 const toastDuration = (toast) => Math.max(toast.duration || 0, toast.kind === "error" ? 10_000 : toast.kind === "warning" ? 6_000 : 3_200);
 
+// Said when `profile` is saved after a failure. Boards are saved on their own,
+// so a drawing can still be unsaved then.
+const savedNow = (profile) => boardSaver.unsaved(profile)
+  ? ["A drawing is not saved yet, so keep this tab open. Your other changes are saved now.", "warning", 8000]
+  : ["Your changes are saved now."];
+
 /**
  * Visual toast. Announcements go through the shell's persistent live regions
  * (ToastAnnouncer), so this element is not a live region itself. The timer is
@@ -1190,7 +1196,7 @@ export default function App() {
   // it would replace.
   const tellTwoTexts = useCallback((savedAgain = false) => {
     if (profileRef.current !== profileBaseRef.current || !takeTwoTexts(profileBaseRef.current).length) return;
-    notify(`${savedAgain ? "Your changes are saved now. " : ""}The same text was changed in two places. One version is in its place, the other was kept as a recovered note.`, "warning", 8000);
+    notify(`${savedAgain ? `${savedNow(profileRef.current)[0]} ` : ""}The same text was changed in two places. One version is in its place, the other was kept as a recovered note.`, "warning", 8000);
   }, [notify]);
 
   // Whiteboards that were left before their drawing could be saved.
@@ -1355,6 +1361,7 @@ export default function App() {
     if (profile === profileBaseRef.current && !boardsToDelete.current.size) {
       setSaveStatus("saved");
       saveRetry.saved();
+      lastPersistenceErrorRef.current = "";
       tellTwoTexts();
       return undefined;
     }
@@ -1366,7 +1373,7 @@ export default function App() {
       lastPersistenceErrorRef.current = "";
       if (saveRetry.failing) {
         savedAgain = true;
-        notify("Your changes are saved now.");
+        notify(...savedNow(profileRef.current));
       }
       saveRetry.saved();
     };

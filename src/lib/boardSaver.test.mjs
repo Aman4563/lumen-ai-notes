@@ -504,3 +504,45 @@ test("a save is under way until the store is right, also when the drawing was un
   assert.deepEqual(seen.filter((value, index) => value !== seen[index - 1]).filter((value, index) => index || value), [true, false]);
   stop();
 });
+
+test("a drawing counts as unsaved from the stroke until it is stored, and no longer once its note is deleted or the profile is another one", async (context) => {
+  const browser = await browserWith();
+  const tab = await openTab(browser);
+  const profile = async () => (await tab.read(LECTURE))[1];
+  const stored = await profile();
+  await tab.open(LECTURE);
+  assert.equal(tab.saver.unsaved(stored), false);
+  tab.draw(add("o2", 0.2));
+  assert.deepEqual([tab.saver.unsaved(stored), tab.saver.failing()], [true, false], "drawn, and not even tried yet");
+  await tab.save();
+  assert.equal(tab.saver.unsaved(stored), false);
+
+  refuseEverything(tab, "full");
+  tab.draw(add("o3", 0.3));
+  await assert.rejects(tab.save());
+  await tab.open(SECOND);
+  await tab.saver.settled(LECTURE);
+  assert.equal(tab.saver.unsaved(stored), true, "refused, and its board left");
+  everythingWorks(tab);
+  tab.window.dispatchEvent(new Event("online"));
+  await tab.saver.settled(LECTURE);
+  assert.equal(tab.saver.unsaved(stored), false);
+  assert.deepEqual(shapes(browser.stored(`board:${LECTURE}`)), [["o1", 0.1], ["o2", 0.2], ["o3", 0.3]]);
+
+  tab.draw(add("p1", 0.5));
+  assert.equal(tab.saver.unsaved(stored), true);
+  assert.equal(tab.saver.unsaved({ ...stored, deletedCustomDocumentIds: [SECOND] }), false, "nothing of a deleted note will be saved");
+  assert.equal(tab.saver.unsaved({ ...stored, syncMeta: { ...stored.syncMeta, generation: "after a reset" } }), false);
+
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  tab.fail("hang", 1);
+  const hanging = tab.save();
+  await settleStorage();
+  tab.draw(undo("p1"));
+  assert.equal(tab.saver.unsaved(stored), true, "the save that hangs can still store the line that was undone");
+  await endOfWaiting(context);
+  await hanging;
+  await tab.save();
+  assert.equal(tab.saver.unsaved(stored), false);
+  assert.deepEqual(await freshBoard(browser, SECOND), []);
+});

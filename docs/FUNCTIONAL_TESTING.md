@@ -5048,7 +5048,8 @@ that is not stored yet. A database that doesn't answer is given 8 seconds. The
 whiteboard saves what is on it when its turn comes, and a board that was left is
 saved with its own last drawing. A drawing that is not saved stays in the tab when
 its board is left: Lumen saves it again by itself, shows it when the board is
-opened again, and doesn't call it saved in Settings. A backup, a sync file and the
+opened again, and doesn't call it saved in Settings. If the notes are stored before
+it, Lumen says that a drawing is still waiting. A backup, a sync file and the
 recovery file before a restore hold it, on the screen or left. A reset, a restore
 or the deletion of its note ends it. If two texts of one note are joined, the
 learner is told so once, after both are stored.
@@ -5064,7 +5065,8 @@ in a backup, and ended by a reset, a restore or a deletion. In Chrome,
 the start, in the middle of a visit, and together with the reserve store, at 390
 and 1440 px; and at 1440 px a line undone while its save hangs, a board left
 meanwhile, the board of a note not stored yet, a deletion neither store took,
-two texts of one note, a drawing neither store took (in a backup made over its
+two texts of one note, notes and a drawing stored one after the other, a second
+failure in one visit, a drawing neither store took (in a backup made over its
 board and after leaving it), such a drawing with a sync file, a restore and a
 reset, and a sync file imported right after a failure. `audit:sync` deletes a document while something else is
 changed.
