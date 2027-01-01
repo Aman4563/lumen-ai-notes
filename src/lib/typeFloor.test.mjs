@@ -45,9 +45,7 @@ const least = (size) => {
 };
 
 // Comments go, their line breaks stay, so a finding names its line.
-// On-device Lite's own two are not held to it yet.
-const NOT_YET = ["phone-local-ai-tutor.css", "phone-local-ai.css"];
-const sheets = readdirSync(SRC, { recursive: true }).filter((name) => name.endsWith(".css") && !NOT_YET.includes(name)).sort()
+const sheets = readdirSync(SRC, { recursive: true }).filter((name) => name.endsWith(".css")).sort()
   .map((name) => ({ name, css: readFileSync(new URL(name, SRC), "utf8").replace(/\/\*.*?\*\//gs, (comment) => comment.replace(/[^\n]/g, " ")) }));
 const SIZES = {};
 for (const { css } of sheets) {

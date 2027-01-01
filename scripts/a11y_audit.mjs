@@ -605,8 +605,6 @@ const settle = async (page, label = "page") => {
 // the scripts of a formula and the words in a drawing, which scale with the
 // whole, and what is inert or hidden from a screen reader.
 const SIZED_BY_THE_WHOLE = "math, .katex, .mermaid, .board-canvas";
-// On-device Lite's own stylesheets are not held to it yet.
-const NOT_YET = '[class*="phone-tutor"], [class*="phone-local-ai"]';
 const smallText = (page) => page.evaluate((exempt) => {
   const small = new Map();
   const note = (node, text) => {
@@ -618,7 +616,7 @@ const smallText = (page) => page.evaluate((exempt) => {
   while (texts.nextNode()) note(texts.currentNode.parentElement, texts.currentNode.textContent);
   for (const field of document.querySelectorAll("input, textarea, select")) note(field, field.value || field.placeholder || "");
   return [...small].map(([where, text]) => `${where} “${text}”`);
-}, `${SIZED_BY_THE_WHOLE}, ${NOT_YET}`);
+}, SIZED_BY_THE_WHOLE);
 
 const runAxe = async (page, label) => {
   const small = await smallText(page);

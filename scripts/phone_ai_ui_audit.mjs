@@ -238,6 +238,8 @@ const auditLiteChatFit = async ({ appUrl, fixtureUrl }) => {
       expect(!g.cardDetailsShown, `${name}: the engine card shows its model facts and privacy notes at first open`, g.card);
       expect(g.cardOrder.every((top, index) => index === 0 || top >= g.cardOrder[index - 1] - 4), `${name}: Tab moves back up the engine card`, g.cardOrder);
       expect(!g.sideways, `${name}: the page scrolls sideways`, g.viewport);
+      const cutNames = await page.$$eval(".ai-engine-picker__options strong", (names) => names.filter((node) => node.scrollWidth > node.clientWidth + 1 || node.getBoundingClientRect().right > node.closest("button").getBoundingClientRect().right).map((node) => node.textContent));
+      expect(!cutNames.length, `${name}: the name of a tutor is cut`, cutNames);
       if (!phone) expect(g.page && g.page.overflow <= 1, `${name}: the tutor overflows a fixed-height page`, g.page);
       // On a wide screen Options is with the box, in the page flow.
       if (!phone) await toEnd(page);
@@ -260,9 +262,11 @@ const auditLiteChatFit = async ({ appUrl, fixtureUrl }) => {
               const rect = node.getBoundingClientRect();
               return rect.top < 0 || rect.bottom > innerHeight + 1;
             }).length,
+            spilled: [...panel.querySelectorAll(".tutor-sheet__body > *")].filter((node) => node.scrollHeight > node.clientHeight + 2).map((node) => node.textContent.trim().slice(0, 30)),
           };
         }, !phone), () => null);
         expect(sheet && sheet.labels === "Depth|Answer length" && sheet.web && !sheet.small.length && (options.largeText || !sheet.outside), `${name}: one tap on Options did not show Depth, Answer length and the web fallback in view at full size (44px; a desktop select 40px)`, sheet);
+        expect(sheet && !sheet.spilled.length, `${name}: words in the Options sheet run out of their box, over the next ones`, sheet?.spilled);
         if (sheet) {
           await page.click(".tutor-sheet__done");
           await page.waitForSelector(".tutor-sheet", { hidden: true, timeout: 3_000 }).catch(() => {});
