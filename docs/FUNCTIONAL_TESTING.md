@@ -5093,3 +5093,65 @@ index (`src/lib/homeSummary.js`, with its own test). `audit:visual` looks for
 bare zeros and reads Home with nothing started, one chapter read, a chapter at
 40% and one card; `audit:controls` opens Parts from the list by touch and
 keyboard.
+
+**The tutor opens on what works here.** A first visitor to a copy without an AI
+server was met by the card that says so, one press away from On-device Lite. The
+tutor now opens on On-device Lite there, once the server's address has answered
+that nothing is behind it, and takes along what has been typed, its mode, the
+focus and the cursor. The question moves: it leaves the Mac tutor's draft and
+goes below an unsent one that On-device Lite still keeps for this tab. The tutor
+never writes that choice down: an engine the learner picked stays, Mac local
+with its card included, and so does Mac local after a 500, a 503 or no answer. A
+question longer than On-device Lite's box takes stays where it is.
+`src/lib/tutorEngine.test.mjs` covers the choice;
+`LUMEN_AI_UI_CASES=no-server npm run audit:ai-ui` covers the switch on three
+kinds of hosts, typing while the check runs, and a browser without storage.
+
+The box keeps the learner's own words. An excerpt from "Ask AI" or a prepared
+question that nobody edited makes way for the next one; anything else stays
+above it. Nothing is cut to make room: if both don't fit, the box stays as it is
+and a notice says so. An excerpt too long for the empty box ends at a word, and
+a notice says that too. `src/lib/liteDraft.test.mjs` covers these rules, and the
+cases without a model cover them in the page, after leaving and a reload too.
+
+**A question finds passages without a model.** On-device Lite could not do
+anything before its 710 MB download. Its button now reads "Find in lessons"
+until a model is loaded, also while one downloads: it searches the lessons and
+the learner's own notes on the device and shows up to four passages, word for
+word, the first one open, as the lesson page draws them. A turn of passages has
+none of an answer's controls and never reaches the model as conversation. On 32
+questions, 16 of them not looked at while choosing the order, 85 of the 125
+passages shown fit the question, and the first one did for 26. An index or a
+lesson that can't be loaded is not called "no match": the message offers a
+reload, because a browser keeps a failed download until then, and the question
+is still in the box afterwards, above what was typed since. Ending a search
+never ends a download. With a model the button names what it does ("Make a
+quiz"). A code block longer than a passage is closed at the cut and opened again
+in the next one, so that a long note shows its code as code, also in a list; the
+passages of the built-in lessons stayed the same.
+`src/lib/lessonPassages.test.mjs` covers the choice of passages;
+`src/lib/libraryRetrieval.test.mjs` draws them as the page does and compares
+what is code and what is text with the note; `src/lib/noteLines.test.mjs` does
+so with 2,000 random notes, and times notes of 1 MB;
+`LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui` covers the
+states, the app's own lessons, a blocked index, a note with a script in it, odd
+questions, axe and the sizes at 320, 390 and 1440 px.
+
+**On-device Lite says plainly what it needs.** The panel with the download
+filled a phone's first screen and hid the welcome under the question box; at
+1440×900 it pushed the box off the screen. While a download would be needed, its
+approval and button now sit behind one closed line, "Want written answers,
+quizzes or flashcards? Load a small model (about 710 MB)". Turning the phone
+closes nothing that was opened, and the panel stays the same element, because
+drawing it anew would end a download. It says to stay on the page until the
+download has finished. The mode and the grounding appear once a model is loaded:
+they shape its answers, and finding passages uses neither. Without a scroll a
+first visit shows the welcome at 390×844, and the whole question box as well at
+1440×900 and 1280×720. "Built with Llama" stands in the panel in every state. A
+browser that can't run the model gets a plain note instead of a red alert, with
+the reasons behind "Why not?", and finds passages like any other.
+The note and the badge name what is missing: the browser's support, the device's
+memory or free storage, in that order; only an iPhone or iPad is told to update
+Safari. The card on Mac local promises only what holds in every browser. The
+cases are in `LUMEN_PHONE_AI_UI_CASES=without-model npm run audit:phone-ai-ui`
+and `src/lib/phoneLocalAi.test.mjs`.
