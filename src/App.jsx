@@ -62,7 +62,6 @@ import { createLibrarySearchClient } from "./lib/librarySearchClient.js";
 import { categoryForReviewItem, recordMistake, reinsertRecord, updateMistake } from "./lib/mistakes.js";
 import { masteryByPart, PART_MASTERY_STATES } from "./lib/mastery.js";
 import { curriculumSummary, hasReviewWork, startLabels, studyPulse } from "./lib/homeSummary.js";
-import { useMediaQuery } from "./lib/useMediaQuery.js";
 import { auditsLast, libraryCount, libraryFacets } from "./lib/libraryList.js";
 import { mapCaption, partLabel, partName } from "./lib/partNames.js";
 import { menuLabel, searchKeyHint, shortCount } from "./lib/topBar.js";
@@ -730,8 +729,6 @@ function Dashboard({ profile, allDocuments, onOpen, onLibrary, onNotebook, onRev
 }
 
 function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, sortBy, setSortBy, layout, setLayout, returnTo, setReturnTo, allDocuments, customDocuments, onOpen, onSettingsChange }) {
-  // Up to this width the 23 Parts are one select instead of 23 buttons.
-  const phone = useMediaQuery("(max-width: 740px)");
   const [searchIndex, setSearchIndex] = useState(null);
   const [searchIndexError, setSearchIndexError] = useState("");
   const [workerResults, setWorkerResults] = useState(null);
@@ -898,10 +895,8 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
   };
   const chip = (value, label) => {
     const active = value === null ? !selectedPart : selectedPart === value;
-    return <button key={value} className={active ? "active" : ""} aria-pressed={active} onClick={() => setSelectedPart(value)} type="button">{label}</button>;
+    return <button className={active ? "active" : ""} aria-pressed={active} onClick={() => setSelectedPart(value)} type="button">{label}</button>;
   };
-  // A number alone says nothing to a screen reader: "Part 20 · Reinforcement Learning".
-  const spokenPart = (label) => <>{/^\d/.test(label) && <span className="visually-hidden">Part </span>}{label}</>;
   const chosenPart = parts.some((part) => String(part.number) === selectedPart) ? selectedPart : "";
   const searchAllParts = () => {
     setSelectedPart(null);
@@ -923,7 +918,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
   return (
     <div className="page library-page">
       <header className="page-title">
-        <div><span className="eyebrow">Complete curriculum</span><h1>Your library</h1><p>Search every lecture, formula, method, technology, exercise, and interview prompt.</p></div>
+        <div><span className="eyebrow">All chapters and guides</span><h1>Your library</h1><p>Search every lecture, formula, method, technology, exercise, and interview prompt.</p></div>
         <div className="library-count"><strong>{allDocuments.length}</strong><span>documents</span></div>
       </header>
       <div className="library-search"><Search size={20} aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && normalized && visible.length) commitSearch(normalized); }} onBlur={(event) => { if (normalized && visible.length && !event.relatedTarget?.closest?.(".search-clear")) commitSearch(normalized); }} placeholder="Search lectures, formulas, code…" aria-label="Search library" aria-describedby="library-search-tips" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} />{normalized && !searchIndex && !searchIndexError && <span className="search-index-loading" role="status"><span className="search-index-spinner" aria-hidden="true" /><span className="visually-hidden">Loading full lecture text…</span></span>}{normalized && <button className={savedSearches.includes(normalized) ? "search-save is-active" : "search-save"} onClick={() => onSettingsChange?.({ savedSearches: savedSearches.includes(normalized) ? savedSearches.filter((entry) => entry !== normalized) : [normalized, ...savedSearches].slice(0, 20) })} aria-label={savedSearches.includes(normalized) ? "Remove this saved search" : "Save this search"} aria-pressed={savedSearches.includes(normalized)} type="button"><Star size={16} /></button>}{query && <button className="search-clear" onMouseDown={(event) => event.preventDefault()} onClick={() => setQuery("")} aria-label="Clear search" type="button"><X size={17} /></button>}</div>
@@ -937,9 +932,7 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
         {chip("progress", "In progress")}
         {chip("recent", "Recent")}
         {hasUploads && chip("uploads", "My uploads")}
-        {phone
-          ? <select className={chosenPart ? "ui-select active" : "ui-select"} value={chosenPart} onChange={(event) => setSelectedPart(event.target.value || null)} aria-label="Choose a part"><option value="">Choose a part</option>{parts.map((part) => <option key={part.number} value={part.number}>{partLabel(part.number, part.title)}</option>)}</select>
-          : parts.map((part) => chip(String(part.number), spokenPart(partLabel(part.number, part.title))))}
+        <select className={chosenPart ? "ui-select active" : "ui-select"} value={chosenPart} onChange={(event) => setSelectedPart(event.target.value || null)} aria-label="Choose a part"><option value="">Choose a part</option>{parts.map((part) => <option key={part.number} value={part.number}>{partLabel(part.number, part.title)}</option>)}</select>
       </div>
       <div className="library-results-toolbar"><div className="library-results-meta"><span>{countLabel}</span>{normalized && <span>for “{query}”</span>}{capped && <span className="library-results-cap">· add a word or a Part filter to narrow</span>}{normalized && selectedPart && visible.length > 0 && <button className="text-button" onClick={searchAllParts} type="button">Search all parts</button>}</div><div className="library-view-controls"><label><span>Sort</span><select className="ui-select ui-select--sm" value={normalized || sortBy !== "curriculum" ? sortBy : "smart"} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort library results"><option value="smart">{normalized ? "Relevance" : "Curriculum order"}</option>{normalized && <option value="curriculum">Curriculum order</option>}<option value="recent">Recently opened</option><option value="progress">Most progress</option><option value="shortest">Shortest first</option><option value="title">Title A–Z</option></select></label><div role="group" aria-label="Library layout"><button className={layout === "grid" ? "active" : ""} aria-pressed={layout === "grid"} onClick={() => setLayout("grid")} aria-label="Grid layout" type="button"><LayoutGrid size={17} /></button><button className={layout === "list" ? "active" : ""} aria-pressed={layout === "list"} onClick={() => setLayout("list")} aria-label="List layout" type="button"><List size={18} /></button></div></div></div>
       <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
@@ -947,7 +940,8 @@ function LibraryView({ profile, query, setQuery, selectedPart, setSelectedPart, 
       {normalized && visible.length > 0 && !selectedPart && (() => {
         const facets = libraryFacets(visible, parts);
         if (facets.length < 2) return null;
-        return <div className="library-facets" role="group" aria-label="Results by Part">{facets.map(({ filter, label, count }) => <button key={filter} onClick={() => setSelectedPart(filter)} type="button">{spokenPart(label)} <strong>{count}</strong><span className="visually-hidden"> {count === 1 ? "result" : "results"}</span></button>)}</div>;
+        // A number alone says nothing to a screen reader: "Part 20 · Reinforcement Learning".
+        return <div className="library-facets" role="group" aria-label="Results by Part">{facets.map(({ filter, label, count }) => <button key={filter} onClick={() => setSelectedPart(filter)} type="button">{/^\d/.test(label) && <span className="visually-hidden">Part </span>}{label} <strong>{count}</strong><span className="visually-hidden"> {count === 1 ? "result" : "results"}</span></button>)}</div>;
       })()}
       <div className={layout === "list" ? "document-grid list-layout" : "document-grid"}>
         {visible.map((doc) => <DocumentCard key={doc.id} doc={doc} profile={profile} onOpen={openResult} compact={layout === "list"} />)}

@@ -1,7 +1,7 @@
 # Lumen AI Notes — iPhone app guide
 
 Lumen is an iPhone-first Progressive Web App (PWA) built around this repository's
-complete AI/ML curriculum. It can be installed from Safari and opens full-screen
+AI/ML curriculum. It can be installed from Safari and opens full-screen
 like an ordinary app. No account or server-side database is required.
 
 ## What is included

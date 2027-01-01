@@ -8,6 +8,7 @@ import bodies from "../src/generated/content-search.json" with { type: "json" };
 import { createReviewItem } from "../src/lib/review.js";
 import { searchDocuments } from "../src/lib/search.js";
 import { settled, waitForTheme } from "./audit_waits.mjs";
+import { clippedValueProblems, selectValueFit } from "./select_contract.mjs";
 
 // How someone finds the way: what the first screen says and where each of its
 // buttons leads, for a first visit and for a learner with progress.
@@ -219,11 +220,11 @@ const openLibraryAt = async (page) => {
   await page.evaluate(() => { location.hash = "#/library"; });
   await page.waitForSelector(".library-page .document-card");
 };
-const choosePart = async (page, number) => {
-  if (await page.$(PART_SELECT)) await page.select(PART_SELECT, String(number));
-  else await pressNamed(page, ".filter-row button", `Part ${number} · ${nameOf(partPages[number - 1])}`);
-};
-const chosenPart = (page) => page.$eval(".filter-row", (row) => row.querySelector("select")?.value || row.querySelector('[aria-pressed="true"]')?.textContent.match(/Part (\d+)/)?.[1] || "none");
+const choosePart = (page, number) => page.select(PART_SELECT, String(number));
+const chosenPart = (page) => page.$eval(PART_SELECT, (select) => select.value || "none");
+// What the row of filters says is chosen: the select's own words and the pressed button.
+const chosenFilter = (page) => page.$eval(".filter-row", (row) => `${row.querySelector("select")?.selectedOptions[0].textContent ?? "no select"}, ${row.querySelector('[aria-pressed="true"]')?.textContent ?? "no button"} pressed`);
+const nothingChosen = "Choose a part, All pressed";
 const search = async (page, query) => {
   await page.$eval(FIELD, (field) => { field.focus(); field.select(); });
   await page.keyboard.type(query);
@@ -259,17 +260,15 @@ const libraryChecks = async (width) => {
   await visit(at, width, null, async (page) => {
     await openLibraryAt(page);
     await countSays(page, wholeLibrary, `${at}: the count`);
+    same((await textOf(page, ".library-page .eyebrow")).toLowerCase(), "all chapters and guides", `${at}: the words above the title`);
     const list = await page.$$eval(".document-card strong", (titles) => titles.map((title) => title.textContent));
     const audits = contentIndex.filter((doc) => /coverage-audit/.test(doc.id)).map((doc) => doc.title);
     assert(list.length === contentIndex.length && audits.length === 2 && list.slice(-2).every((title) => audits.includes(title)), `${at}: the two audits do not stand last (${list.slice(-2).join(" | ")})`);
-    if (width <= 740) {
-      const options = await page.$$eval(`${PART_SELECT} option`, (nodes) => nodes.map((node) => node.textContent));
-      same(options.join(" | "), ["Choose a part", ...partPages.map((doc) => `${doc.partNumber} · ${nameOf(doc)}`)].join(" | "), `${at}: the Parts to choose from`);
-    } else {
-      const names = await page.$$eval(".filter-row button", (nodes) => nodes.map((node) => node.textContent).filter((name) => /\d/.test(name)));
-      same(names.join(" | "), partPages.map((doc) => `Part ${doc.partNumber} · ${nameOf(doc)}`).join(" | "), `${at}: the Part filters`);
-    }
-    const low = await page.$$eval(".filter-row :is(button, select)", (nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 44).map((node) => node.textContent.slice(0, 20)));
+    const options = await page.$$eval(`${PART_SELECT} option`, (nodes) => nodes.map((node) => node.textContent));
+    same(options.join(" | "), ["Choose a part", ...partPages.map((doc) => `${doc.partNumber} · ${nameOf(doc)}`)].join(" | "), `${at}: the Parts to choose from`);
+    // With a mouse the select has the one height of every select in the app
+    // (control_audit.mjs holds it to that); a finger gets 44px for it too.
+    const low = await page.$$eval(width <= 740 ? ".filter-row :is(button, select)" : ".filter-row button", (nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 44).map((node) => node.textContent.slice(0, 20)));
     assert(low.length === 0, `${at}: filters under 44px: ${low.join(", ")}`);
     await readableSize(page, at, [".filter-row button", ".library-results-meta"]);
     await noSidewaysScroll(page, at);
@@ -281,6 +280,34 @@ const libraryChecks = async (width) => {
     }
     await openNavigation(page, "Library");
     await countSays(page, wholeLibrary, `${at}: a Part opened from the menu must not filter the library; the count`);
+  });
+
+  await visit(`${at}, a chosen Part`, width, null, async (page) => {
+    await openLibraryAt(page);
+    same(await chosenFilter(page), nothingChosen, `${at}: the filters of a first visit`);
+    // The chosen Part stands out as a pressed button does, its arrow included.
+    const look = (selector) => page.$eval(selector, (node) => {
+      const { color, backgroundColor, borderTopColor, backgroundImage, appearance } = getComputedStyle(node);
+      const arrow = appearance === "base-select" ? getComputedStyle(node, "::picker-icon").backgroundImage : backgroundImage;
+      return { colors: [color, backgroundColor, borderTopColor].join(" / "), arrow: !node.matches("select") || arrow.includes(color) };
+    });
+    for (const theme of ["paper", "dark"]) {
+      await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+      await pressNamed(page, ".filter-row button", "All");
+      await settled(page, `${at} in ${theme}`);
+      const pressed = await look('.filter-row [aria-pressed="true"]');
+      await choosePart(page, 23);
+      await countSays(page, `${contentIndex.filter((doc) => doc.partNumber === 23).length} documents ${inPart(23)}`, `${at}, ${theme}: the count of Part 23`);
+      same(await chosenFilter(page), `23 · ${nameOf(partPages[22])}, no button pressed`, `${at}, ${theme}: the filters with Part 23 chosen`);
+      await settled(page, `${at} in ${theme} with a Part chosen`);
+      const chosen = await look(PART_SELECT);
+      same(chosen.colors, pressed.colors, `${at}, ${theme}: text, fill and edge of the chosen Part, beside those of a pressed button`);
+      assert(chosen.arrow, `${at}, ${theme}: the arrow of the chosen Part has another colour than its name`);
+    }
+    await accessible(page, `${at} with Part 23 chosen`);
+    await pressNamed(page, ".filter-row button", "All");
+    await countSays(page, wholeLibrary, `${at}: the count after “All”`);
+    same(await chosenFilter(page), nothingChosen, `${at}: the filters after “All”`);
   });
 
   await visit(`${at}, a filter and the doors`, width, null, async (page) => {
@@ -324,6 +351,7 @@ const libraryChecks = async (width) => {
     await pressNamed(page, ".library-results-toolbar button", "Search all parts");
     await countSays(page, results(found(QUERY).length), `${at}: the count after “Search all parts”`);
     same(await page.evaluate(() => document.activeElement?.textContent), "All", `${at}: the focus after “Search all parts”`);
+    same(await chosenFilter(page), nothingChosen, `${at}: the filters after “Search all parts”`);
 
     const facets = await page.$$eval(".library-facets button", (nodes) => nodes.map((node) => ({ name: node.textContent.replace(/\s+/g, " ").trim(), label: node.getAttribute("aria-label"), count: Number(node.querySelector("strong").textContent) })));
     same(facets.reduce((sum, facet) => sum + facet.count, 0), found(QUERY).length, `${at}: the sum of the numbers under the search`);
@@ -412,6 +440,25 @@ const libraryChecks = async (width) => {
     await countSays(page, results(found(QUERY).length + 2), `${at}: the count of a search that finds own documents`);
     await pressNamed(page, ".library-facets button", "My uploads 2 results");
     await countSays(page, "2 results in your uploads", `${at}: the count of own documents`);
+  });
+};
+
+// The library opens on documents, not on a screen of filters.
+const firstScreenChecks = async ([width, height]) => {
+  const at = `Library at ${width} x ${height}px`;
+  await visit(at, width, null, async (page) => {
+    await page.setViewport({ width, height, deviceScaleFactor: 1 });
+    await openLibraryAt(page);
+    await settled(page, at);
+    const screen = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll(".document-card")].map((card) => card.getBoundingClientRect());
+      const bar = document.querySelector(".bottom-nav");
+      return { rowEnds: Math.round(Math.max(...cards.filter((card) => Math.abs(card.top - cards[0].top) < 2).map((card) => card.bottom))), screenEnds: Math.round(bar?.checkVisibility() ? bar.getBoundingClientRect().top : innerHeight), filters: Math.round(document.querySelector(".filter-row").getBoundingClientRect().height) };
+    });
+    assert(screen.rowEnds <= screen.screenEnds, `${at}: the first row of documents ends at ${screen.rowEnds}px, the screen at ${screen.screenEnds}px; the filters take ${screen.filters}px`);
+    // The longest name reads in full.
+    await choosePart(page, 23);
+    for (const problem of clippedValueProblems(await selectValueFit(page, PART_SELECT))) assert(false, `${at}: the chosen Part is cut: ${problem}`);
   });
 };
 
@@ -533,6 +580,7 @@ try {
     await libraryChecks(width);
     await doorChecks(width);
   }
+  for (const screen of [[1440, 900], [768, 1024]]) await firstScreenChecks(screen);
 } finally {
   await browser.close();
   await rm(profileDirectory, { recursive: true, force: true });

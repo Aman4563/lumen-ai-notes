@@ -1454,8 +1454,7 @@ try {
   assert.ok(facet, "no facet chip was on the page to click");
   assert.match(facet.label, /^Part \d+ · \S.* \d+ results?$/, `facet chips must show a part, its name and its count, saw “${facet.label}”`);
   const active = await pollValue(
-    // On a phone the Parts are the options of one select.
-    () => page.$eval(".filter-row", (row) => row.querySelector("select.active")?.selectedOptions[0].textContent ?? row.querySelector("button.active")?.textContent ?? "no active filter"),
+    () => page.$eval(".filter-row select", (select) => (select.value ? select.selectedOptions[0].textContent : "no Part")),
     (text) => text === facet.part,
     { timeout: 5_000 },
   );

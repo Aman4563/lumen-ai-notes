@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { headroomLines, measureBuild } from "./bundle_budget.mjs";
+import { curriculumSummary } from "../src/lib/homeSummary.js";
 
 const root = resolve(import.meta.dirname, "..");
 // LUMEN_DIST audits another build directory (for example an older release).
@@ -64,10 +65,18 @@ if (exists(SHARE_PICTURE)) {
   const picture = readFileSync(resolve(dist, SHARE_PICTURE));
   assert(picture.length <= 200_000, `the shared picture is larger than 200 KB (${picture.length} bytes)`);
   // A JPEG names its size in the frame header, after segments that name their length.
+  // One of them, a comment, says how many chapters the picture shows.
   let at = 2;
-  while (at + 9 < picture.length && ![0xc0, 0xc1, 0xc2].includes(picture[at + 1])) at += 2 + picture.readUInt16BE(at + 2);
+  let shown = "no number of";
+  while (at + 9 < picture.length && ![0xc0, 0xc1, 0xc2].includes(picture[at + 1])) {
+    const end = at + 2 + picture.readUInt16BE(at + 2);
+    if (picture[at + 1] === 0xfe) shown = picture.toString("latin1", at + 4, end).match(/^(\d+) chapters$/)?.[1] || shown;
+    at = end;
+  }
   const size = picture.readUInt16BE(0) === 0xffd8 && at + 9 < picture.length ? `${picture.readUInt16BE(at + 7)} x ${picture.readUInt16BE(at + 5)}` : "no JPEG";
   assert(size === "1200 x 630", `the shared picture is ${size}, not 1200 x 630`);
+  const { chapters } = curriculumSummary(JSON.parse(readFileSync(resolve(root, "src/generated/content-index.json"), "utf8")));
+  assert(shown === String(chapters), `the shared picture shows ${shown} chapters and the course has ${chapters}; make it again with “npm run share:picture”, which photographs the top of Home`);
 }
 assert(index.includes("script-src 'self'"), "production CSP must retain a same-origin script boundary");
 assert(!index.includes("'unsafe-eval'"), "production CSP must not enable general script unsafe-eval");
