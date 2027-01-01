@@ -252,13 +252,15 @@ const runCase = async (label, { install, viewport, browserInstance = browser }, 
     // Each route is a real document load, so every route is also an entry
     // point. A goto that changes only the hash stays in the same document, so
     // the page leaves through about:blank, and a marker proves it did.
-    const open = async (hash, ready) => {
+    // `arrived` runs in the new document before anything is expected of it.
+    const open = async (hash, ready, arrived = async () => {}) => {
       stats.routes += 1;
       await page.evaluate(() => { window.__lumenAuditEarlierDocument = true; }).catch(() => {});
       await page.goto("about:blank", { timeout: 30_000 });
       await page.goto(`${baseUrl}/${hash}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
       assert.equal(await page.evaluate(() => window.__lumenAuditEarlierDocument === true), false, `${hash} did not load as a new document`);
       stats.loads += 1;
+      await arrived();
       await page.waitForFunction((selector, crash) => document.querySelector(selector) || document.querySelector(crash), { timeout: 20_000 }, ready, CRASH_SELECTOR)
         .catch(() => assert.fail(`${hash} never showed ${ready}`));
       await assertRendered(hash);
@@ -1029,19 +1031,19 @@ const NOTE_FIELD = ".personal-note-panel textarea";
 const WIDE = { width: 1440, height: 900, deviceScaleFactor: 1 };
 const NARROW = { width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
 
-// `window.__lumenAudit.database` and `.reserve` say whether each store works;
-// sessionStorage carries the first across a reload. A failing database refuses
-// to open and aborts every transaction; one that "hangs" takes every write and
-// never answers. `keeps` names a record whose deletion is undone, `refuses` one
-// that is never stored, and with `reads` "hang" no read is answered. `slow` is
-// how many milliseconds the next write takes, and `stored` holds each record as
-// the last finished write left it: a read would wait for the writes before it.
-// The audit
-// itself reads and writes through the browser's own functions, whatever the
-// page is told.
+// `window.__lumenAudit.database` and `.reserve` say whether each store works. In
+// a new document both do: `openWithoutDatabase` is the way to a page that starts
+// with a failing one. A failing database refuses to open and aborts every
+// transaction; one that "hangs" takes every write and never answers. `keeps`
+// names a record whose deletion is undone, `refuses` one that is never stored,
+// and with `reads` "hang" no read is answered. `slow` is how many milliseconds
+// the next write takes, and `stored` holds each record as the last finished
+// write left it: a read would wait for the writes before it. The audit itself
+// reads and writes through the browser's own functions, whatever the page is
+// told.
 const installDatabaseFailure = () => {
   if (location.protocol === "about:") return; // the blank page between two routes has no storage
-  const audit = { database: sessionStorage.getItem("lumen-audit-database") || "works", reserve: "works", keeps: "", refuses: "", reads: "work", slow: 0, stored: {}, hung: 0, open: IDBFactory.prototype.open, transaction: IDBDatabase.prototype.transaction };
+  const audit = { database: "works", reserve: "works", keeps: "", refuses: "", reads: "work", slow: 0, stored: {}, hung: 0, open: IDBFactory.prototype.open, transaction: IDBDatabase.prototype.transaction };
   window.__lumenAudit = audit;
   IDBFactory.prototype.open = function open(name, ...rest) {
     if (audit.database === "fails" && name === "lumen-ai-notes") throw new DOMException("Internal error opening backing store for indexedDB.open.", "UnknownError");
@@ -1084,8 +1086,19 @@ const installDatabaseFailure = () => {
 };
 const databaseWorks = (page, works, reserveWorks = true) => page.evaluate((database, reserve) => {
   Object.assign(window.__lumenAudit, { database, reserve });
-  sessionStorage.setItem("lumen-audit-database", database);
 }, works ? "works" : "fails", reserveWorks ? "works" : "fails");
+// The browser itself carries the failure to the new document: what a slow page
+// writes to sessionStorage just before it is left can be lost.
+const openWithoutDatabase = async (page, open, hash, ready) => {
+  const { identifier } = await page.evaluateOnNewDocument(() => { if (window.__lumenAudit) window.__lumenAudit.database = "fails"; });
+  try {
+    await open(hash, ready, async () => {
+      assert.equal(await page.evaluate(() => window.__lumenAudit?.database), "fails", "the test's database failure did not reach the new page");
+    });
+  } finally {
+    await page.removeScriptToEvaluateOnNewDocument(identifier);
+  }
+};
 
 // Reads every stored record, after writing `records` if there are any.
 const storedRecords = (page, records = null) => page.evaluate((writes) => new Promise((resolve, reject) => {
@@ -1189,7 +1202,7 @@ const unreadableStartFlows = async ({ page, open }) => {
   const work = await storeWork(page, open);
   const before = await storedRecords(page);
   await databaseWorks(page, false);
-  await open(`#/read/${encodeURIComponent(LECTURE)}`, ".read-failure");
+  await openWithoutDatabase(page, open, `#/read/${encodeURIComponent(LECTURE)}`, ".read-failure");
   assert.equal(await page.$eval(".read-failure h1", (heading) => heading.textContent), UNREADABLE);
   assert.ok((await page.$eval(".read-failure", (node) => node.textContent)).includes("If this stays, close every Lumen tab and restart the browser."), "the screen did not say what to do if it stays");
   assert.equal(await page.$(".app-shell"), null, "an empty workspace stood behind the message");
@@ -1613,7 +1626,6 @@ const drawingAndResetFlows = async ({ page, open }) => {
     page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 20_000 }),
     page.evaluate(() => {
       Object.assign(window.__lumenAudit, { database: "works", reserve: "works" });
-      sessionStorage.setItem("lumen-audit-database", "works");
       [...document.querySelectorAll(".settings-drawer .danger-zone button")].at(-1).click();
     }),
   ]);
