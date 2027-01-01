@@ -283,8 +283,8 @@ npm run check           # curriculum checks; unit, scale, storage, backup and
 npm run check:browser   # browser suites in Chrome against an isolated server
 ```
 
-`npm run check:release` runs both. The checks also need Ruby for the
-curriculum audit, and the browser suites need Google Chrome (or
+`npm run check:release` runs both. The checks also need Ruby and Python 3 for
+the curriculum audit, and the browser suites need Google Chrome (or
 `CHROME_PATH`). See the [contributing guide](.github/CONTRIBUTING.md) for setup, the release
 gate and the constraints every change must respect, and
 [docs/README.md](docs/README.md) for the guides and design notes.
