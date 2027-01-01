@@ -162,8 +162,54 @@ try {
   assert.ok(idle.syncMeta.revision - settledRevision <= 1, `two idle reader tabs kept rewriting the profile (${idle.syncMeta.revision - settledRevision} revisions in 3s)`);
   assert.deepEqual(idle.recent.slice(0, 2), [lectureB, lectureA], "the most recently opened lecture must lead Recent");
 
+  // Something is changed in tab A while its deletion of a document is being
+  // stored, after another tab saved a note tab A has not heard of. Tab A's next
+  // save must not take that note for deleted.
+  await pageA.setViewport({ width: 1280, height: 800 });
+  await pageA.bringToFront();
+  await pageA.evaluate(() => { location.hash = "#/notebook"; });
+  await pageA.waitForSelector('button[aria-label="Delete Concurrent note from tab A"]', { timeout: 15_000 });
+  pageA.on("dialog", (dialog) => dialog.accept().catch(() => {}));
+  await pageA.evaluate((noteDocument) => new Promise((resolve, reject) => {
+    const request = indexedDB.open("lumen-ai-notes", 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const transaction = request.result.transaction("study-data", "readwrite");
+      const store = transaction.objectStore("study-data");
+      store.get("profile").onsuccess = ({ target: { result: profile } }) => store.put({
+        ...profile,
+        personalNotes: { ...profile.personalNotes, [noteDocument]: "Saved in another tab." },
+        syncMeta: { ...profile.syncMeta, revision: profile.syncMeta.revision + 1, writerId: "another-tab" },
+      }, "profile");
+      transaction.oncomplete = () => { request.result.close(); resolve(); };
+      transaction.onabort = () => reject(transaction.error);
+    };
+  }), lectureB);
+  await pageA.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function firstPutOfTheDeletion(value, key) {
+      if (key === "profile" && !value.customDocuments.some((document) => document.title === "Concurrent note from tab A")) {
+        IDBObjectStore.prototype.put = put;
+        document.querySelector('button[aria-label="Duplicate Concurrent note from tab B"]').click();
+      }
+      return put.call(this, value, key);
+    };
+    document.querySelector('button[aria-label="Delete Concurrent note from tab A"]').click();
+  });
+  const titlesOf = (profile) => profile.customDocuments.map((document) => document.title).sort();
+  const afterDeletion = ["Concurrent note from tab B", "Concurrent note from tab B copy"];
+  const rebased = await pollValue(() => readProfile(pageA), (profile) => JSON.stringify(titlesOf(profile)) === JSON.stringify(afterDeletion));
+  assert.deepEqual(titlesOf(rebased), afterDeletion, "the deletion and the copy made meanwhile were not both stored");
+  assert.equal(rebased.personalNotes[lectureB], "Saved in another tab.", "deleting a document while something else changed removed a note another tab had saved");
+  await pageA.reload({ waitUntil: "domcontentloaded" });
+  await pageA.waitForSelector('button[aria-label="Delete Concurrent note from tab B copy"]', { timeout: 15_000 });
+  const reopened = await readProfile(pageA);
+  assert.deepEqual(titlesOf(reopened), afterDeletion, "after a reload the deletion and the copy were not both there");
+  assert.equal(reopened.personalNotes[lectureB], "Saved in another tab.", "after a reload the other tab's note was gone");
+  assert.ok(await pageA.$$eval(".note-card p", (notes) => notes.some((note) => note.textContent === "Saved in another tab.")), "after a reload the Notebook did not show the other tab's note");
+
   assert.deepEqual(errors, [], `runtime errors: ${errors.join(" | ")}`);
-  console.log("Cross-tab audit passed: simultaneous unique notes were atomically merged, broadcast, and durable after two-tab reload; background settings updates preserve an open mobile menu; two idle reader tabs leave Recent settled.");
+  console.log("Cross-tab audit passed: simultaneous unique notes were atomically merged, broadcast, and durable after two-tab reload; background settings updates preserve an open mobile menu; two idle reader tabs leave Recent settled; a document deleted while something else changes leaves another tab's note in place.");
 } finally {
   await browser?.close();
   await rm(profileDirectory, { recursive: true, force: true });

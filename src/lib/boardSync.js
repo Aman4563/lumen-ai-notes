@@ -1,4 +1,4 @@
-import { normalizeBoardDocument } from "./db.js";
+import { normalizeBoardDocument, registerRecordMerge } from "./db.js";
 
 export const BOARD_SYNC_CHANNEL = "lumen-board-sync-v1";
 export const BOARD_SYNC_SIGNAL_KEY = "lumen-board-sync-signal-v1";
@@ -312,3 +312,6 @@ export const mergeBoardVersions = (baseValue, localValue, remoteValue, options =
   });
   return { board, conflicts };
 };
+
+// db.js joins work that waited for the database with what is stored now.
+registerRecordMerge("board", (waiting, stored, options) => mergeBoardVersions(null, waiting, stored, options).board);
