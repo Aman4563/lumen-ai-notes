@@ -1121,6 +1121,11 @@ try {
   await issue97Case("the Next card with the player visible", {}, async (casePage) => {
     await openLecture(casePage);
     await startFullLecture(casePage);
+    // Whoever gets to this card has read the lecture. "Done" in the reader
+    // toolbar can make the toolbar taller, so wait until it is there.
+    await casePage.$eval(".reader-scroll", (node) => { node.scrollTop = node.scrollHeight; });
+    await casePage.waitForFunction(() => document.querySelector(".reader-crumb strong")?.textContent === "Done", { timeout: 10_000 })
+      .catch(() => assert.fail("the end of the lecture did not mark it as done"));
     const nextCardHit = () => casePage.evaluate(async () => {
       const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const scroller = document.querySelector(".reader-scroll");
