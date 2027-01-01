@@ -7685,7 +7685,8 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 
 @media (max-width: 740px) {
   .clipping-grid { grid-template-columns: 1fr; }
-  .notebook-summary { grid-template-columns: 1fr 1fr; }
+  /* Two tiles in a row, or one where large text leaves no room for their words. */
+  .notebook-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(5rem, 50% - 8px)), 1fr)); }
 
   .create-note-dialog {
     top: auto;
