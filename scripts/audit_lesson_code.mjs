@@ -14,9 +14,9 @@
  * too, although nothing calculates them. A section listed with two programs
  * takes the numbers of both.
  *
- * A calculation with +, −, ·, / and ln, such as "−ln 0.5 + 1 = 1.693", must also
- * be right, up to rounding. One with e, another function or a list is not
- * calculated again.
+ * A calculation with +, −, ·, ×, / and ln, such as "−ln 0.5 + 1 = 1.693", must also
+ * be right, up to rounding. A line that ends in one of these signs or "=" goes on in
+ * the next. One with e, another function or a list is not calculated again.
  *
  * It can't notice a number replaced by another one that counts as well, unless
  * a calculation becomes wrong by it.
@@ -30,7 +30,7 @@ import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const LESSONS = [
+export const LESSONS = [
   {
     file: "notes/part-07-deep-learning/01-neural-networks-and-backprop.md",
     programs: [
@@ -63,6 +63,7 @@ const LESSONS = [
           "Many layers: slopes that vanish or explode",
           "A whole batch with matrices",
           "Check your understanding",
+          "Reference",
         ],
       },
       { beside: "backprop_lesson_starts.py", sections: ["Random start numbers", "When your network is stuck"] },
@@ -132,10 +133,10 @@ const proseOf = (section) => section
 const valueOf = (written, before, after) => {
   const text = written.replace(/\s\($/u, " "); // a bracket such as "= 0.974. (In Python"
   const sum = text.trim().replace(/[.,]+$/u, "").replace(/(?<=\d),(?=\d{3}(?!\d))/gu, "");
-  const isPart = /^(?:[+·/]|− )|[+−·/]$/u.test(sum) || /(?:log|exp|sin|cos|√)\s*$/u.test(before)
+  const isPart = /^(?:[+·×/]|− )|[+−·×/]$/u.test(sum) || /(?:log|exp|sin|cos|√)\s*$/u.test(before)
     || (/^\S/u.test(text) && /\S$/u.test(before)) || (/\S$/u.test(text) && /^\S/u.test(after));
-  if (isPart || !/^[\d.()+−·/ ]*\d[\d.()+−·/ ]*$/u.test(sum.replaceAll("ln", ""))) return null;
-  const code = sum.replaceAll("−", "-").replaceAll("·", "*").replace(/ln\s*([\d.]+)/gu, "ln($1)").replaceAll("ln", "Math.log");
+  if (isPart || !/^[\d.()+−·×/ ]*\d[\d.()+−·×/ ]*$/u.test(sum.replaceAll("ln", ""))) return null;
+  const code = sum.replaceAll("−", "-").replace(/[·×]/gu, "*").replace(/ln\s*([\d.]+)/gu, "ln($1)").replaceAll("ln", "Math.log");
   try {
     return Function(`return ${code}`)();
   } catch {
@@ -143,11 +144,14 @@ const valueOf = (written, before, after) => {
   }
 };
 
+/** Lines that end in an operator or "=" joined with the next, which goes on with the calculation. */
+const joined = (prose) => prose.replace(/([+−·×/=])[ \t]*\n(?:>[ \t]*)?/gu, "$1 ");
+
 /** Calculations whose two sides differ by more than rounded numbers explain. */
-const wrongCalculations = (prose) => prose.split("\n").flatMap((line) => line.split("=").flatMap((left, index, sides) => {
+const wrongCalculations = (prose) => joined(prose).split("\n").flatMap((line) => line.split("=").flatMap((left, index, sides) => {
   if (index + 1 === sides.length) return [];
-  const [leftSum] = left.match(/(?:[\d.,()+−·/ ]|(?<!\p{L})ln(?!\p{L}))*$/u);
-  const [rightSum] = sides[index + 1].match(/^(?:[\d.,()+−·/ ]|ln(?!\p{L}))*/u);
+  const [leftSum] = left.match(/(?:[\d.,()+−·×/ ]|(?<!\p{L})ln(?!\p{L}))*$/u);
+  const [rightSum] = sides[index + 1].match(/^(?:[\d.,()+−·×/ ]|ln(?!\p{L}))*/u);
   const a = valueOf(leftSum, left.slice(0, left.length - leftSum.length), "");
   const b = valueOf(rightSum, "", sides[index + 1].slice(rightSum.length));
   if (a === null || b === null || Math.abs(a - b) <= 0.002 * Math.max(1, Math.abs(a), Math.abs(b))) return [];

@@ -2,7 +2,8 @@
 # audit_lesson_code.mjs runs this and compares the lesson with what it prints.
 # It is written differently from the lesson's programs on purpose: the slopes of sections 5,
 # 7, 13 and 14 come from nudging here, and only learn() uses the chain rule.
-from math import exp, log, prod
+from math import exp, log, prod, tanh
+from struct import calcsize
 
 CASES = [([0, 0], 0), ([0, 1], 1), ([1, 0], 1), ([1, 1], 0)]
 
@@ -114,7 +115,7 @@ for x, y in CASES:
     show("switches, before, after", [*x, forward(*START, x)[2], forward(*after, x)[2]])
 
 # Section 8: the average loss after 50 rounds with other learning rates, and how it jumps with 2.
-for rate in 0.01, 0.1, 1:
+for rate in 0.01, 0.1, 0.5, 1:
     show_loss(f"rate {rate}", *learn(*START, 50, rate))
 for rounds in 0, 1, 2:
     show_loss(f"rate 2, rounds {rounds}", *learn(*START, rounds, 2))
@@ -151,6 +152,7 @@ def cost_of_ignoring(share):
 show("always 0.5", [cost_of_ignoring(0.5)], digits=2)
 show("10% yes", [-0.1, 0.1, 0.9, cost_of_ignoring(0.1)])
 show("rounded", [cost_of_ignoring(0.1)], digits=2)
+print("percent", *(round(100 * share) for share in (0.1, 1 - 0.1)))
 
 # Section 12: the part of a slope that is left after some layers of one neuron each. The factor
 # of each layer comes from nudging its input.
@@ -211,3 +213,7 @@ show("cost of ignoring the inputs", [cost_of_ignoring(0.25)])
 show("rounded", [cost_of_ignoring(0.25)], digits=2)
 for shape in (32, 10), (4, 10), (32, 4):
     print("shape", shape)
+
+# Section 14: the slope of tanh. Section 15: the bits of a number in Python.
+assert all(abs(slope - (1 - tanh(z) ** 2)) < 1e-6 for z, slope in factors(tanh, 3))
+print("bits", 8 * calcsize("d"))

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { lessonProblems } from "./audit_lesson_code.mjs";
+import { LESSONS, lessonProblems } from "./audit_lesson_code.mjs";
 
 // A lesson in small: one program, its output, and a section that repeats it.
 const LESSON = `# A lesson
@@ -130,6 +130,22 @@ test("a wrong natural logarithm is reported, although the program prints that nu
   assert.match(says("The loss is −ln 0.1 = 0.693. (In Python, ln is `math.log`.)"), /Another subject.*−ln 0\.1 = 0\.693/u);
 });
 
+test("a calculation that goes on in the next line is read as one", () => {
+  const program = { text: "print(0.5, 0.3, 2, -2, 0.1, -0.05, 0.05)", sections: ["Another subject"] };
+  const says = (text) => problemsOf(changed("Nobody computed 77 here.", text), { programs: [halve, program] });
+  for (const right of ["> 0.5 · 0.3 +  \n> (−2) · 0.1 = −0.05", "> 0.5 · 0.3 − 2 · 0.1 =  \n> −0.05", "So 0.5 · 0.3 +\n(−2) · 0.1 = −0.05."]) {
+    assert.equal(says(right), "", right);
+  }
+  assert.match(says("> 0.5 · 0.3 +  \n> (−2) · 0.1 = 0.05"), /Another subject.*0\.5 · 0\.3 \+ \(−2\) · 0\.1 = 0\.05/u);
+});
+
+test("a calculation with × is read like one with ·", () => {
+  const program = { text: "print(2, 3, 4, 5, 6)", sections: ["Another subject"] };
+  const says = (text) => problemsOf(changed("Nobody computed 77 here.", text), { programs: [halve, program] });
+  for (const right of ["So 2 × 3 = 6.", "So 6 = 2 × 3.", "So n × 2 = 6."]) assert.equal(says(right), "", right);
+  assert.match(says("So 2 × 3 = 5."), /Another subject.*2 × 3 = 5/u);
+});
+
 test("the numbers on the arrows of a diagram count as well", () => {
   const diagram = (number) => changed("Nobody computed 77 here.", `\`\`\`mermaid\nflowchart LR\n    X1["switch 1"] -->|"${number}"| H2["sum"]\n\`\`\``);
   const program = { text: "print(1, -0.622)", sections: ["Another subject"] };
@@ -197,6 +213,16 @@ test("other start numbers in backprop_lesson_numbers.py no longer fit the backpr
   assert.notEqual(other, text);
   assert.doesNotMatch(numbers(text), /0\.933/u);
   assert.match(numbers(other), /One step of learning.*0, 1, 0\.622, 0\.933/u);
+});
+
+test("a number changed in the reference section of the backpropagation lesson is reported", () => {
+  const { file, programs } = LESSONS.find(({ file: name }) => name.includes("backprop"));
+  const { sections } = programs.find(({ beside }) => beside === "backprop_lesson_numbers.py");
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const source = read(`../${file}`);
+  const other = source.replace("at most 0.25", "at most 0.35");
+  assert.notEqual(other, source);
+  assert.match(lessonProblems(other, { programs: [{ text: read("backprop_lesson_numbers.py"), sections }] }).join("\n"), /“Reference” says 0\.35/u);
 });
 
 /** What a program prints after the given changes, each of which must find its text once. */
