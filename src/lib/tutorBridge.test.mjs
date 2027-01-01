@@ -76,11 +76,14 @@ test("a lecture opens as one Explain question that names it", () => {
 });
 
 test("a lecture's question counts as prepared only while nobody has changed it", () => {
-  for (const title of ["Chapter 2 — Regularization", "word ".repeat(600), "Notes [draft] (1)"]) {
-    assert.equal(isLectureQuestion(lectureTutorRequest({ id: "one", title }).prompt), true, title.slice(0, 40));
+  const documents = ["Regularization", "Chapter 2 — Regularization", "word ".repeat(600), "Notes [draft] (1)", "What “attention” means"].map((title, index) => ({ id: `${index}`, title }));
+  for (const document of documents) {
+    assert.equal(isLectureQuestion(lectureTutorRequest(document).prompt, documents), true, document.title.slice(0, 40));
   }
-  const { prompt } = lectureTutorRequest({ id: "one", title: "Regularization" });
-  for (const own of ["", "What is a prior?", `${prompt} Keep it short.`, `Please: ${prompt}`, `${prompt}\n\nAnd “dropout”.`, `${prompt.slice(0, -1)} and of “Dropout”.`, prompt.replace("Explain", "Compare")]) {
-    assert.equal(isLectureQuestion(own), false, own);
+  const { prompt } = lectureTutorRequest(documents[0]);
+  const changedTitle = prompt.replace("Regularization", "Regularization, only L1, with an example");
+  for (const own of ["", "What is a prior?", `${prompt} Keep it short.`, `Please: ${prompt}`, `${prompt}\n\nAnd “dropout”.`, `${prompt.slice(0, -1)} and of “Dropout”.`, prompt.replace("Explain", "Compare"), changedTitle]) {
+    assert.equal(isLectureQuestion(own, documents), false, own);
   }
+  assert.equal(isLectureQuestion(prompt, []), false, "a question about a lecture that no longer exists");
 });

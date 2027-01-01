@@ -91,8 +91,8 @@ export const lectureTutorRequest = ({ id, title }) => ({
   retrievalQuery: clip(title, 300),
 });
 
-/** Whether a question is that one, word for word: nobody has made it their own. */
-export const isLectureQuestion = (text) => /^Explain the main ideas of the lecture “[^“”\n]*”\.$/u.test(text);
+/** Whether a question is that one about one of the documents, word for word: nobody has made it their own. */
+export const isLectureQuestion = (text, documents) => documents.some((document) => lectureTutorRequest(document).prompt === text);
 
 /**
  * The misses of a finished readiness check, explained: up to five, each
