@@ -21,7 +21,7 @@ diagram_start = /^\s*(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagra
 # A quoted formula line that begins with "+ ", "- " or "* " turns into a list
 # item and loses its sign, on GitHub and in the app. A list in a quote is fine:
 # nothing, a sentence or another item stands before it, not a formula.
-formula_signs = /[=≈≠≤≥∝√Σ∑∏∫·×−²]|<su[bp]>/
+formula_signs = /[=≈≠≤≥∝√Σ∑∏∫·×−²]|\s\+\s|<su[bp]>/
 lost_signs = lambda do |lines|
   block = nil
   lines.each_index.select do |index|
@@ -39,6 +39,7 @@ end
 {
   ["> y = a", "> + b", "> + c"] => [1, 2],
   ["> Σ<sub>i</sub> a<sub>i</sub>  ", "> - b"] => [1],
+  ["> a + b", "> + c"] => [1],
   ["> y = a", "", "> + b"] => [],
   ["> If x ≥ 0:", "> - y = a", ">   and z = b", "> - y = −a"] => []
 }.each do |example, expected|

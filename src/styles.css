@@ -5605,9 +5605,9 @@ html[data-ai-typing] .bottom-nav { visibility: hidden; }
 }
 
 /* Formulas are text with low and high signs: readable also within each other
-   and in tables, without pushing the lines apart. */
+   and in tables, never larger than their letter, without pushing the lines apart. */
 .markdown-body :is(sub, sup) {
-  font-size: max(12px, 0.75em);
+  font-size: max(min(12px, 1em), 0.75em);
   line-height: 0;
 }
 

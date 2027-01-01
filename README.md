@@ -220,10 +220,10 @@ incident thinking and interview prompts. Reading alone is not enough: build the
 projects, derive the important results, keep an error log and practise
 explaining decisions under changing constraints.
 
-Diagrams are Mermaid blocks, and equations are written in readable Unicode
-with raised and lowered signs, so the notes render on GitHub and in an
-ordinary Markdown preview without a LaTeX extension. Important equations are
-also explained in words.
+Diagrams are Mermaid blocks, and equations are written in readable Unicode,
+with raised and lowered signs or as code text, so the notes render on GitHub and
+in an ordinary Markdown preview without a LaTeX extension. Important equations
+are also explained in words.
 
 ### The 23 parts
 

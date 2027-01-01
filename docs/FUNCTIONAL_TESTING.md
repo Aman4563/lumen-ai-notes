@@ -5160,7 +5160,7 @@ and `src/lib/phoneLocalAi.test.mjs`.
 
 - GitHub removes MathML, so the 250 formulas of Part 1 arrived there as plain
   letters, without their fraction bars. They are now written in Unicode with
-  `<sub>` and `<sup>`, as in Parts 2 to 23. `audit:notes` rejects MathML in the
+  `<sub>` and `<sup>`, as in most of Parts 2 to 23. `audit:notes` rejects MathML in the
   notes and a `<sub>` or `<sup>` that is not closed in its line. `audit:visual`
   reads one formula of chapter 1 at 402 px and one of chapter 4 at 320 px, and
   checks that MathML in a learner's own or edited text is still drawn.

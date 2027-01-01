@@ -53,7 +53,7 @@ variance/value error, entropy, gradient norms, and approximate policy change.
 
 Define TD residual:
 
-> `δ_t = r_t + γV(s_(t+1)) − V(s_t)`
+> `δ_t = r_(t+1) + γV(s_(t+1)) − V(s_t)`
 
 GAE forms:
 
