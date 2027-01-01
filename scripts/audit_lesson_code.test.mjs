@@ -169,3 +169,29 @@ test("a file with the name of no lesson is reported", () => {
   assert.equal(status, 1);
   assert.match(stderr, /README\.md has the name of no lesson in the list/u);
 });
+
+test("the changes that the backpropagation lesson suggests do to lamp.py what it says", () => {
+  const source = readFileSync(new URL("../notes/part-07-deep-learning/01-neural-networks-and-backprop.md", import.meta.url), "utf8");
+  const [, lamp] = source.match(/^```python\n(# lamp\.py[\s\S]*?)^```$/mu);
+  /** What the program prints after the given changes, as lists of its cells by the first word of a line. */
+  const lines = (...changes) => {
+    const input = changes.reduce((program, [from, to]) => {
+      assert.equal(program.split(from).length, 2, `“${from}” stands once in lamp.py`);
+      return program.replace(from, to);
+    }, lamp);
+    const { status, stdout, stderr } = spawnSync("python3", ["-I", "-"], { input, encoding: "utf8" });
+    assert.equal(status, 0, stderr);
+    return stdout.trimEnd().split("\n").map((line) => line.trim().split(/\s{2,}|\s(?=-?\d)/u));
+  };
+  const learned = (table) => table.find(([label]) => label === "2000 rounds").slice(1);
+  const slopes = (table) => table.filter(([label]) => /^(?:[wbv]\d+|c)$/u.test(label));
+
+  assert.equal(slopes(lines()).length, 9);
+  assert.ok(slopes(lines()).every(([, , slope, nudged]) => slope === nudged));
+  assert.deepEqual(learned(lines(["max(0, s1), max(0, s2)", "s1, s2"], [" if s1 > 0 else 0", ""], [" if s2 > 0 else 0", ""])), ["0.500", "0.500", "0.500", "0.500"]);
+  assert.deepEqual(learned(lines(["- 0.5 * sum", "- 0.01 * sum"])), ["0.449", "0.691", "0.718", "0.200"]);
+  assert.deepEqual(learned(lines(["- 0.5 * sum", "- 2 * sum"])), ["0.500", "0.500", "0.500", "0.500"]);
+  const mistake = lines(["numbers[7] if", "numbers[6] if"]);
+  assert.deepEqual(slopes(mistake).filter(([, , slope, nudged]) => slope !== nudged).map(([name]) => name), ["w21", "b2"]);
+  assert.deepEqual(learned(mistake).map((p) => Math.round(p)), [0, 1, 1, 0]);
+});

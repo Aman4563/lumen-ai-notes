@@ -31,6 +31,36 @@ import { fileURLToPath } from "node:url";
 
 const LESSONS = [
   {
+    file: "notes/part-07-deep-learning/01-neural-networks-and-backprop.md",
+    programs: [
+      {
+        name: "lamp.py",
+        sections: [
+          "Three neurons and nine numbers",
+          "Forward: from the switches to a guess",
+          "The loss: how wrong the guess is",
+          "Backward: which way each number should move",
+          "Check the slopes by nudging",
+          "One step of learning",
+          "The same steps as a program",
+        ],
+      },
+      {
+        beside: "backprop_lesson_numbers.py",
+        sections: [
+          "A lamp that one neuron can't control",
+          "Three neurons and nine numbers",
+          "Forward: from the switches to a guess",
+          "The loss: how wrong the guess is",
+          "Backward: which way each number should move",
+          "Check the slopes by nudging",
+          "One step of learning",
+          "The same steps as a program",
+        ],
+      },
+    ],
+  },
+  {
     file: "notes/part-08-nlp-transformers-llms/02-transformers.md",
     programs: [
       {
