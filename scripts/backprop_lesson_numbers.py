@@ -194,6 +194,7 @@ def class_loss(logits):
 logits, wanted, size = [2, 1, 0], [0, 1, 0], 1e-6
 chances = [exp(logit) / sum(exp(other) for other in logits) for logit in logits]
 show("probabilities", chances)
+print(f"the right class, with four digits: {chances[1]:.4f}")
 show("loss", [class_loss(logits)])
 slopes = [(class_loss([v + size * (i == k) for k, v in enumerate(logits)])
            - class_loss([v - size * (i == k) for k, v in enumerate(logits)])) / (2 * size) for i in range(3)]
