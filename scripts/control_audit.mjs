@@ -541,6 +541,10 @@ const auditThemedSelects = async () => {
 
     await navigate("#/ai", ".ai-learning-studio");
     await page.$eval('[data-ai-engine-option="phone-local"]', (button) => button.click());
+    // Mode shows once a model is loaded. None loads here, so the page takes
+    // the loaded look for the phone's Mode select to be measured.
+    await page.waitForSelector(".phone-tutor", { timeout: 20_000 });
+    await page.$eval(".phone-tutor", (tutor) => tutor.classList.add("is-loaded"));
     // Depth and Answer length are in the Options sheet (#94), beside the
     // phone's Mode select behind it.
     const optionSelects = ".tutor-sheet .phone-tutor__composer-head select";

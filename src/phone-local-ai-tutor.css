@@ -8,7 +8,6 @@
 .phone-tutor__identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .phone-tutor__identity > span { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 auto; border-radius: 13px; color: var(--teal); background: var(--teal-soft); }
 .phone-tutor__identity div { min-width: 0; }
-.phone-tutor__identity small { color: var(--ink-soft); font-size: .72rem; }
 .phone-tutor__identity h2 { margin: 2px 0 0; font-size: clamp(1.15rem, 4vw, 1.45rem); }
 .phone-tutor__icon-button { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 12px; color: var(--ink-soft); background: var(--paper-2); cursor: pointer; }
 
@@ -78,6 +77,27 @@
 .phone-tutor__context-fit { margin: 10px 0 0; padding: 9px 10px; border-radius: 9px; background: var(--paper-3); color: var(--ink-soft); font-size: .69rem; line-height: 1.45; }
 .phone-tutor__context-fit p { margin: 0; }
 .phone-tutor__context-fit ul { margin: 7px 0 0; padding-left: 18px; }
+/* Passages a question found in the lessons: the lesson's own text in the
+   lesson page's own type, so that it doesn't read as an answer. */
+.phone-tutor__message.is-passages { padding-bottom: 5px; background: var(--paper-2); }
+.phone-tutor__passages-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; margin-bottom: 9px; }
+.phone-tutor__passages-head h3 { margin: 0; font-size: 1rem; }
+.phone-tutor__passages-head small, .phone-tutor__passages-note { color: var(--ink-soft); font-size: .78rem; }
+.phone-tutor__passages-note { margin: 0; padding: 10px 2px; border-top: 1px solid var(--line); }
+.phone-tutor__passage { border-top: 1px solid var(--line); }
+.phone-tutor__passage > summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 2px; list-style: none; cursor: pointer; }
+.phone-tutor__passage > summary::-webkit-details-marker { display: none; }
+.phone-tutor__passage > summary > svg { flex: 0 0 auto; color: var(--teal); transition: transform 160ms ease; }
+.phone-tutor__passage[open] > summary > svg { transform: rotate(90deg); }
+.phone-tutor__passage > summary > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 9px; min-width: 0; }
+.phone-tutor__passage > summary strong { font-size: .92rem; line-height: 1.35; }
+.phone-tutor__passage > summary small { color: var(--ink-soft); font-size: .78rem; }
+.phone-tutor__passage > .markdown-body { padding: 3px 2px 0; font-size: 1.03rem; line-height: 1.65; }
+.phone-tutor__passage > .markdown-body :is(h1, h2, h3, h4, h5) { margin: 1.1em 0 .5em; padding: 0; border: 0; font-size: 1.05em; }
+.phone-tutor__passage > .markdown-body .code-label { font-size: .75rem; }
+.phone-tutor__passage > .markdown-body .code-copy { min-width: 62px; min-height: 44px; }
+.phone-tutor__passage > .markdown-body :is(th, td, pre) { font-size: .8rem; }
+.phone-tutor__passage > button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; margin: 0 0 12px; padding: 8px 13px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--ink); background: var(--paper); font-size: .85rem; font-weight: 720; cursor: pointer; }
 .phone-tutor__user-text { margin: 0; white-space: pre-wrap; line-height: 1.55; }
 .phone-tutor__safe-response { min-width: 0; overflow-x: auto; font-size: .9rem; line-height: 1.62; }
 .phone-tutor__safe-response > :first-child { margin-top: 0; }
@@ -129,6 +149,7 @@
 .phone-tutor__working, .phone-tutor__request-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 11px 12px; border-radius: 12px; background: var(--teal-soft); font-size: .78rem; }
 .phone-tutor__working span { display: inline-flex; align-items: center; gap: 8px; }
 .phone-tutor__working button, .phone-tutor__request-state button, .phone-tutor__empty button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--paper); cursor: pointer; }
+.phone-tutor__request-state.is-empty { border: 1px solid var(--line); background: var(--paper-2); }
 .phone-tutor__request-state.is-error { color: color-mix(in srgb, var(--coral) 45%, var(--ink)); background: var(--coral-soft); }
 .phone-tutor__request-state.is-declined, .phone-tutor__request-state.is-cancelled { color: color-mix(in srgb, var(--gold) 45%, var(--ink)); background: var(--gold-soft); }
 
@@ -206,6 +227,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .phone-tutor .spin { animation: none; }
+  .phone-tutor__passage > summary > svg { transition: none; }
 }
 
 /* Model headings start at h4 below the per-message heading; keep sizes. */
@@ -267,16 +289,21 @@
   .phone-tutor__composer { position: relative; bottom: auto; }
 }
 
+/* The mode and the grounding shape a model's answer; finding passages uses
+   neither. Until a model is loaded they leave their room to the question. */
+.phone-tutor:not(.is-loaded) :is(.phone-tutor__mode-select, .phone-tutor__mode-tabs, .phone-tutor__mode-description, .phone-tutor__sources) { display: none; }
+.phone-tutor:not(.is-loaded) .phone-tutor__layout { grid-template-columns: minmax(0, 1fr); }
+
 /* Wide screens, nothing asked yet: the question box waits in the page flow
    right under the welcome, and docks with the first question. Docked over
    the top of the page it cut the mode tabs (1280x720), the welcome (1280x609,
-   1024x640) or covered Download & load. Once the model is loaded the chrome
-   above folds up as the Mac tutor's does, so the box is on screen in a
-   short window; a first run keeps its spacing. Touch keeps 44px targets. */
+   1024x640) or covered Download & load. The chrome above folds up as the
+   Mac tutor's does, so the box is on screen in a short window. Touch keeps
+   44px targets. */
 @media (min-width: 981px) {
   .phone-tutor:has(.phone-tutor__welcome) .phone-tutor__composer { position: relative; bottom: auto; }
   .phone-tutor__conversation:has(> .phone-tutor__welcome) { min-height: 0; }
-  .phone-tutor.is-loaded { gap: 8px; }
+  .phone-tutor { gap: 8px; }
   .is-loaded .phone-tutor__mode-tabs { gap: 6px; padding-block: 0; }
   .is-loaded .phone-tutor__mode-description { margin-top: -4px; }
   .is-loaded :is(.phone-tutor__mode-tabs, .phone-tutor__composer-meta) button { min-height: 36px; padding-block: 5px; }
@@ -287,5 +314,14 @@
 }
 
 @media (max-width: 719px) {
-  .phone-tutor__send-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .is-loaded .phone-tutor__send-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* Without a model the button's words show at every width: it sits in the
+     row with Options, under the whole width of the question. Moved here, not
+     in the page, so that it keeps the focus when a model has loaded. */
+  .phone-tutor:not(.is-loaded) .phone-tutor__composer { display: flex; flex-wrap: wrap; align-items: center; }
+  .phone-tutor:not(.is-loaded) .phone-tutor__ask { display: contents; }
+  .phone-tutor:not(.is-loaded) .phone-tutor__composer textarea { flex: 1 0 100%; }
+  .phone-tutor:not(.is-loaded) .phone-tutor__composer-meta { flex: 1 1 auto; container-type: normal; }
+  .phone-tutor:not(.is-loaded) .phone-tutor__send { order: 1; min-height: 44px; padding-inline: 13px; font-size: .92rem; }
 }
