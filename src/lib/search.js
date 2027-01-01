@@ -1,5 +1,6 @@
 const normalize = (value) => String(value || "").toLocaleLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
 
+import { partName } from "./partNames.js";
 import { synonymAlternatesFor } from "./searchSynonyms.js";
 
 /** Ranked searches return at most this many documents; the UI says "Top N". */
@@ -327,6 +328,15 @@ export const pruneRecentSearches = (list, limit = RECENT_SEARCH_LIMIT) => {
     .slice(0, limit);
 };
 
+const asWords = (text) => ` ${normalize(text).split(/[^a-z0-9+#.-]+/).filter(Boolean).join(" ")} `;
+
+/** A Part's own page, when every word of the query stands in the Part's name as a whole word. */
+const isPartNamedBy = (doc, terms) => {
+  if (!terms.length || !doc.isIndex || !(doc.partNumber > 0)) return false;
+  const name = asWords(partName(doc.title));
+  return terms.every((term) => name.includes(asWords(term)));
+};
+
 export const searchDocuments = (documents, query) => {
   const text = normalizeQueryText(query);
   const terms = tokenizeQuery(text);
@@ -436,6 +446,10 @@ export const searchDocuments = (documents, query) => {
     ranked.push({ doc, score, matched, synonymTerms, fuzzyTerms, corrections });
   }
 
+  // Whoever types a Part's name means the Part: its page, which lists its
+  // chapters, comes before the documents that only mention the words more often.
+  const highest = ranked.reduce((most, { score }) => Math.max(most, score), 0);
+  for (const entry of ranked) if (isPartNamedBy(entry.doc, terms)) entry.score += highest;
   ranked.sort((a, b) => b.score - a.score || a.doc.partNumber - b.doc.partNumber || a.doc.chapterNumber - b.doc.chapterNumber);
   const filterTerms = [...filters.title, ...filters.tag].map((value) => ({ text: value, mode: modeOf(value) }));
   // Snippets are built only for the documents actually returned.

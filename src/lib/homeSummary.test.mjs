@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import contentIndex from "../generated/content-index.json" with { type: "json" };
-import { curriculumSummary, hasReviewWork, studyPulse } from "./homeSummary.js";
+import { curriculumSummary, hasReviewWork, startLabels, studyPulse } from "./homeSummary.js";
+import { resumeTarget } from "./plan.js";
 
 const lecture = (id, partNumber, minutes = 10, more = {}) => ({ id, partNumber, minutes, isIndex: false, source: "builtin", ...more });
 const documents = [
@@ -59,4 +60,39 @@ test("review work is any card or mistake, archived and corrected ones too", () =
   assert.equal(hasReviewWork({ reviewItems: [{ id: "card" }] }), true);
   assert.equal(hasReviewWork({ reviewItems: [{ id: "card", archived: true }], mistakes: [] }), true);
   assert.equal(hasReviewWork({ mistakes: [{ id: "slip", correctedAt: "2026-12-01T00:00:00.000Z" }] }), true);
+});
+
+const chapters = contentIndex.filter((doc) => doc.partNumber > 0 && !doc.isIndex);
+const labelsFor = (progress, documents = contentIndex, more = {}) => {
+  const profile = { progress, recent: Object.keys(progress), ...more };
+  return startLabels({ resume: resumeTarget({ profile, documents }), completed: studyPulse(profile, documents).completed });
+};
+const finished = (list) => Object.fromEntries(list.map((doc) => [doc.id, 1]));
+
+test("a new learner has one button that starts, and the chapter's own button names it", () => {
+  assert.deepEqual(labelsFor({}), { hero: "Start learning", card: "Open Chapter 1", tile: "Browse the library" });
+});
+
+test("a chapter left in the middle is continued from every button", () => {
+  const continued = { hero: "Continue learning", card: "Resume lecture", tile: "Continue" };
+  assert.deepEqual(labelsFor({ [chapters[0].id]: 0.4 }), continued);
+  assert.deepEqual(labelsFor({ ...finished(chapters.slice(0, 3)), [chapters[5].id]: 0.4 }), continued);
+  const own = { id: "custom/own.md", title: "My own", source: "custom", partNumber: -1, minutes: 1 };
+  assert.deepEqual(labelsFor({ [own.id]: 0.4 }, [...contentIndex, own]), continued);
+});
+
+test("after a finished chapter Home continues with the next one instead of starting again", () => {
+  assert.deepEqual(labelsFor(finished(chapters.slice(0, 1))), { hero: "Continue learning", card: "Open Chapter 2", tile: "Browse the library" });
+});
+
+test("a track is named by its number, a chapter without one by no number", () => {
+  const cardAfter = (chapter) => labelsFor(finished(chapters.filter((doc) => doc !== chapter))).card;
+  assert.equal(cardAfter(chapters.find((doc) => doc.title.startsWith("Track 3 "))), "Open Track 3");
+  const unnumbered = chapters.filter((doc) => !/^(?:Chapter|Track) \d/.test(doc.title));
+  assert.equal(unnumbered.length, 3);
+  for (const chapter of unnumbered) assert.equal(cardAfter(chapter), "Open chapter", chapter.title);
+});
+
+test("a learner who has read everything is sent to the library", () => {
+  assert.deepEqual(labelsFor(finished(chapters)), { hero: "Browse the library", card: "Start lecture", tile: "Browse the library" });
 });
