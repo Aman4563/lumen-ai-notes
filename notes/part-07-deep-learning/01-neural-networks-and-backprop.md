@@ -577,6 +577,7 @@ three = Tracked(3)
 square = three * three  # one number, used twice
 find_slopes()
 show([square.value, three.slope])
+LEDGER.clear()
 
 numbers = [Tracked(start) for start in [1, 1, 1, 2, 1, -0.5, 0.5, -1, 0]]
 loss(network(numbers, [1, 0]), 1)
@@ -727,12 +728,13 @@ matrix I:
 
 F then has to learn only the change from x to r. Both need the same shape, or a further matrix
 (a projection) brings x into the shape of F(x). The connection alone doesn't make training
-stable, because the slopes can still grow. So it is combined with normalization or scaling.
+stable, because the slopes can still grow. So the results are also kept at a similar size, by
+making them smaller or by **normalization** ([Chapter 2](02-training-neural-networks.md)).
 
 Other help against vanishing and exploding slopes: start numbers of the right size, activation
-functions like ReLU, normalization, recurrent networks with gates, shorter paths through the
-network, a smaller learning rate, and **gradient clipping**, which shortens a gradient that is
-too long.
+functions like ReLU, shorter paths through the network, a smaller learning rate, and **gradient
+clipping**, which shortens a gradient that is too long. Recurrent networks use **gates**, small
+layers that decide what is kept ([Chapter 4](04-sequences-attention-embeddings.md)).
 
 ## 11. A whole batch with matrices
 
@@ -875,6 +877,9 @@ W, (4, 10).
 
 ## 13. Reference
 
+This part is for looking things up. It also names ideas from later chapters, with a link or a
+few words on each.
+
 ### The formulas in general
 
 For one layer, for a batch, and for layer number l of a network, other chapters write (φ is the
@@ -926,40 +931,47 @@ and θ for a parameter, the chain rule is dL/dθ = (dL/dz)(dz/dθ).
 
 | Task | Loss |
 |---|---|
-| a number | mean squared or absolute error, Huber, quantile, or the negative log-likelihood of a distribution |
+| a number | mean squared or absolute error, Huber or quantile loss ([Part 5](../part-05-supervised-learning/01-linear-regression.md)), or −ln of the probability under an assumed distribution |
 | yes or no, or several labels at once | sigmoid and binary cross-entropy for each label |
 | one of several classes | softmax and cross-entropy |
 | ranking | losses on pairs or on whole lists |
-| vectors for similarity | contrastive, triplet or InfoNCE losses |
-| text and other sequences | cross-entropy for each token, with a mask |
-| marking areas in pictures | cross-entropy for each pixel, Dice, focal, or a mixture |
+| vectors that show what is similar | contrastive, triplet or InfoNCE loss ([Chapter 4](04-sequences-attention-embeddings.md)) |
+| text | cross-entropy for each token (a word or a piece of one) |
+| marking areas in pictures | cross-entropy for each pixel, Dice loss ([Chapter 3](03-cnns.md)), focal loss ([Chapter 2](02-training-neural-networks.md)), or a mixture |
 
 With the sum of the losses in place of their mean, the slopes grow with the batch and the
-length of the texts. Leave padding out of the loss with a mask, and say how classes are
-weighted.
+length of the texts. Short texts are filled up to the same length, which is called **padding**.
+A **mask** says which places these are, so that the loss leaves them out. If some classes count
+more than others, write down their weights.
 
 **Label smoothing** mixes y with equal shares for all classes, by a small ε whose definition
-varies. The slope becomes p − y<sub>smooth</sub>. The network becomes less sure of itself, which
-changes its calibration and what the targets mean.
+varies. The slope becomes p − y<sub>smooth</sub>. The network becomes less sure of itself. This
+changes what the targets mean, and also the **calibration**: how well a probability fits how
+often the answer is right.
 
 ### Parameters, state and modes
 
 - **Learned by slopes:** weights, biases, and the scale and shift of normalization layers.
-- **Kept, but not learned by slopes:** the running averages of batch normalization, the
+- **Kept, but not learned by slopes:** the averages that batch normalization collects, the
   vocabulary, masks and settings.
-- **Modes:** dropout and batch normalization work differently in training. If you forget
-  `eval()`, test results are random or wrong. If you forget `train()` afterwards, the rest of
-  the training runs without them.
-- **Shared parameters** are used in several places, and their slopes are added: a convolution
-  kernel at every place of a picture, a recurrent cell at every time step, one table for input
-  and output embeddings, the equal branches of a Siamese network. Sharing saves parameters and
-  assumes that the same rule holds in each place. What is learned in one place changes the
-  others.
+- **Modes:** dropout (it sets random results to 0) and batch normalization (it uses the average
+  of the batch) work differently in training and in a test
+  ([Chapter 2](02-training-neural-networks.md)). In PyTorch, `eval()` switches to the test and
+  `train()` back. Without `eval()`, test results are random or wrong. Without `train()`, the
+  training goes on in test mode.
+- **Shared parameters** are used in several places, and their slopes are added. A convolution
+  uses the same weights at every place of a picture, and a recurrent network at every word. Text
+  models often share one table of word vectors (**embeddings**) between input and output. A
+  Siamese network runs two inputs through the same weights to compare them. Sharing saves parameters and assumes that
+  the same rule holds in each place. What is learned in one place changes the others.
 
 ### Mistakes with autograd
 
-- The ledger is interrupted: by `detach`, by an operation outside the library, or by turning a
-  tensor into a Python or NumPy number on the way.
+These are typical in PyTorch ([Chapter 5](05-pytorch-and-systems.md)), where numbers are kept in
+**tensors**, tables with any number of dimensions:
+
+- The ledger is interrupted: by `detach`, which cuts a tensor out of it, by an operation outside
+  the library, or by turning a tensor into a Python or NumPy number on the way.
 - An operation in place, such as an in-place ReLU, overwrites a value that the backward pass
   needs. The library has to notice this or keep a copy or a mask.
 - The slopes are not reset before the next step.
@@ -968,8 +980,8 @@ changes its calibration and what the targets mean.
 - The result is not one number. Then the backward pass needs a slope for each of its numbers to
   begin with.
 - Padding has no mask and gets slopes.
-- A parameter is not registered in its module, or the optimizer holds another object than the
-  one that gets the slopes.
+- A parameter is not registered in its module, the object that holds a part of the network. Or
+  the optimizer, which makes the step, holds another object than the one that gets the slopes.
 
 ### Gradient checks in practice
 
