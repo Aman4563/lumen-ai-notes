@@ -615,9 +615,9 @@ key, and 30 degrees for each place:
 
 (Turning [2, 0] by an angle gives [2 · cos, 2 · sin] of this angle.) Places 5 and 6 give
 3.464 as well. Places 1 and 3 give 2, and so do places 5 and 7. So for the same query and
-key, the dot product depends only on the distance between the words. Longer vectors are
-turned in pairs, each by its own angle. For texts longer than in training the angles can be
-rescaled, with side effects that must be measured.
+key, the dot product depends only on how far apart the words are and which comes first.
+Longer vectors are turned in pairs, each by its own angle. For texts longer than in training
+the angles can be rescaled, with side effects that must be measured.
 
 Three other ways:
 

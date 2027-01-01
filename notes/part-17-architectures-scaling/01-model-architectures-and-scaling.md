@@ -87,9 +87,10 @@ compression. Each changes capability and systems trade-offs.
 
 Gated FFNs (GLU, SwiGLU) are common. They multiply the input by two matrices, send one
 result through a usually nonlinear function, and multiply both number by number. They
-often use a smaller expansion ratio than classic 4d, which changes the parameter count. In
-Shazeer's tests some of them improved the quality. RMSNorm avoids mean subtraction and is
-common in decoder models. Its authors report comparable quality in less time.
+often use a smaller expansion ratio than classic 4d, because the extra matrix adds
+parameters. In Shazeer's tests some of them improved the quality. RMSNorm avoids mean
+subtraction and is common in decoder models. Its authors report comparable quality in less
+time.
 
 Residual scaling multiplies what attention or the FFN adds by a factor. Parallel blocks
 run attention and the FFN side by side on the same input. Parameter sharing uses the same
@@ -200,8 +201,9 @@ latency boundary.
 
 ## 10. State-space, recurrent, and hybrid sequence models
 
-Alternatives use recurrence, state-space dynamics, convolution, or hybrids to gain
-linear-time streaming or long-range memory. Compare:
+Alternatives to attention use a running state (recurrence, state-space dynamics), local
+filters (convolution), or hybrids to gain linear-time streaming or long-range memory.
+Compare:
 
 - parallel training and recurrent inference;
 - memory capacity and selective state updates;

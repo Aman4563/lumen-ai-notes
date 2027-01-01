@@ -93,6 +93,13 @@ test("a shape in round brackets is a list as well", () => {
   assert.match(problemsOf(changed("After the mask", "The shape is (4, 3). After the mask")), /4, 3/u);
 });
 
+test("a number with commas is one number, and its groups can't change places", () => {
+  const beside = { text: 'print(f"{4096 * 4096:,} scores")', sections: ["Another subject"] };
+  const source = changed("Nobody computed 77 here.", "That makes 16,777,216 scores.");
+  assert.equal(problemsOf(source, { programs: [halve, beside] }), "");
+  assert.match(problemsOf(source.replace("16,777,216", "16,216,777"), { programs: [halve, beside] }), /Another subject.*16,216,777/u);
+});
+
 test("a program beside the check vouches for its own section only", () => {
   const beside = { text: 'print("twice", 77 * 2)', sections: ["Another subject"] };
   const source = changed("Nobody computed 77 here.", "Twice 77 is 154.");

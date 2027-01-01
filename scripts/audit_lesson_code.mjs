@@ -10,7 +10,8 @@
  * must be printed by it or written in its code, and every list ([0.029, 0.486]
  * or (1, 3, 8)) or run of numbers in a table row must be one whole line of
  * them, in the same order. What the code has in quotes doesn't count, because
- * print formats such as "8.3f" stand there. A section listed with two programs
+ * print formats such as "8.3f" stand there. Numbers in the code's comments count
+ * too, although nothing calculates them. A section listed with two programs
  * takes the numbers of both.
  *
  * It can't notice a number replaced by another one that counts as well.
@@ -51,11 +52,11 @@ const LESSONS = [
 ];
 
 const FENCE = /^```([^\n`]*)\n([\s\S]*?)^```[ \t]*$/gmu;
-// A number, not the digits of a name such as python3 or W₂.
-const NUMBER = /(?<![\p{L}\p{N}._])[-−]?(?:\d+(?:\.\d+)?|inf\b|∞)/gu;
+// A number such as 0.029 or 16,777,216, not the digits of a name such as python3 or W₂.
+const NUMBER = /(?<![\p{L}\p{N}._])[-−]?(?:(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?|inf\b|∞)/gu;
 const INFINITY = /^[-−](?:inf|∞)$/u;
 
-const numbersOf = (text) => (text.match(NUMBER) || []).map((number) => (INFINITY.test(number) ? "-inf" : number.replace("−", "-")));
+const numbersOf = (text) => (text.match(NUMBER) || []).map((number) => (INFINITY.test(number) ? "-inf" : number.replace("−", "-").replaceAll(",", "")));
 const keyOf = (numbers) => numbers.map(Number).map((number, index) => (Number.isNaN(number) ? numbers[index] : number)).join(" ");
 const listsOf = (text, brackets = /\[([^[\]]*)\]/gu) => [...text.matchAll(brackets)].map((match) => match[1])
   .filter((list) => list.split(",").every((cell) => numbersOf(cell).length === 1 && !cell.replace(NUMBER, "").trim()));
